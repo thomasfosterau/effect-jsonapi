@@ -16,6 +16,7 @@ env:
 
 jobs:
   select:
+    if: github.repository == 'thomasfosterau/effect-jsonapi'
     name: Select mode
     runs-on: ubuntu-latest
     timeout-minutes: 10
