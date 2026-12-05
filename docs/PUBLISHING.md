@@ -14,7 +14,7 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 
 1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests.
 2. **npm → package → Settings → Trusted Publisher**: GitHub Actions, repository `thomasfosterau/effect-jsonapi`, workflow `release.yml`, environment `release`. Remove classic tokens.
-3. **Settings → Environments → `release`**: required reviewer (the owner), deployments from `trunk` only.
+3. **Settings → Environments → `release`**: deployments from `trunk` only; no required reviewers (merging the version PR is the approval).
 4. **`trunk` ruleset**: require pull requests and the `ci (node lts)` / `ci (node latest)` checks.
 
 A trusted publisher can only be attached to a package that exists. To publish a version by hand (a first publish), from a clean `trunk` as the owner: `vp install --frozen-lockfile`, `vp run release:dry-run`, then `vp run release`, then `git push origin --tags`.
