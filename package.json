@@ -121,6 +121,10 @@
       "types": "./dist/Negotiation.d.ts",
       "default": "./dist/Negotiation.js"
     },
+    "./Pagination": {
+      "types": "./dist/Pagination.d.ts",
+      "default": "./dist/Pagination.js"
+    },
     "./Query": {
       "types": "./dist/Query.d.ts",
       "default": "./dist/Query.js"

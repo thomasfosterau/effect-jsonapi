@@ -148,6 +148,8 @@ import type {
 import { clientIdPayload, directTargets, memberNames } from "./Resource.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
+import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
+import { errorsOf as pageErrors, profilesOf as pageProfiles } from "./internal/pagination.js";
 
 // The name relationship `name` of `resource` carries on the wire, and so in
 // its routes: `Resource.make`'s `memberNames`, or the key itself.
@@ -267,8 +269,23 @@ export interface RelationshipWriteOptions<
   readonly idempotency?: Idem;
 }
 
-const wires = <const Errors extends ReadonlyArray<ErrorClass>>(errors?: Errors): Wires<Errors> =>
-  ((errors ?? []) as Errors).map((error) => error.wire) as Wires<Errors>;
+const wires = <const Errors extends ReadonlyArray<ErrorClass>, Page extends PageOption = never>(
+  errors?: Errors,
+  page?: Page,
+): Wires<readonly [...Errors, ...PageErrorsOf<Page>]> => {
+  const declared: ReadonlyArray<ErrorClass> = errors ?? [];
+  const paged = Option.match(Option.fromUndefinedOr(page), {
+    onNone: () => [],
+    onSome: pageErrors,
+  });
+  // The declared errors' wires, then the strategy's: the tuple `Wires` names.
+  return cast<ReadonlyArray<Schema.Top>, Wires<readonly [...Errors, ...PageErrorsOf<Page>]>>(
+    Arr.appendAll(
+      declared,
+      paged.filter((error) => !declared.includes(error)),
+    ).map((error) => error.wire),
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Shared option types
@@ -307,8 +324,13 @@ export interface CommonOptions<Name extends string, Path extends `/${string}`, E
 const profilesOf = (options?: {
   readonly profiles?: ReadonlyArray<string>;
   readonly idempotency?: Idempotency.Option;
+  readonly page?: PageOption;
 }): ReadonlyArray<string> => [
   ...(options?.profiles ?? []),
+  ...Option.match(Option.fromUndefinedOr(options?.page), {
+    onNone: () => [],
+    onSome: pageProfiles,
+  }).filter((uri) => !(options?.profiles ?? []).includes(uri)),
   ...(options?.idempotency === undefined || options.idempotency === false
     ? []
     : [Idempotency.PROFILE_URI]),
@@ -318,7 +340,7 @@ const queryConfig = (options?: {
   readonly include?: boolean | { readonly paths?: ReadonlyArray<string>; readonly depth?: number };
   readonly fields?: boolean;
   readonly sort?: boolean | ReadonlyArray<string>;
-  readonly page?: Schema.Struct.Fields;
+  readonly page?: PageOption;
   readonly filter?: Query.FilterOption;
 }) => ({
   include: options?.include ?? false,
@@ -801,7 +823,7 @@ type DefaultListQuery<
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
-  PageFields extends Schema.Struct.Fields,
+  PageFields extends PageOption,
   FilterFields extends Query.FilterOption,
 > = Query.QuerySchema<
   Resource<Type, Attributes, Rels, Meta, IdSchema>,
@@ -912,7 +934,7 @@ export const list = <
   const Sort extends
     | boolean
     | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>> = false,
-  const PageFields extends Schema.Struct.Fields = never,
+  const PageFields extends PageOption = never,
   const FilterFields extends Query.FilterOption = never,
   DocMeta extends Schema.Top = Meta,
   QuerySchema extends Schema.Top = DefaultListQuery<
@@ -962,7 +984,7 @@ export const list = <
     readonly fields?: Fields;
     /** Enable `?sort=`: `true` for all attributes, or an array of sortable attribute names. */
     readonly sort?: Sort;
-    /** Enable `?page[*]=` pagination (see `Query.Page` for ready-made strategies). */
+    /** Enable `?page[*]=` pagination: a `Pagination.Strategy`, or page fields (see `Query.Page`). */
     readonly page?: PageFields;
     /**
      * Enable `?filter[*]=` filtering. `true` turns on the filter grammar
@@ -1038,7 +1060,7 @@ export const list = <
         profilesOf(options),
       ),
       // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
-      error: wires(options?.errors),
+      error: wires(options?.errors, options?.page),
     },
   )
     .annotate(Operation, { _tag: "list", type: resource.type })
@@ -2006,7 +2028,7 @@ export const collection = <
   const Include extends Query.IncludeOption<Resources[number]> = false,
   const Fields extends boolean = false,
   const Sort extends boolean | ReadonlyArray<SortKeys<Resources[number]>> = false,
-  const PageFields extends Schema.Struct.Fields = never,
+  const PageFields extends PageOption = never,
   const FilterFields extends Schema.Struct.Fields = never,
   DocMeta extends Schema.Top = typeof AnyMeta,
 >(
@@ -2036,7 +2058,7 @@ export const collection = <
     readonly fields?: Fields;
     /** Enable `?sort=`: `true` for every attribute of every resource, or an explicit list. */
     readonly sort?: Sort;
-    /** Enable `?page[*]=` pagination (see `Query.Page` for ready-made strategies). */
+    /** Enable `?page[*]=` pagination: a `Pagination.Strategy`, or page fields (see `Query.Page`). */
     readonly page?: PageFields;
     /** Enable `?filter[*]=` filtering (user-defined fields, e.g. the search term). */
     readonly filter?: FilterFields;
@@ -2077,7 +2099,7 @@ export const collection = <
       profilesOf(options),
     ),
     // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
-    error: wires(options.errors),
+    error: wires(options.errors, options.page),
   })
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
@@ -2830,7 +2852,7 @@ export const related = <
     | boolean
     | ReadonlyArray<SortKeys<Target<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>>> =
     false,
-  const PageFields extends Schema.Struct.Fields = never,
+  const PageFields extends PageOption = never,
   const FilterFields extends Query.FilterOption = never,
   DocMeta extends Schema.Top = typeof AnyMeta,
 >(
@@ -2909,7 +2931,7 @@ export const related = <
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
       // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
-      error: wires(options?.errors),
+      error: wires(options?.errors, options?.page),
     },
   )
     .annotate(LinkRoutes, relationshipRelated(resource.type, name))
@@ -3032,7 +3054,7 @@ export const getRelationship = <
   const Errors extends ReadonlyArray<ErrorClass> = readonly [],
   const EndpointName extends string = `${Name}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
-  const PageFields extends Schema.Struct.Fields = never,
+  const PageFields extends PageOption = never,
   DocMeta extends Schema.Top = typeof AnyMeta,
   const Include extends RelationshipIncludeOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>,
@@ -3162,7 +3184,7 @@ export const getRelationship = <
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
       // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
-      error: wires(options?.errors),
+      error: wires(options?.errors, options?.page),
     },
   )
     .annotate(LinkRoutes, relationshipSelf(resource.type, name))
@@ -4025,7 +4047,7 @@ export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
  */
 export interface ListConfig<Res extends Any, Meta extends Schema.Top> extends GetConfig<Meta, Res> {
   readonly sort?: boolean | ReadonlyArray<SortKeys<Res>>;
-  readonly page?: Schema.Struct.Fields;
+  readonly page?: PageOption;
   /** `true` for the filter grammar over the resource's declaration, or a per-key field map. */
   readonly filter?: Query.FilterOption;
   /**
@@ -4174,7 +4196,7 @@ export interface RelationshipConfig<Res extends Any = Any, Name extends string =
   readonly include?: boolean;
   readonly fields?: boolean;
   readonly sort?: boolean;
-  readonly page?: Schema.Struct.Fields;
+  readonly page?: PageOption;
   /**
    * The `include` option of this relationship's generated `getRelationship`
    * endpoint ({@link RelationshipIncludeOption}): `true`, a `{ paths }` /
@@ -4342,8 +4364,8 @@ type ListSort<C, Res extends Any, GSort extends boolean | ReadonlyArray<SortKeys
   FieldOr<C, "sort", GSort> extends boolean | ReadonlyArray<SortKeys<Res>>
     ? FieldOr<C, "sort", GSort>
     : GSort;
-type ListPage<C, GPage extends Schema.Struct.Fields> =
-  FieldOr<C, "page", GPage> extends Schema.Struct.Fields ? FieldOr<C, "page", GPage> : GPage;
+type ListPage<C, GPage extends PageOption> =
+  FieldOr<C, "page", GPage> extends PageOption ? FieldOr<C, "page", GPage> : GPage;
 type ListFilter<C, GFilter extends Query.FilterOption> =
   FieldOr<C, "filter", GFilter> extends Query.FilterOption
     ? FieldOr<C, "filter", GFilter>
@@ -4422,7 +4444,7 @@ type GeneratedList<
   GInclude extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   GFields extends boolean,
   GSort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
-  GPage extends Schema.Struct.Fields,
+  GPage extends PageOption,
   GFilter extends Query.FilterOption,
   GMeta,
   C = ConfigObject<E, "list">,
@@ -4653,8 +4675,8 @@ type RelRelationshipFields<RC, GRelFields extends boolean> =
   FieldOr<RC, "relationshipFields", GRelFields> extends boolean
     ? FieldOr<RC, "relationshipFields", GRelFields>
     : GRelFields;
-type RelPage<RC, GPage extends Schema.Struct.Fields> =
-  FieldOr<RC, "page", GPage> extends Schema.Struct.Fields ? FieldOr<RC, "page", GPage> : GPage;
+type RelPage<RC, GPage extends PageOption> =
+  FieldOr<RC, "page", GPage> extends PageOption ? FieldOr<RC, "page", GPage> : GPage;
 
 type GeneratedRelated<
   Type extends string,
@@ -4668,7 +4690,7 @@ type GeneratedRelated<
   GInclude extends boolean,
   GFields extends boolean,
   GSort,
-  GPage extends Schema.Struct.Fields,
+  GPage extends PageOption,
 > =
   Rels[K] extends Relationship.ToMany<Any>
     ? ReturnType<
@@ -4721,7 +4743,7 @@ type GeneratedRelationships<
   GInclude extends boolean,
   GFields extends boolean,
   GSort,
-  GPage extends Schema.Struct.Fields,
+  GPage extends PageOption,
   GRelInclude = false,
   GRelFields extends boolean = false,
 > =
@@ -4838,7 +4860,7 @@ export type ResourceEndpoint<
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
-  Page extends Schema.Struct.Fields,
+  Page extends PageOption,
   Filter extends Query.FilterOption,
   GMeta,
   GIdem extends Idempotency.Option = false,
@@ -4898,7 +4920,7 @@ export type ResourceEndpoints<
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
-  Page extends Schema.Struct.Fields,
+  Page extends PageOption,
   Filter extends Query.FilterOption,
   GMeta,
   GIdem extends Idempotency.Option = false,
@@ -4951,7 +4973,7 @@ export interface ResourceOptions<
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
-  Page extends Schema.Struct.Fields,
+  Page extends PageOption,
   Filter extends Query.FilterOption,
   GMeta extends Schema.Top,
   GIdem extends Idempotency.Option = false,
@@ -5177,7 +5199,7 @@ export const resource = <
   const Sort extends
     | boolean
     | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>> = true,
-  const Page extends Schema.Struct.Fields = never,
+  const Page extends PageOption = never,
   const Filter extends Query.FilterOption = never,
   const GMeta extends Schema.Top = Meta,
   const GIdem extends Idempotency.Option = false,
