@@ -185,6 +185,23 @@ export interface ListQuery<TQuery> extends Query.FlatQuerySchema {
 }
 
 /**
+ * The `meta` member names the handlers write, for an api whose conventions
+ * differ from the skeleton's: `totalCount`, the unpaged total of a `list` or
+ * a to-many related page, and `version`, the committed version a hidden
+ * write echoes ({@link CommittedDocument}). Each defaults to its key.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface MetaNames<
+  Total extends string = "totalCount",
+  Version extends string = "version",
+> {
+  readonly totalCount?: Total;
+  readonly version?: Version;
+}
+
+/**
  * The declarations a read-only family's handlers are built from.
  *
  * @since 0.16.0
@@ -201,6 +218,7 @@ export interface ReadOnlyConfig<
   RL,
   RC,
   Targets extends Handlers.IncludeTargets,
+  Total extends string = "totalCount",
 > {
   /**
    * The family's operations. `list` receives the decoded `listQuery` — the
@@ -237,6 +255,12 @@ export interface ReadOnlyConfig<
    * to `100`.
    */
   readonly maxPageLimit?: number;
+  /**
+   * The `meta` member names the handlers write ({@link MetaNames}).
+   *
+   * @since 0.25.0
+   */
+  readonly metaNames?: MetaNames<Total, string>;
 }
 
 /**
@@ -263,8 +287,16 @@ export interface Config<
   ET,
   RT,
   HType extends TResource["type"] = never,
-> extends ReadOnlyConfig<TQuery, TResource, TId, V, E, R, RV, RL, RC, Targets> {
+  Total extends string = "totalCount",
+  Version extends string = "version",
+> extends ReadOnlyConfig<TQuery, TResource, TId, V, E, R, RV, RL, RC, Targets, Total> {
   readonly ops: Ops<NoInfer<TQuery>, TCreate, TUpdate, TResource, TId, E, R, RW>;
+  /**
+   * The `meta` member names the handlers write ({@link MetaNames}).
+   *
+   * @since 0.25.0
+   */
+  readonly metaNames?: MetaNames<Total, Version>;
   /**
    * The transaction seam every write runs inside. Omit for none: each
    * operation is then its own (autocommitted) write, and an interrupt that
@@ -328,11 +360,15 @@ export interface HiddenWrite<E, TType extends string = string> {
  * @since 0.17.0
  * @category models
  */
-export interface CommittedDocument<TType extends string = string, TId extends string = string> {
+export interface CommittedDocument<
+  TType extends string = string,
+  TId extends string = string,
+  Version extends string = "version",
+> {
   readonly data: {
     readonly type: TType;
     readonly id: TId;
-    readonly meta?: { readonly version: string | number };
+    readonly meta?: { readonly [K in Version]: string | number };
   };
   readonly jsonapi: typeof Assemble.JSONAPI_MEMBER;
 }
@@ -381,11 +417,12 @@ export type ReadOnlyHandlers<
   RL,
   RC,
   Targets extends Handlers.IncludeTargets,
+  Total extends string = "totalCount",
 > = {
   readonly list: (request: {
     readonly query: TQuery;
   }) => Effect.Effect<
-    Assemble.CollectionDocument<TResource, Assemble.TargetsIncluded<Targets>>,
+    Assemble.CollectionDocument<TResource, Assemble.TargetsIncluded<Targets>, Total>,
     ReadError<E, Targets>,
     R | RV | RL | Handlers.IncludeTargetServices<Targets>
   >;
@@ -423,7 +460,8 @@ export type CrudHandlers<
   ET,
   RT,
   Committed = never,
-> = ReadOnlyHandlers<TResource, TId, TQuery, E, R, RV, RL, RC, Targets> & {
+  Total extends string = "totalCount",
+> = ReadOnlyHandlers<TResource, TId, TQuery, E, R, RV, RL, RC, Targets, Total> & {
   readonly create: (request: {
     readonly payload: TCreate;
   }) => Effect.Effect<
@@ -528,9 +566,10 @@ export const readOnly = <
   RL = never,
   RC = never,
   Targets extends Handlers.IncludeTargets = never,
+  Total extends string = "totalCount",
 >(
-  config: ReadOnlyConfig<TQuery, TResource, TId, V, E, R, RV, RL, RC, Targets>,
-): NoInfer<ReadOnlyHandlers<TResource, TId, TQuery, E, R, RV, RL, RC, Targets>> => {
+  config: ReadOnlyConfig<TQuery, TResource, TId, V, E, R, RV, RL, RC, Targets, Total>,
+): NoInfer<ReadOnlyHandlers<TResource, TId, TQuery, E, R, RV, RL, RC, Targets, Total>> => {
   const { ops, segment, cache, include, capabilities, capabilitiesOnIncluded } = config;
   const maxPageLimit = config.maxPageLimit ?? 100;
   const viewer = (config.viewer ?? none) as Effect.Effect<V, never, RV>;
@@ -566,6 +605,7 @@ export const readOnly = <
         // Everything the caller asked for that is not the page cursor, so
         // `next` is the *same* query on the next page.
         query: linkPairs(query),
+        ...definedMember("totalCountName", config.metaNames?.totalCount),
       },
       { ...assemble, viewer: yield* viewer, ...definedMember("include", window.include) },
     );
@@ -663,6 +703,8 @@ export const make = <
   ET = never,
   RT = never,
   HType extends TResource["type"] = never,
+  Total extends string = "totalCount",
+  Version extends string = "version",
 >(
   config: Config<
     TQuery,
@@ -681,7 +723,9 @@ export const make = <
     Tx,
     ET,
     RT,
-    HType
+    HType,
+    Total,
+    Version
   >,
 ): NoInfer<
   CrudHandlers<
@@ -700,7 +744,8 @@ export const make = <
     Tx,
     ET,
     RT,
-    Committed<NoInfer<HType>, TId>
+    Committed<NoInfer<HType>, TId, Version>,
+    Total
   >
 > => {
   const { ops, segment, cache, capabilities, capabilitiesOnIncluded } = config;
@@ -753,7 +798,7 @@ export const make = <
           // Whatever the re-read's failure, the cached entry may now be stale.
           yield* evict(result.id);
           if (hidden !== undefined && isHidden(reread.cause, hidden.when))
-            return committedDocument(hidden.type, result);
+            return committedDocument(hidden.type, result, config.metaNames?.version);
           return yield* Effect.failCause(reread.cause);
         }
         if (cache !== undefined) yield* cache.set(result.id, reread.value);
@@ -821,14 +866,17 @@ export const make = <
     Tx,
     ET,
     RT,
-    Committed<HType, TId>
+    Committed<HType, TId, Version>,
+    Total
   >;
 };
 
 /** What a hidden-write rule naming `HType` adds to a write's success: nothing without one. */
-type Committed<HType extends string, TId extends string> = [HType] extends [never]
+type Committed<HType extends string, TId extends string, Version extends string> = [HType] extends [
+  never,
+]
   ? never
-  : CommittedDocument<HType, TId>;
+  : CommittedDocument<HType, TId, Version>;
 
 /**
  * Whether a re-read's cause is plain failures only, every one of which the
@@ -854,10 +902,11 @@ const wireVersion = ({ version }: WriteResult<string>): Option.Option<string | n
 const committedDocument = <TId extends string>(
   type: string,
   result: WriteResult<TId>,
-): CommittedDocument<string, TId> => ({
+  versionName = "version",
+): CommittedDocument<string, TId, string> => ({
   data: Option.match(wireVersion(result), {
     onNone: () => ({ type, id: result.id }),
-    onSome: (version) => ({ type, id: result.id, meta: { version } }),
+    onSome: (version) => ({ type, id: result.id, meta: { [versionName]: version } }),
   }),
   jsonapi: Assemble.JSONAPI_MEMBER,
 });
@@ -881,6 +930,7 @@ export interface RelatedConfig<
   RV,
   RL,
   Targets extends Handlers.IncludeTargets,
+  Total extends string = "totalCount",
 > {
   /** The relationship key — the field under `parent.relationships`, and the path segment. */
   readonly key: string;
@@ -913,6 +963,13 @@ export interface RelatedConfig<
   readonly maxPageLimit?: number;
   /** How many target types' loaders may run at once. Defaults to `6`. */
   readonly concurrency?: number;
+  /**
+   * The `meta` member names written ({@link MetaNames}); only `totalCount`
+   * applies here.
+   *
+   * @since 0.25.0
+   */
+  readonly metaNames?: MetaNames<Total, string>;
 }
 
 /**
@@ -996,10 +1053,11 @@ export const related = <
   RV = never,
   RL = never,
   Targets extends Handlers.IncludeTargets = never,
+  Total extends string = "totalCount",
 >(
-  config: RelatedConfig<TParent, TId, V, E, R, RV, RL, Targets>,
+  config: RelatedConfig<TParent, TId, V, E, R, RV, RL, Targets, Total>,
 ): ((request: RelatedRequest<TId>) => Effect.Effect<
-  | Assemble.CollectionDocument<Assemble.ResourceLike>
+  | Assemble.CollectionDocument<Assemble.ResourceLike, Assemble.ResourceLike, Total>
   | Assemble.ResourceDocument<Assemble.ResourceLike>
   | {
       readonly data: null;
@@ -1036,6 +1094,7 @@ export const related = <
         offset,
         limit,
         baseUrl: `${base}/${config.segment}/${params.id}/${config.key}`,
+        ...definedMember("totalCountName", config.metaNames?.totalCount),
         ...definedMember(
           "query",
           linkPairs === undefined || query === undefined ? undefined : linkPairs(query),

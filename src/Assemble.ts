@@ -177,22 +177,24 @@ export interface ResourceDocument<Res extends ResourceLike, I extends ResourceLi
 }
 
 /**
- * A collection document as {@link collection} assembles it: `meta.totalCount`
- * and the five pagination links always present.
+ * A collection document as {@link collection} assembles it: the unpaged total
+ * in `meta` (under `Total`, `totalCount` by default) and the five pagination
+ * links always present.
  *
- * @since 0.16.0
+ * @since 0.16.0 (`Total` since 0.25.0)
  * @category models
  */
 export interface CollectionDocument<
   Res extends ResourceLike,
   I extends ResourceLike = ResourceLike,
+  Total extends string = "totalCount",
 > {
   readonly data: ReadonlyArray<
     WireResource<Res> & { readonly meta?: R.ReadonlyRecord<string, unknown> }
   >;
   readonly included?: ReadonlyArray<WireResource<I>>;
   readonly links: Handlers.LinksValue;
-  readonly meta: { readonly totalCount: number } & R.ReadonlyRecord<string, unknown>;
+  readonly meta: { readonly [K in Total]: number } & R.ReadonlyRecord<string, unknown>;
   readonly jsonapi: typeof JSONAPI_MEMBER;
 }
 
@@ -263,10 +265,32 @@ export type CapabilitiesHook<V = unknown> = (
 ) => R.ReadonlyRecord<string, unknown>;
 
 /**
+ * The `meta` member names a capability rule writes. Each defaults to its key
+ * (`canEdit`, `canDelete`); rename them to match an api's own conventions,
+ * e.g. `{ canEdit: "editable", canDelete: "deletable" }`.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface CapabilityNames {
+  readonly canEdit?: string;
+  readonly canDelete?: string;
+}
+
+const capabilityMeta = (
+  write: boolean,
+  names: CapabilityNames = {},
+): R.ReadonlyRecord<string, boolean> => ({
+  [names.canEdit ?? "canEdit"]: write,
+  [names.canDelete ?? "canDelete"]: write,
+});
+
+/**
  * The capability rule of a family whose writes gate on a role rung:
  * `canEdit` / `canDelete` are whatever `canWrite(viewer)` answers — pass the
  * same predicate the family's write operations guard with, so moving a
- * capability between rungs moves the meta with it.
+ * capability between rungs moves the meta with it. `names` renames the two
+ * members ({@link CapabilityNames}).
  *
  * @example
  * ```ts
@@ -284,11 +308,9 @@ export type CapabilitiesHook<V = unknown> = (
  * @category constructors
  */
 export const roleCapabilities =
-  <V>(canWrite: (viewer: V) => boolean): CapabilitiesHook<V> =>
-  (_resource, viewer) => {
-    const write = canWrite(viewer);
-    return { canEdit: write, canDelete: write };
-  };
+  <V>(canWrite: (viewer: V) => boolean, names?: CapabilityNames): CapabilitiesHook<V> =>
+  (_resource, viewer) =>
+    capabilityMeta(canWrite(viewer), names);
 
 /**
  * Options of {@link ownedCapabilities}.
@@ -303,6 +325,12 @@ export interface OwnedCapabilitiesOptions<V> {
   readonly canModerate?: (viewer: V) => boolean;
   /** The relationship the owner rides on. Defaults to `"owner"`. */
   readonly relationship?: string;
+  /**
+   * The member names written, `canEdit` / `canDelete` by default.
+   *
+   * @since 0.25.0
+   */
+  readonly names?: CapabilityNames;
 }
 
 /**
@@ -339,8 +367,7 @@ export const ownedCapabilities =
   (resource, viewer) => {
     const ownerId = relationshipRefs(resource, options.relationship ?? "owner")[0]?.id;
     const isOwner = ownerId !== undefined && Option.contains(options.viewerId(viewer), ownerId);
-    const write = isOwner || (options.canModerate?.(viewer) ?? false);
-    return { canEdit: write, canDelete: write };
+    return capabilityMeta(isOwner || (options.canModerate?.(viewer) ?? false), options.names);
   };
 
 /**
@@ -511,9 +538,16 @@ export interface UnpaginatedCollectionOptions<
  * @since 0.16.0
  * @category models
  */
-export interface Pagination {
-  /** The unpaged total — `meta.totalCount`. */
+export interface Pagination<Total extends string = "totalCount"> {
+  /** The unpaged total — `meta.totalCount`, or the member `totalCountName` names. */
   readonly totalCount: number;
+  /**
+   * The `meta` member the unpaged total is written to. Defaults to
+   * `totalCount`.
+   *
+   * @since 0.25.0
+   */
+  readonly totalCountName?: Total;
   readonly offset: number;
   readonly limit: number;
   /**
@@ -973,7 +1007,7 @@ const assembleCollection = <D, V, Targets extends Handlers.IncludeTargets, X ext
 
 // The pagination links of a `Pagination`: computed from `linkTotal` (default
 // `totalCount`), and without a `last` key when it is unknown.
-const paginationLinks = (pagination: Pagination): Handlers.LinksValue => {
+const paginationLinks = (pagination: Pagination<string>): Handlers.LinksValue => {
   const links = Handlers.offsetPaginationLinks(
     pagination.baseUrl,
     { offset: pagination.offset, limit: pagination.limit },
@@ -1043,20 +1077,21 @@ export const collection = <
   V = unknown,
   Targets extends Handlers.IncludeTargets = never,
   X extends ResourceLike = never,
+  Total extends string = "totalCount",
 >(
   resources: ReadonlyArray<Res>,
-  pagination: Pagination,
+  pagination: Pagination<Total>,
   options: CollectionOptions<V, Targets, X> = {},
 ): Effect.Effect<
-  CollectionDocument<Res, TargetsIncluded<Targets> | X>,
+  CollectionDocument<Res, TargetsIncluded<Targets> | X, Total>,
   IncludeError | Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
 > =>
-  assembleCollection<CollectionDocument<Res, TargetsIncluded<Targets> | X>, V, Targets, X>(
+  assembleCollection<CollectionDocument<Res, TargetsIncluded<Targets> | X, Total>, V, Targets, X>(
     resources,
     options,
     {
-      meta: { totalCount: pagination.totalCount },
+      meta: { [pagination.totalCountName ?? "totalCount"]: pagination.totalCount },
       links: paginationLinks(pagination),
     },
   );
@@ -1324,13 +1359,17 @@ export const relationship = <Res extends ResourceLike, I extends ResourceLike = 
  * // → https://example.test/contributions?filter[role]=author&page[offset]=1&page[limit]=1
  * ```
  *
- * `input.linkTotal` and `input.lastUnknown` are {@link Pagination}'s, forwarded
- * as given.
+ * `input.linkTotal`, `input.lastUnknown` and `input.totalCountName` are
+ * {@link Pagination}'s, forwarded as given.
  *
  * @since 0.16.0 (`input.query` since 0.21.0, `input.linkTotal` and `input.lastUnknown` since 0.22.0)
  * @category constructors
  */
-export const edgePage = <Res extends ResourceLike, V = unknown>(
+export const edgePage = <
+  Res extends ResourceLike,
+  V = unknown,
+  Total extends string = "totalCount",
+>(
   segment: string,
   page: { readonly items: ReadonlyArray<Res>; readonly totalCount: number },
   input: {
@@ -1339,10 +1378,11 @@ export const edgePage = <Res extends ResourceLike, V = unknown>(
     readonly query?: ReadonlyArray<Query.Pair>;
     readonly linkTotal?: number;
     readonly lastUnknown?: boolean;
+    readonly totalCountName?: Total;
   },
   base: string,
   viewer?: V,
-): Effect.Effect<CollectionDocument<Res>> =>
+): Effect.Effect<CollectionDocument<Res, ResourceLike, Total>> =>
   // No `include` is passed, so the walk's validation can't fail: the error
   // channel really is empty.
   Effect.orDie(
@@ -1356,6 +1396,7 @@ export const edgePage = <Res extends ResourceLike, V = unknown>(
         ...definedMember("query", input.query),
         ...definedMember("linkTotal", input.linkTotal),
         ...definedMember("lastUnknown", input.lastUnknown),
+        ...definedMember("totalCountName", input.totalCountName),
       },
       { viewer, capabilities: noCapabilities },
     ),
