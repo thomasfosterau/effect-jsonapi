@@ -180,6 +180,14 @@ export * as MediaType from "./MediaType.js";
 export * as Negotiation from "./Negotiation.js";
 
 /**
+ * Pagination strategies: a style's `page[*]` fields, errors, profiles, page
+ * resolution, links and `meta` as one value an endpoint and its handler share.
+ *
+ * @since 0.25.0
+ */
+export * as Pagination from "./Pagination.js";
+
+/**
  * Typed JSON:API query parameters (`Query.schema`, `Query.Page`, …).
  *
  * @since 0.1.0

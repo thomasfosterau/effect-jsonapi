@@ -109,6 +109,8 @@ import type {
 } from "./Resource.js";
 import { attributeKeys, fieldKeys, filterable } from "./Resource.js";
 import { declarationError } from "./internal/errors.js";
+import type { FieldsOf as PageFieldsOf, PageOption } from "./internal/pagination.js";
+import { fieldsOf } from "./internal/pagination.js";
 
 // ---------------------------------------------------------------------------
 // Pagination strategies
@@ -1618,12 +1620,12 @@ export interface Options<Res extends Any> {
    */
   readonly sort?: boolean | ReadonlyArray<SortKeys<Res>>;
   /**
-   * Enable `?page[*]=` pagination. Pass one of the {@link Page} strategies or
-   * custom `Schema.Struct.Fields` (each key becomes `page[<key>]`). Under the
-   * `SchemaErrors` middleware, `?page[…]=` on an endpoint without it, or
-   * with no key (`{}`), is a 400 naming it.
+   * Enable `?page[*]=` pagination. Pass a `Pagination.Strategy`, one of the
+   * {@link Page} field maps or custom `Schema.Struct.Fields` (each key becomes
+   * `page[<key>]`). Under the `SchemaErrors` middleware, `?page[…]=` on an
+   * endpoint without it, or with no key (`{}`), is a 400 naming it.
    */
-  readonly page?: Schema.Struct.Fields;
+  readonly page?: PageOption;
   /**
    * Enable `?filter[*]=` filtering. `true` turns on the filter grammar
    * over the resource's declared filterable fields
@@ -1739,7 +1741,7 @@ type NestedFieldsets<Res extends Any, I, Types extends string> = [Types] extends
 // (`[never] extends [true]`, `never extends Schema.Struct.Fields`).
 type PageOf<O extends { readonly page?: unknown }> = [O["page"]] extends [never]
   ? false
-  : O["page"];
+  : PageFieldsOf<O["page"]>;
 type FilterOf<O extends { readonly filter?: unknown }> = [O["filter"]] extends [never]
   ? false
   : O["filter"] extends Dialect
@@ -1989,9 +1991,10 @@ export const schema = <Res extends Any, const O extends Options<Res>>(
     flatFields.sort = Schema.optionalKey(Repeatable);
   }
 
-  if (options.page !== undefined) {
-    nestedFields.page = Schema.optionalKey(Schema.Struct(options.page));
-    Arr.forEach(R.keys(options.page), (key) => {
+  const pageFields = Option.map(Option.fromUndefinedOr(options.page), fieldsOf);
+  if (Option.isSome(pageFields)) {
+    nestedFields.page = Schema.optionalKey(Schema.Struct(pageFields.value));
+    Arr.forEach(R.keys(pageFields.value), (key) => {
       flatFields[`page[${key}]`] = Schema.optionalKey(Schema.String);
     });
   }

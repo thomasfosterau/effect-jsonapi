@@ -320,3 +320,34 @@ In the handler, `CursorPagination.resolve(query.page ?? {}, { maxSize, defaultSi
 `CursorPagination.links(path, page, served)` builds the required `prev` and `next` (`page[before]` the first item's cursor, `page[after]` the last's) and `self`. `served.hasPrev` / `hasNext` are `Option<boolean>`: `Option.some(false)` makes the link `null`, and `Option.none()` (the server cannot tell cheaply) still links it, as the profile allows. Without `page[before]` the profile requires the server to know whether a next page exists, and without `page[after]` whether a previous one does. `CursorPagination.itemMeta(cursor)` is each item's `meta.page.cursor`.
 
 The conformance kit's `profile` tier checks every collection that declares the three parameters: `prev` and `next` present (and `prev: null` on the first page), `page[size]=1` honoured, the invalid-size 400s, and the max-size error.
+
+## Pagination strategies
+
+A `Pagination.Strategy` is one pagination style as a value: its `page[*]` fields, the errors and profiles it declares, how a request's page resolves, and the links and `meta` a served page writes. Pass one as an endpoint's `page` and the endpoint declares all of it: the fields, the strategy's `errors` beside its own (so the handler can fail with them) and its profiles on the media type. The handler pages through the same value, so changing the style changes the strategy, not the handler's shape.
+
+| Strategy | Query | `resolve` gives | The handler serves |
+| --- | --- | --- | --- |
+| `Pagination.offset(options?)` | `Query.Page.offset(options)` | `{ offset, limit: Option<number> }` | `{ total }`: links as `Handlers.offsetPaginationLinks`, `meta.totalCount` |
+| `Pagination.number(options?)` | `Query.Page.number(options)` | `{ number, size: Option<number> }` | `{ total }`: links as `Handlers.numberPaginationLinks`, `meta.totalCount` |
+| `Pagination.cursor(options)` | `CursorPagination.page()`, the profile's errors and URI | `CursorPagination.Page` and the `order` to page in | `CursorPagination.Served`, optional `total` / `estimatedTotal` / `rangeTruncated` for `meta.page` |
+
+```ts
+const replies = Relationship.paginated(() => Comment, {
+  order: [{ field: "createdAt", direction: "asc" }],
+});
+
+// pages in `replies`' declared order
+const pages = Pagination.cursor({ defaultSize: 20, maxSize: 100, order: replies });
+
+const list = Endpoint.list(Comment, { page: pages, sort: true });
+
+// in the handler
+const page = yield * pages.resolve(query); // MaxSizeExceeded, RangePaginationNotSupported, UnsupportedSort
+const items = yield * comments.fetch(page);
+return Handlers.collection(items, {
+  links: pages.links("/comments", page, served, { query: Query.canonicalPairs(listQuery)(query) }),
+  ...Option.match(pages.meta(page, served), { onNone: () => ({}), onSome: (meta) => ({ meta }) }),
+});
+```
+
+A cursor strategy's `order`, a list of sort terms or a paginated relationship whose declared order it reads, is the order its cursors are positions in: a request that sorts by another order fails `resolve` with `UnsupportedSort`, and the resolved page's `order` is the one to page in (the request's `sort`, else the declared order). `resolve` also applies the offset and number defaults to a request with no `page[*]` at all, which the query's decoding defaults don't reach. `Pagination.make` builds a strategy for a style of your own. Bare `Schema.Struct.Fields` still work as `page` and declare only the fields.
