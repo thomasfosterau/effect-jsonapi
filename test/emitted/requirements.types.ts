@@ -77,9 +77,9 @@ export const assembled = Effect.fn("assembled")(function* () {
  */
 declare const withRequirement: Effect.Effect<number, never, unknown>;
 // The language-service plugin reports the same fact as its own
-// `missingEffectContext` diagnostic, which no `@ts-expect-error` covers.
+// `missingEffectContext` diagnostic, which would satisfy the marker alone.
 // @effect-diagnostics missingEffectContext:off
-// @ts-expect-error `assertNever` must reject a non-`never` requirement
+// rejects: `assertNever` must reject a non-`never` requirement
 assertNever(withRequirement);
 // @effect-diagnostics missingEffectContext:error
 
@@ -90,8 +90,8 @@ assertNever(withRequirement);
  */
 export const paramsStillTyped = Effect.fn("paramsStillTyped")(function* () {
   const client = yield* HttpApiClient.make(Generated, { baseUrl });
-  // @ts-expect-error `params` is required — erasing it to `never` must fail here
+  // rejects: `params` is required — erasing it to `never` must fail here
   yield* client.articles.get({ query: {} });
-  // @ts-expect-error `id` is a branded articles id, not a plain string
+  // rejects: `id` is a branded articles id, not a plain string
   yield* client.articles.get({ params: { id: "unbranded" }, query: {} });
 });

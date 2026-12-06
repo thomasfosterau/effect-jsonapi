@@ -11,7 +11,7 @@
  * `expectFieldsets` also pins the runtime key set against the type's) and
  * `src/Endpoint.sparse.test.ts`.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every negative assertion is paired with a
  * positive control.
  */
@@ -66,13 +66,13 @@ assertType<
   Equals<WireFieldsets<typeof held>, "fields[holders]" | "fields[editors]" | "fields[reviewers]">
 >(true);
 // The family's name is no fieldset type.
-// @ts-expect-error -- `nodes` is the family's name, not a type a response carries
+// rejects: `nodes` is the family's name, not a type a response carries
 assertType<FieldsOf<typeof held>>({ nodes: ["name"] });
 
 // Each member's fieldset is its own attributes, inherited ones included.
 assertType<FieldsOf<typeof held>>({ editors: ["name", "level"], reviewers: ["name", "score"] });
 assertType<FieldsOf<typeof held>>({
-  // @ts-expect-error -- `score` is a `reviewers` attribute, not an `editors` one
+  // rejects: `score` is a `reviewers` attribute, not an `editors` one
   editors: ["score"],
 });
 
@@ -80,7 +80,7 @@ assertType<FieldsOf<typeof held>>({
 // `include` reaches it, and not before.
 const shallow = Query.schema(Board, { fields: true });
 assertType<Equals<FieldsetTypes<typeof shallow>, "boards" | "holders">>(true);
-// @ts-expect-error -- `include` is off: no response of this endpoint carries an `editors`
+// rejects: `include` is off: no response of this endpoint carries an `editors`
 assertType<FieldsOf<typeof shallow>>({ editors: ["level"] });
 assertType<FieldsOf<typeof shallow>>({ holders: ["label"] });
 const deep = Query.schema(Board, { include: true, fields: true });
@@ -99,7 +99,7 @@ const Gallery = Resource.make("galleries", {
 const gallery = Query.schema(Gallery, { fields: true });
 assertType<Equals<FieldsetTypes<typeof gallery>, "galleries" | "photos" | "videos">>(true);
 assertType<FieldsOf<typeof gallery>>({ photos: ["url"], videos: ["length"] });
-// @ts-expect-error -- `media` is the family's name
+// rejects: `media` is the family's name
 assertType<FieldsOf<typeof gallery>>({ media: ["url"] });
 
 // A family as the primary resource: its members.
@@ -112,9 +112,9 @@ const media = Query.schema(Media, { fields: true });
 assertType<Equals<FieldsetTypes<typeof media>, "photos" | "videos">>(true);
 assertType<Equals<WireFieldsets<typeof media>, "fields[photos]" | "fields[videos]">>(true);
 assertType<FieldsOf<typeof media>>({ photos: ["url"], videos: ["length"] });
-// @ts-expect-error -- a misspelt member type is no fieldset type
+// rejects: a misspelt member type is no fieldset type
 assertType<FieldsOf<typeof media>>({ phtos: ["url"] });
-// @ts-expect-error -- `media` is the family's name
+// rejects: `media` is the family's name
 assertType<FieldsOf<typeof media>>({ media: ["url"] });
 
 // A related endpoint to a name-only family: its members only.
@@ -122,7 +122,7 @@ type QueryOf<E> = HttpApiEndpoint.Query<E>;
 export const galleryItems = Endpoint.related(Gallery, "items", { fields: true });
 assertType<Equals<FieldsetTypes<QueryOf<typeof galleryItems>>, "photos" | "videos">>(true);
 assertType<FieldsOf<QueryOf<typeof galleryItems>>>({ photos: ["url"] });
-// @ts-expect-error -- a misspelt member type is no fieldset type
+// rejects: a misspelt member type is no fieldset type
 assertType<FieldsOf<QueryOf<typeof galleryItems>>>({ phtos: ["url"] });
 
 // The synthesised relationships are those every member shares with the same
@@ -174,7 +174,7 @@ const Nest = Resource.make("nests", {
 const nest = Query.schema(Nest, { fields: true });
 assertType<Equals<FieldsetTypes<typeof nest>, "nests" | "editors" | "reviewers" | "others">>(true);
 assertType<FieldsOf<typeof nest>>({ editors: ["level"], reviewers: ["score"], others: ["rank"] });
-// @ts-expect-error -- `outer` is a family's name
+// rejects: `outer` is a family's name
 assertType<FieldsOf<typeof nest>>({ outer: ["name"] });
 
 // ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ assertType<
   >
 >(true);
 assertType<SuccessOf<typeof strict>>(
-  // @ts-expect-error -- a projected member does not fit the strict document
+  // rejects: a projected member does not fit the strict document
   Handlers.data(holder, { included: [editor], onResource: project }),
 );
 // Positive control.

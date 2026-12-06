@@ -9,11 +9,11 @@
  * even though nothing throws at runtime — the whole point of building this on
  * `Schema` is that call sites keep precise types. `Equals` (not mere
  * assignability) is what would catch that widening; `expectExact` below wires
- * a `@ts-expect-error` negative control confirming `Equals` itself still
+ * a `// rejects` negative control confirming `Equals` itself still
  * fails on a real mismatch, so a passing `Equals` assertion elsewhere in this
  * file is not vacuously true.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions.
  */
 import * as Schema from "effect/Schema";
@@ -34,7 +34,7 @@ const equalsCatchesMismatch: Equals<
   { readonly a: string },
   { readonly a: string; readonly b: number }
 > = false;
-// @ts-expect-error -- the two shapes above are not the same type
+// rejects: the two shapes above are not the same type
 const equalsWouldWronglyPass: Equals<
   { readonly a: string },
   { readonly a: string; readonly b: number }
@@ -106,7 +106,7 @@ const encoded: typeof wireComposed.Encoded = {
   "filter[status]": "open",
 };
 assertType<typeof wireComposed.Encoded>(encoded);
-// @ts-expect-error -- "offset" is not a valid encoded key once bracketed; only "page[offset]" is
+// rejects: "offset" is not a valid encoded key once bracketed; only "page[offset]" is
 const badEncoded: typeof wireComposed.Encoded = { offset: 20, "page[limit]": 10 };
 
 // ---------------------------------------------------------------------------
@@ -115,12 +115,12 @@ const badEncoded: typeof wireComposed.Encoded = { offset: 20, "page[limit]": 10 
 // the struct actually has.
 // ---------------------------------------------------------------------------
 
-// @ts-expect-error -- "bogus" is not a field of `ListArticles`
+// rejects: "bogus" is not a field of `ListArticles`
 ListArticles.pipe(Query.bracketKeys("page", ["bogus"]));
 
 ListArticles.pipe(
   Query.bracketKeys("page", ["offset", "limit"]),
-  // @ts-expect-error -- "bogus" is not a field of `ListArticles` even as the second call in a composition
+  // rejects: "bogus" is not a field of `ListArticles` even as the second call in a composition
   Query.bracketKeys("filter", ["bogus"]),
 );
 

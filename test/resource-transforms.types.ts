@@ -9,9 +9,9 @@
  * fieldset that projects the primary article but not the included one is the
  * bug this file exists to catch at compile time.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every binding is exported so an unused-local
- * error can never stand in for the assertion an `@ts-expect-error` expects.
+ * error can never stand in for the assertion a `// rejects` expects.
  */
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -55,7 +55,7 @@ const plainIdentity: Equals<typeof plain.data, typeof Article.Type> = true;
 const untouched = Handlers.data(article, { onResource: (resource) => resource });
 const untouchedIdentity: Equals<typeof untouched.data, typeof Article.Type> = true;
 
-// @ts-expect-error -- a transform that widens the shape is not identity-typed
+// rejects: a transform that widens the shape is not identity-typed
 Handlers.data(article, { onResource: (resource) => ({ type: resource.type, id: resource.id }) });
 
 // ---------------------------------------------------------------------------
@@ -68,14 +68,14 @@ const projected = Handlers.data(article, {
 });
 
 assertType<string>(projected.data.attributes.title);
-// @ts-expect-error -- `body` was projected off the primary article
+// rejects: `body` was projected off the primary article
 assertType<string>(projected.data.attributes.body);
 
 declare const projectedIncluded: NonNullable<typeof projected.included>[number];
 // The included article is shaped identically to the primary one: `title` only.
 if (projectedIncluded.type === "articles") {
   assertType<string>(projectedIncluded.attributes.title);
-  // @ts-expect-error -- …and `body` is gone here too. This is the regression.
+  // rejects: …and `body` is gone here too. This is the regression.
   assertType<string>(projectedIncluded.attributes.body);
 }
 
@@ -98,7 +98,7 @@ assertType<string>(projectedPerson.attributes.lastName);
 
 // …and a relationship is a field: `author` was not requested, so the
 // projection drops it, and `relationships` with it.
-// @ts-expect-error -- no relationship was requested, so there is no `relationships` member
+// rejects: no relationship was requested, so there is no `relationships` member
 assertType<unknown>(projected.data.relationships);
 const withAuthor = Handlers.data(article, {
   onResource: Handlers.project({ articles: ["title", "author"] }),
@@ -107,7 +107,7 @@ const withAuthor = Handlers.data(article, {
 assertType<Option.Option<{ readonly type: "people"; readonly id: string }>>(
   Option.fromUndefinedOr(withAuthor.data.relationships?.author.data),
 );
-// @ts-expect-error -- …while `body`, not requested, is still gone
+// rejects: …while `body`, not requested, is still gone
 assertType<string>(withAuthor.data.attributes.body);
 
 // ---------------------------------------------------------------------------
@@ -116,10 +116,10 @@ assertType<string>(withAuthor.data.attributes.body);
 
 const none = Handlers.data(article, { onResource: Handlers.project({ articles: [] }) });
 const noneAttributes: Equals<(typeof none)["data"]["attributes"], Record<never, never>> = true;
-// @ts-expect-error -- `title` was projected off with every other attribute
+// rejects: `title` was projected off with every other attribute
 assertType<string>(none.data.attributes.title);
 // …and no relationship either: `relationships` is omitted, as at runtime.
-// @ts-expect-error -- the empty set drops every relationship
+// rejects: the empty set drops every relationship
 assertType<unknown>(none.data.relationships);
 // A type with no set at all is untouched, as at runtime.
 const unset = Handlers.project(article, {});
@@ -143,14 +143,14 @@ const dynamicAttributes: Equals<
   (typeof dynamic)["data"]["attributes"],
   { readonly title?: string; readonly body?: string }
 > = true;
-// @ts-expect-error -- and not asserted present
+// rejects: and not asserted present
 assertType<string>(dynamic.data.attributes.title);
 // So is each relationship, and the `relationships` member itself,
 // which the projection omits when it keeps none.
 assertType<Option.Option<{ readonly type: "people"; readonly id: string }>>(
   Option.fromUndefinedOr(dynamic.data.relationships?.author?.data),
 );
-// @ts-expect-error -- `author` is not asserted present either
+// rejects: `author` is not asserted present either
 assertType<unknown>(dynamic.data.relationships?.author.data);
 // the same shape on the included side
 const dynamicSameAttributes: Equals<
@@ -169,7 +169,7 @@ const stamped = Handlers.data(article, {
   ),
 });
 assertType<Option.Option<string>>(Option.fromUndefinedOr(stamped.data.meta?.href));
-// @ts-expect-error -- only the members the computation declares are there
+// rejects: only the members the computation declares are there
 assertType<Option.Option<string>>(Option.fromUndefinedOr(stamped.data.meta?.nope));
 // the attributes are untouched by a meta stamp
 assertType<string>(stamped.data.attributes.body);
@@ -185,13 +185,13 @@ const composed = Handlers.data(article, {
 // Both effects are visible, and both apply in both slots.
 assertType<string>(composed.data.attributes.title);
 assertType<Option.Option<boolean>>(Option.fromUndefinedOr(composed.data.meta?.canEdit));
-// @ts-expect-error -- projected away by the first half of the composition
+// rejects: projected away by the first half of the composition
 assertType<string>(composed.data.attributes.body);
 
 declare const composedIncluded: NonNullable<(typeof composed)["included"]>[number];
 assertType<string>(composedIncluded.attributes.title);
 assertType<Option.Option<boolean>>(Option.fromUndefinedOr(composedIncluded.meta?.canEdit));
-// @ts-expect-error -- …identically
+// rejects: …identically
 assertType<string>(composedIncluded.attributes.body);
 
 // ---------------------------------------------------------------------------
@@ -206,7 +206,7 @@ const pageSameAttributes: Equals<
   (typeof page)["data"][number]["attributes"],
   NonNullable<(typeof page)["included"]>[number]["attributes"]
 > = true;
-// @ts-expect-error -- projected in `data` too, not only in `included`
+// rejects: projected in `data` too, not only in `included`
 assertType<string>(page.data[0].attributes.body);
 
 // A null primary has no resource to transform, and stays null.
@@ -247,7 +247,7 @@ const linked = Handlers.data(article, { included: [related], onResource: withSel
 assertType<string>(linked.data.links.self);
 assertType<string>(linked.data.attributes.body);
 if (linked.included !== undefined) assertType<string>(linked.included[0].links.self);
-// @ts-expect-error -- the lambda declares `self`, and nothing else
+// rejects: the lambda declares `self`, and nothing else
 assertType<string>(linked.data.links.related);
 
 export {

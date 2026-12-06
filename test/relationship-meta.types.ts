@@ -9,7 +9,7 @@
  *   flat `get` document with no cast — what `ResourceHandlers` answers is
  *   what the endpoint declares.
  *
- * Type-checked by `tsconfig.json`; the `@ts-expect-error` annotations are the
+ * Type-checked by `test/typecheck.ts`; the `// rejects` annotations are the
  * assertions.
  */
 import * as Option from "effect/Option";
@@ -54,7 +54,7 @@ export const open =
     >
   >();
 
-// @ts-expect-error a declared meta is not the open record
+// rejects: a declared meta is not the open record
 export const notOpen: Relationships["ballots"]["meta"] = { totalCount: "many" };
 
 // `toManyMeta` narrows a to-many arm declared without a meta, and leaves a
@@ -98,5 +98,5 @@ export const plainMeta = (
 ): Option.Option<{ readonly totalCount: number }> =>
   Option.fromUndefinedOr(document.relationships?.ballots.meta);
 export const plainMetaIsNarrow = (document: (typeof PlainGetDocument.Type)["data"]) =>
-  // @ts-expect-error the narrowed meta has no open members
+  // rejects: the narrowed meta has no open members
   document.relationships?.ballots.meta?.anything;

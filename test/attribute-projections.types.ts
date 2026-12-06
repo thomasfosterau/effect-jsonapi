@@ -11,9 +11,9 @@
  *   - `create: "optional"` projects as `Schema.optional` — the value may be an
  *     explicit `undefined` — exactly as the update projection does.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every binding is exported so an unused-local
- * error can never stand in for the assertion an `@ts-expect-error` expects.
+ * error can never stand in for the assertion a `// rejects` expects.
  */
 import * as Schema from "effect/Schema";
 import { Atomic, Query, Resource } from "@thomasfosterau/effect-jsonapi";
@@ -48,28 +48,28 @@ declare const bytes: Uint8Array;
 // ---------------------------------------------------------------------------
 
 assertType<string>(upload.attributes.fileName);
-// @ts-expect-error -- `file` is input-only: not on the resource object
+// rejects: `file` is input-only: not on the resource object
 assertType<Uint8Array>(upload.attributes.file);
-// @ts-expect-error -- `secret` is input-only: not on the resource object
+// rejects: `secret` is input-only: not on the resource object
 assertType<string>(upload.attributes.secret);
 
 type Keys = Resource.AttributeKeys<typeof Upload>;
 const key: Keys = "fileName";
-// @ts-expect-error -- input-only attributes are not attribute keys
+// rejects: input-only attributes are not attribute keys
 const badKey: Keys = "file";
 
 // The declared map keeps them; the resource-object map does not.
 type Declared = keyof Resource.DeclaredAttributesOf<typeof Upload>;
 const declared: Declared = "file";
 type OnResource = keyof Resource.AttributesOf<typeof Upload>;
-// @ts-expect-error -- `file` is declared, but not a resource-object attribute
+// rejects: `file` is declared, but not a resource-object attribute
 const notOnResource: OnResource = "file";
 
 // A sparse fieldset for the resource cannot name an input-only attribute.
 const fieldset = Query.Fieldset(Upload);
 type Field = (typeof fieldset.Type)[number];
 const field: Field = "fileName";
-// @ts-expect-error -- "file" is not a selectable field
+// rejects: "file" is not a selectable field
 const badField: Field = "file";
 
 // ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ const badField: Field = "file";
 // ---------------------------------------------------------------------------
 
 const createInput: typeof Upload.createInput.Type = { fileName: "a.png", file: bytes, secret: "s" };
-// @ts-expect-error -- `file` is required at create
+// rejects: `file` is required at create
 const createMissingFile: typeof Upload.createInput.Type = { fileName: "a.png", secret: "s" };
 
 const createPayload: typeof Upload.createPayload.Type = {
@@ -86,7 +86,7 @@ const createPayload: typeof Upload.createPayload.Type = {
 
 // `update: "optional"` (the default) keeps `secret`; `update: false` drops `file`.
 const updateInput: typeof Upload.updateInput.Type = { id: Upload.Id.make("1"), secret: "t" };
-// @ts-expect-error -- `file` is create-only: not an update input
+// rejects: `file` is create-only: not an update input
 const updateWithFile: typeof Upload.updateInput.Type = { id: Upload.Id.make("1"), file: bytes };
 
 // The Atomic `add` operation mirrors `createPayload`.
@@ -94,7 +94,7 @@ const addOperation = Atomic.add(Upload, {
   attributes: { fileName: "a.png", file: bytes, secret: "s" },
 });
 assertType<Uint8Array>(addOperation.data.attributes.file);
-// @ts-expect-error -- `file` is required in the add operation too
+// rejects: `file` is required in the add operation too
 Atomic.add(Upload, { attributes: { fileName: "a.png", secret: "s" } });
 
 // ---------------------------------------------------------------------------
@@ -178,7 +178,7 @@ const profileAdd = Atomic.add(Profile, { attributes: { handle: "h", bio: optiona
 // ---------------------------------------------------------------------------
 
 declare const hidden: boolean;
-// @ts-expect-error -- a non-literal boolean cannot decide the resource-object type
+// rejects: a non-literal boolean cannot decide the resource-object type
 Resource.attribute(Schema.String, { resource: hidden });
 // the literals are all fine, including through a `const` context
 const shown = Resource.attribute(Schema.String, { resource: true });
@@ -198,13 +198,13 @@ const imageCreate: typeof Image.createInput.Type = {
   secret: "s",
   width: 4,
 };
-// @ts-expect-error -- the inherited `file` stays required at create
+// rejects: the inherited `file` stays required at create
 const imageCreateMissingFile: typeof Image.createInput.Type = {
   fileName: "a.png",
   secret: "s",
   width: 4,
 };
-// @ts-expect-error -- and stays off the resource object
+// rejects: and stays off the resource object
 assertType<Uint8Array>(image.attributes.file);
 
 export {

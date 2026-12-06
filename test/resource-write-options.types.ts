@@ -4,7 +4,7 @@
  * `update` / `add` / `remove` config. A generated endpoint's types must follow
  * its option, and an endpoint without one must keep the constructor's default.
  *
- * The `@ts-expect-error` annotations are the assertions.
+ * The `// rejects` annotations are the assertions.
  */
 import * as Schema from "effect/Schema";
 import { HttpApiSchema } from "effect/http-api";
@@ -43,7 +43,7 @@ declare const plainCreateRequest: Named<Plain, "create">["~Request"];
 
 // `"required"` makes `data.id` a required string…
 export const clientId: string = createRequest.payload.data.id;
-// @ts-expect-error — and without the option the payload carries no id
+// rejects: and without the option the payload carries no id
 export const noClientId = plainCreateRequest.payload.data.id;
 
 // ---------------------------------------------------------------------------
@@ -55,14 +55,14 @@ declare const plainUpdateRequest: Named<Plain, "updateTagsRelationship">["~Reque
 
 // `include` declares the query…
 export const include = updateRequest.query.include;
-// @ts-expect-error — which an update without it doesn't
+// rejects: which an update without it doesn't
 export const noInclude = plainUpdateRequest.query.include;
 
 // `success` replaces the linkage document…
 export const added: Named<Configured, "addTagsRelationship">["~Success"]["Type"] = {
   meta: { count: 1 },
 };
-// @ts-expect-error — which a meta-only answer doesn't satisfy without it
+// rejects: which a meta-only answer doesn't satisfy without it
 export const plainAdded: Named<Plain, "addTagsRelationship">["~Success"]["Type"] = {
   meta: { count: 1 },
 };

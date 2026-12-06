@@ -3,7 +3,7 @@
  * the derived parts keep their types through `Query.extend` and
  * `Document.extend`. The runtime half is `src/Endpoint.override.test.ts`.
  *
- * This file is type-checked by `tsconfig.json`; each `assertType` is an
+ * This file is type-checked by `test/typecheck.ts`; each `assertType` is an
  * assertion.
  */
 import * as Schema from "effect/Schema";

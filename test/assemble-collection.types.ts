@@ -16,7 +16,7 @@
  *   is rejected: the absent sentinel is `never`, and the key is
  *   passed only when it is defined.
  *
- * Type-checked by `tsconfig.json`; the `@ts-expect-error` annotations are the
+ * Type-checked by `test/typecheck.ts`; the `// rejects` annotations are the
  * assertions.
  */
 import type * as Effect from "effect/Effect";
@@ -50,7 +50,7 @@ declare const pagedDocument: Assemble.CollectionDocument<Person>;
 assertType<Handlers.LinksValue>(pagedDocument.links);
 assertType<number>(pagedDocument.meta.totalCount);
 // `pagination` is still required.
-// @ts-expect-error — the paginated form takes its page math
+// rejects: the paginated form takes its page math
 export const missingPagination = Assemble.collection(people);
 
 // ── The unpaginated form has no page math ───────────────────────────
@@ -71,14 +71,14 @@ assertType<ReadonlyArray<Assemble.WireResource<Assemble.ResourceLike>>>(
   wholeDocument.included ?? [],
 );
 assertType<{ readonly version: "1.1" }>(wholeDocument.jsonapi);
-// @ts-expect-error — no top-level `links`: there are no pages to link
+// rejects: no top-level `links`: there are no pages to link
 assertType<unknown>(wholeDocument.links);
-// @ts-expect-error — no top-level `meta`, so no `meta.totalCount`
+// rejects: no top-level `meta`, so no `meta.totalCount`
 assertType<unknown>(wholeDocument.meta);
-// @ts-expect-error — not a paginated document: `links` and `meta` are missing
+// rejects: not a paginated document: `links` and `meta` are missing
 assertType<Assemble.CollectionDocument<Person>>(wholeDocument);
 // Page math is not an option of the unpaginated form.
-// @ts-expect-error — `totalCount` is not an `UnpaginatedCollectionOptions` member
+// rejects: `totalCount` is not an `UnpaginatedCollectionOptions` member
 export const withPageMath = Assemble.unpaginatedCollection(people, { totalCount: 3 });
 
 // ── A `self` link, when given, and only then ────────────────────────
@@ -100,9 +100,9 @@ assertType<
 >(true);
 declare const linkedDocument: Assemble.UnpaginatedCollectionDocument<Person, string>;
 assertType<string>(linkedDocument.links.self);
-// @ts-expect-error — a `self` link is not page math: still no top-level `meta`
+// rejects: a `self` link is not page math: still no top-level `meta`
 assertType<unknown>(linkedDocument.meta);
-// @ts-expect-error — nor is it a paginated document
+// rejects: nor is it a paginated document
 assertType<Assemble.CollectionDocument<Person>>(linkedDocument);
 
 // A `self` the caller may not have is passed only when it is defined: the
@@ -110,9 +110,9 @@ assertType<Assemble.CollectionDocument<Person>>(linkedDocument);
 // a caller's own bare-optional `o.self` under `exactOptionalPropertyTypes` —
 // is rejected rather than read as "maybe linked".
 declare const callerOptions: { readonly self?: string };
-// @ts-expect-error — `self` takes a string, not `string | undefined`
+// rejects: `self` takes a string, not `string | undefined`
 export const forwarded = Assemble.unpaginatedCollection(people, { self: callerOptions.self });
-// @ts-expect-error — nor an explicit `undefined`: omit the key
+// rejects: nor an explicit `undefined`: omit the key
 export const unlinked = Assemble.unpaginatedCollection(people, { self: undefined });
 // The idiomatic forward passes the key only when it is defined.
 export const branched =
@@ -121,9 +121,9 @@ export const branched =
     : Assemble.unpaginatedCollection(people, { self: callerOptions.self, query: pairs });
 
 // `query` is carried on `self`: with no `self` there is nothing to carry it.
-// @ts-expect-error — `query` without `self`
+// rejects: `query` without `self`
 export const queryWithoutSelf = Assemble.unpaginatedCollection(people, { query: pairs });
-// @ts-expect-error — `self` is a string URL
+// rejects: `self` is a string URL
 export const nonStringSelf = Assemble.unpaginatedCollection(people, { self: 1 });
 
 // ── Both share the include walk's requirements and errors ───────────
@@ -167,11 +167,11 @@ assertType<
 declare const stampedDocument: Assemble.UnpaginatedCollectionDocument<Person, never, Generated>;
 assertType<string>(stampedDocument.meta.generatedAt);
 assertType<"fresh" | "stale">(stampedDocument.meta.cache);
-// @ts-expect-error — `meta` is passed through as given: no `totalCount` appears
+// rejects: `meta` is passed through as given: no `totalCount` appears
 assertType<number>(stampedDocument.meta.totalCount);
-// @ts-expect-error — a `meta` is not a `self`: still no top-level `links`
+// rejects: a `meta` is not a `self`: still no top-level `links`
 assertType<unknown>(stampedDocument.links);
-// @ts-expect-error — nor is it a paginated document
+// rejects: nor is it a paginated document
 assertType<Assemble.CollectionDocument<Person>>(stampedDocument);
 
 // An object literal keeps its literal type (`M` is `const`, as on
@@ -218,13 +218,13 @@ assertType<string>(bothDocument.meta.generatedAt);
 
 // A `meta` the caller may not have is likewise passed only when it is defined.
 declare const callerMeta: { readonly meta?: Generated };
-// @ts-expect-error — `meta` takes an object, not `Generated | undefined`
+// rejects: `meta` takes an object, not `Generated | undefined`
 export const forwardedMeta = Assemble.unpaginatedCollection(people, { meta: callerMeta.meta });
-// @ts-expect-error — nor an explicit `undefined`: omit the key
+// rejects: nor an explicit `undefined`: omit the key
 export const unstamped = Assemble.unpaginatedCollection(people, { meta: undefined });
 
 // JSON:API `meta` is an object.
-// @ts-expect-error — not an object
+// rejects: not an object
 export const scalarMeta = Assemble.unpaginatedCollection(people, { meta: 1 });
-// @ts-expect-error — `null` is not a `meta` either
+// rejects: `null` is not a `meta` either
 export const nullMeta = Assemble.unpaginatedCollection(people, { meta: null });

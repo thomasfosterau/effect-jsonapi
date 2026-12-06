@@ -2,7 +2,7 @@
  * Type-level tests for `ResourceService`: a service is typed by its
  * resource, and `layer` accepts only failures the group declares.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with a positive control.
  */
 import * as Effect from "effect/Effect";
@@ -39,11 +39,11 @@ const undeclared: ResourceService.Service<typeof Article, Undeclared> = {
   find: () => Effect.fail(new Undeclared({})),
 };
 // @effect-diagnostics missingEffectError:off
-// @ts-expect-error a failure the group does not declare would answer 500
+// rejects: a failure the group does not declare would answer 500
 ResourceService.layer(Api, "articles", Article, undeclared);
 // @effect-diagnostics missingEffectError:error
 
 ResourceService.layer(Api, "articles", Article, {
-  // @ts-expect-error `find` takes the resource's branded id
+  // rejects: `find` takes the resource's branded id
   find: (id: number) => Effect.die(id),
 });

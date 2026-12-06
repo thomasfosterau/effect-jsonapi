@@ -6,7 +6,7 @@
  * parameter, so a mutually-recursive definition can annotate a keyed
  * relationship. The wide descriptor types match keyed and unkeyed alike.
  *
- * Type-checked by `tsconfig.json`; the `@ts-expect-error` annotations are the
+ * Type-checked by `test/typecheck.ts`; the `// rejects` annotations are the
  * assertions.
  */
 import type * as Option from "effect/Option";
@@ -28,10 +28,10 @@ export const unkeyedIsNone = assertTrue<Equals<typeof unkeyed.key, Option.Option
 // The lowercase annotation names the key as its third parameter…
 export const annotated: Relationship.one<typeof Person, false, "authorId"> = keyed;
 // …and defaults it to `never` (an `Option<never>` key), as the constructor does.
-// @ts-expect-error a keyed relationship is not the unkeyed annotation
+// rejects: a keyed relationship is not the unkeyed annotation
 export const misannotated: Relationship.one<typeof Person> = keyed;
 
-// @ts-expect-error a storage key is a string
+// rejects: a storage key is a string
 export const numericKey = Relationship.one(() => Person, { key: 1 });
 
 const Article = Resource.make("articles", {

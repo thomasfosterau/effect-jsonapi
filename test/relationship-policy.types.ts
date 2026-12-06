@@ -3,7 +3,7 @@
  * types, `toOne` / `toMany` record the policy they were given, and the resource
  * object, include paths and payloads read it.
  *
- * Type-checked by `tsconfig.json`; the `@ts-expect-error` annotations are the
+ * Type-checked by `test/typecheck.ts`; the `// rejects` annotations are the
  * assertions.
  */
 import * as Schema from "effect/Schema";
@@ -57,7 +57,7 @@ export const reviewerLinks =
   assertTrue<
     Equals<undefined extends Relationships["reviewer"]["links"]["related"] ? true : false, false>
   >();
-// @ts-expect-error a links-only relationship carries no linkage
+// rejects: a links-only relationship carries no linkage
 export const reviewerData = (relationships: Relationships) => relationships.reviewer.data;
 // Pagination links page the linkage of `comments`.
 export const commentsNext =

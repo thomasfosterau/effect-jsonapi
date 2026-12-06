@@ -11,11 +11,11 @@
  *   - `Relationship.paginated`'s canonical `order` is closed over the *related*
  *     resource's attributes, plus its `id`.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with the negative control that
  * shows the error is the declaration's and not the expression's. Every binding
- * is exported so an unused-local error can never stand in for the assertion an
- * `@ts-expect-error` expects.
+ * is exported so an unused-local error can never stand in for the assertion a
+ * `// rejects` expects.
  */
 import * as DateTime from "effect/DateTime";
 import type * as Option from "effect/Option";
@@ -42,7 +42,7 @@ const Annotated = Resource.annotate(Person, { "acme/table": "people" });
 // ---------------------------------------------------------------------------
 
 export const sameType: Equals<typeof Annotated, typeof Person> = true;
-// @ts-expect-error -- the identity is exact: it is not some widened resource
+// rejects: the identity is exact: it is not some widened resource
 export const notWidened: Equals<typeof Annotated, Resource.Any> = true;
 
 // Every derived member survives, at the type level as at runtime.
@@ -56,12 +56,12 @@ export const declaredKeys: keyof Resource.DeclaredAttributesOf<typeof Annotated>
 
 // The negative control for the member assertions above: a member a resource
 // really does not have is still an error.
-// @ts-expect-error -- no such member on a resource definition
+// rejects: no such member on a resource definition
 export const missingMember = Annotated.notAMember;
 
 // Effect's own `annotate` is what does *not* preserve it: the rebuilt schema is
 // a plain struct, with none of the resource's assigned members.
-// @ts-expect-error -- `schema.annotate` returns a schema, not a resource
+// rejects: `schema.annotate` returns a schema, not a resource
 export const bareAnnotate: "people" = Person.annotate({ title: "Person" }).type;
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ export const linkage: NonNullable<(typeof Article.Type)["relationships"]>["autho
 };
 export const foreignLinkage: NonNullable<(typeof Article.Type)["relationships"]>["author"]["data"] =
   {
-    // @ts-expect-error -- the target's branded type tag is still enforced
+    // rejects: the target's branded type tag is still enforced
     type: "articles",
     id: Annotated.Id.make("9"),
   };
@@ -110,7 +110,7 @@ type Key = (typeof descriptors)[number]["key"];
 // The declared keys — the input-only one included, unlike `AttributeKeys`.
 export const declaredKey: Key = "file";
 export const anotherKey: Key = "fileName";
-// @ts-expect-error -- "notDeclared" is not an attribute of this resource
+// rejects: "notDeclared" is not an attribute of this resource
 export const undeclaredKey: Key = "notDeclared";
 export const keysAreDeclared: Equals<Key, "fileName" | "caption" | "file"> = true;
 
@@ -124,11 +124,11 @@ assertType<boolean>(descriptor.readOnly);
 assertType<Schema.Codec<unknown, unknown>>(descriptor.schema);
 assertType<Schema.Annotations.Annotations>(descriptor.annotations ?? {});
 // `annotations` is an optional member: a descriptor without annotations has no key.
-// @ts-expect-error -- an explicit `undefined` is not an annotation bag
+// rejects: an explicit `undefined` is not an annotation bag
 export const unannotated: Resource.AttributeDescriptor = { ...descriptor, annotations: undefined };
 
 // `update` is the narrower union: an attribute is never *required* on update.
-// @ts-expect-error -- "required" is not an update presence
+// rejects: "required" is not an update presence
 export const requiredUpdate: (typeof descriptor)["update"] = "required";
 // the negative control: the two presences an update really admits
 export const optionalUpdate: (typeof descriptor)["update"] = "optional";
@@ -148,14 +148,14 @@ export const order: Relationship.Order<typeof Comment> = [
   { field: "id", direction: "asc" },
 ];
 export const foreignField: Relationship.Order<typeof Comment> = [
-  // @ts-expect-error -- "title" is not an attribute of the *related* resource
+  // rejects: "title" is not an attribute of the *related* resource
   { field: "title", direction: "asc" },
 ];
 // the negative control: the related resource's own attribute compiles
 export const ownField: Relationship.Order<typeof Comment> = [{ field: "body", direction: "asc" }];
 
 export const badDirection: Relationship.Order<typeof Comment> = [
-  // @ts-expect-error -- the only directions are "asc" and "desc"
+  // rejects: the only directions are "asc" and "desc"
   { field: "id", direction: "sideways" },
 ];
 

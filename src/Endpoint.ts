@@ -149,6 +149,7 @@ import { clientIdPayload, directTargets, memberNames } from "./Resource.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
+import { make as endpoint } from "./internal/endpoint.js";
 import { EndpointExtensions } from "./internal/extensions.js";
 import {
   EndpointPaging,
@@ -837,12 +838,11 @@ export const get = <
     >;
   },
 ) =>
-  HttpApiEndpoint.get(
+  endpoint("GET")(
     (options?.name ?? "get") as Name,
     (options?.path ?? `/${resource.type}/:id`) as Path,
     {
       params: Schema.Struct({ id: resource.Id }),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       query: override(Option.fromUndefinedOr(options?.query), () =>
         Query.schema(
           resource,
@@ -862,7 +862,6 @@ export const get = <
         ) as Success,
         profilesOf(options),
       ),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors),
     },
   )
@@ -1098,11 +1097,10 @@ export const list = <
     >;
   },
 ) =>
-  HttpApiEndpoint.get(
+  endpoint("GET")(
     (options?.name ?? "list") as Name,
     (options?.path ?? `/${resource.type}`) as Path,
     {
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       query: override(Option.fromUndefinedOr(options?.query), () =>
         Query.schema(
           resource,
@@ -1122,7 +1120,6 @@ export const list = <
         ) as Success,
         profilesOf(options),
       ),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors, options?.page),
     },
   )
@@ -1414,12 +1411,11 @@ export const create = <
   },
 ) =>
   Idempotency.applied(
-    HttpApiEndpoint.post(
+    endpoint("POST")(
       (options?.name ?? "create") as Name,
       (options?.path ?? `/${resource.type}`) as Path,
       {
         // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
         query: Option.getOrUndefined(
           writeQuery(resource, options as WriteQueryOptions),
         ) as QuerySchema,
@@ -1443,7 +1439,6 @@ export const create = <
           profilesOf(options),
           options?.status ?? 201,
         ),
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -1646,13 +1641,12 @@ export const update = <
   },
 ) =>
   Idempotency.applied(
-    HttpApiEndpoint.patch(
+    endpoint("PATCH")(
       (options?.name ?? "update") as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
         params: Schema.Struct({ id: resource.Id }),
         // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
         query: Option.getOrUndefined(
           writeQuery(resource, options as WriteQueryOptions),
         ) as QuerySchema,
@@ -1674,7 +1668,6 @@ export const update = <
           profilesOf(options),
           options?.status,
         ),
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -1798,7 +1791,7 @@ const deleteEndpoint = <
   },
 ) =>
   Idempotency.applied(
-    HttpApiEndpoint.delete(
+    endpoint("DELETE")(
       (options?.name ?? "delete") as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
@@ -1811,7 +1804,6 @@ const deleteEndpoint = <
           profilesOf(options),
           options?.status,
         ) as Success,
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -2137,8 +2129,7 @@ export const collection = <
     readonly profiles?: ReadonlyArray<string>;
   },
 ) =>
-  HttpApiEndpoint.get(options.name, options.path, {
-    // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
+  endpoint("GET")(options.name, options.path, {
     query: Query.schema(
       resources as ReadonlyArray<Resources[number]>,
       queryConfig(options) as {
@@ -2162,7 +2153,6 @@ export const collection = <
       >,
       profilesOf(options),
     ),
-    // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
     error: wires(options.errors, options.page),
   })
     .annotate(EndpointPaging, pagingOf(options.page))
@@ -2283,13 +2273,11 @@ export const polymorphic = <
     readonly meta?: DocMeta;
   },
 ) =>
-  HttpApiEndpoint.get(
+  endpoint("GET")(
     (options?.name ?? "get") as Name,
     (options?.path ?? `/${family.type}/:id`) as Path,
     {
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       params: Schema.Struct({ id: family.Id }),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       query: Query.schema(
         family.members as ReadonlyArray<Members[number]>,
         queryConfig(options) as {
@@ -2313,7 +2301,6 @@ export const polymorphic = <
         >,
         profilesOf(options),
       ),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors),
     },
   )
@@ -2393,7 +2380,7 @@ export const polymorphicCreate = <
     readonly status?: number;
   },
 ) =>
-  HttpApiEndpoint.post(
+  endpoint("POST")(
     (options?.name ?? "create") as Name,
     (options?.path ?? `/${family.type}`) as Path,
     {
@@ -2412,7 +2399,6 @@ export const polymorphicCreate = <
         profilesOf(options),
         options?.status ?? 201,
       ),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors),
     },
   )
@@ -2978,12 +2964,11 @@ export const related = <
       : CollectionDocument(data, { included: includedUnion, meta: docMeta })
   ) as AsSchema<RelatedSuccess<Res, Name, DocMeta, Include, Fields>>;
 
-  return HttpApiEndpoint.get(
+  return endpoint("GET")(
     (options?.name ?? name) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`) as Path,
     {
       params: Schema.Struct({ id: resource.Id }),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       query: Query.schema(
         target as Target<Res, Name>,
         queryConfig(options) as {
@@ -2995,7 +2980,6 @@ export const related = <
         },
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors, options?.page),
     },
   )
@@ -3168,12 +3152,11 @@ export const getRelationship = <
     Fields
   >(resource, name, options);
 
-  return HttpApiEndpoint.get(
+  return endpoint("GET")(
     (options?.name ?? `${name}Relationship`) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
     {
       params: Schema.Struct({ id: resource.Id }),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
       query: Query.schema(
         // SAFETY: `Parameter` is the resource definition `Res` names, and
         // `base` its `RelationshipIncludeBase`. The query is the parent's:
@@ -3193,7 +3176,6 @@ export const getRelationship = <
         } as RelationshipQueryOptions<Res, Name, Include, Fields, PageFields>,
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
       error: wires(options?.errors, options?.page),
     },
   )
@@ -3388,14 +3370,13 @@ export const updateRelationship = <
   const success = reading.success;
 
   return Idempotency.applied(
-    HttpApiEndpoint.patch(
+    endpoint("PATCH")(
       (options?.name ?? `update${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
         params: Schema.Struct({ id: resource.Id }),
         // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
         query: Option.getOrUndefined(
           relationshipWriteQuery(reading, options?.fields),
         ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
@@ -3410,7 +3391,6 @@ export const updateRelationship = <
           profilesOf(options),
           options?.status,
         ),
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -3520,14 +3500,13 @@ export const addRelationship = <
   const success = reading.success;
 
   return Idempotency.applied(
-    HttpApiEndpoint.post(
+    endpoint("POST")(
       (options?.name ?? `add${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
         params: Schema.Struct({ id: resource.Id }),
         // SAFETY: as in `updateRelationship`.
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
         query: Option.getOrUndefined(
           relationshipWriteQuery(reading, options?.fields),
         ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
@@ -3541,7 +3520,6 @@ export const addRelationship = <
           profilesOf(options),
           options?.status,
         ),
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -3632,7 +3610,7 @@ export const removeRelationship = <
   }) as LinkagePayload<Res, Name>;
 
   return Idempotency.applied(
-    HttpApiEndpoint.delete(
+    endpoint("DELETE")(
       (options?.name ?? `remove${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
@@ -3647,7 +3625,6 @@ export const removeRelationship = <
           profilesOf(options),
           options?.status,
         ) as Success,
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )
@@ -3837,12 +3814,11 @@ export const action = <
     // `POST` has the types the one built under `Method` has; `withMethod`
     // names the method back.
     withMethod<Method>()(
-      HttpApiEndpoint.make((options?.method ?? "POST") as "POST")(
+      endpoint((options?.method ?? "POST") as "POST")(
         name,
         (options?.path ?? `/${resource.type}/:id/${name}`) as Path,
         {
           params: Schema.Struct({ id: resource.Id }),
-          // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
           query: options?.query as QuerySchema,
           headers: Option.getOrUndefined(
             Idempotency.headersFor(options?.idempotency),
@@ -3855,7 +3831,6 @@ export const action = <
             profilesOf(options),
             options?.status,
           ),
-          // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
           error: wires(options?.errors),
         },
       )
@@ -3897,11 +3872,10 @@ export const collectionAction = <
     // `POST` has the types the one built under `Method` has; `withMethod`
     // names the method back.
     withMethod<Method>()(
-      HttpApiEndpoint.make((options?.method ?? "POST") as "POST")(
+      endpoint((options?.method ?? "POST") as "POST")(
         name,
         (options?.path ?? `/${resource.type}/${name}`) as Path,
         {
-          // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
           query: options?.query as QuerySchema,
           headers: Option.getOrUndefined(
             Idempotency.headersFor(options?.idempotency),
@@ -3914,7 +3888,6 @@ export const collectionAction = <
             profilesOf(options),
             options?.status,
           ),
-          // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
           error: wires(options?.errors),
         },
       )
@@ -4068,7 +4041,7 @@ export const operations = <
   },
 ) =>
   Idempotency.applied(
-    HttpApiEndpoint.post(
+    endpoint("POST")(
       (options?.name ?? "operations") as Name,
       (options?.path ?? "/operations") as Path,
       {
@@ -4098,7 +4071,6 @@ export const operations = <
           options?.status,
           (schema, _profiles, status) => asJsonApiAtomic(schema, status),
         ),
-        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
         error: wires(options?.errors),
       },
     )

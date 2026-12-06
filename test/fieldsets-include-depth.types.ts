@@ -13,7 +13,7 @@
  * type the endpoint can carry in `included` is a key a client can write and a
  * type it can never carry is not.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every negative assertion is paired with a
  * positive control, so an assertion cannot pass because the whole expression
  * broke.
@@ -74,7 +74,7 @@ assertType<
 const deepFields: FieldsOf<typeof deep> = { people: ["name"], comments: ["body"] };
 assertType<FieldsOf<typeof deep>>(deepFields);
 assertType<FieldsOf<typeof deep>>({
-  // @ts-expect-error -- `title` is not a `people` attribute
+  // rejects: `title` is not a `people` attribute
   people: ["title"],
 });
 
@@ -82,18 +82,18 @@ assertType<FieldsOf<typeof deep>>({
 // paginated relationship (`history`, `comments.revisions`), `companies` three
 // hops away.
 assertType<FieldsOf<typeof deep>>({
-  // @ts-expect-error -- `revisions` is unreachable
+  // rejects: `revisions` is unreachable
   revisions: ["editedAt"],
 });
 assertType<FieldsOf<typeof deep>>({
-  // @ts-expect-error -- `companies` is past depth 2
+  // rejects: `companies` is past depth 2
   companies: ["name"],
 });
 
 // The flat wire keys follow the same set.
 assertType<typeof deep.Encoded>({ "fields[people]": "name" });
 assertType<typeof deep.Encoded>({
-  // @ts-expect-error -- no wire key for an unreachable type
+  // rejects: no wire key for an unreachable type
   "fields[revisions]": "editedAt",
 });
 
@@ -119,16 +119,16 @@ const shallow = Query.schema(Article, { fields: true });
 assertType<Equals<FieldsetTypes<typeof shallow>, "articles" | "comments" | "tags">>(true);
 assertType<FieldsOf<typeof shallow>>({ comments: ["body"] });
 assertType<FieldsOf<typeof shallow>>({
-  // @ts-expect-error -- no include path, so no `people` fieldset
+  // rejects: no include path, so no `people` fieldset
   people: ["name"],
 });
 assertType<FieldsOf<typeof shallow>>({
-  // @ts-expect-error -- `history` is paginated, so no `revisions` fieldset
+  // rejects: `history` is paginated, so no `revisions` fieldset
   revisions: ["editedAt"],
 });
 assertType<typeof shallow.Encoded>({ "fields[tags]": "name" });
 assertType<typeof shallow.Encoded>({
-  // @ts-expect-error -- no wire key for a paginated-only target
+  // rejects: no wire key for a paginated-only target
   "fields[revisions]": "editedAt",
 });
 
@@ -164,12 +164,12 @@ assertType<
 >(true);
 assertType<FieldsOf<typeof declared>>({ people: ["name"] });
 assertType<FieldsOf<typeof declared>>({
-  // @ts-expect-error -- the surface leaves `tags` out of `included`
+  // rejects: the surface leaves `tags` out of `included`
   tags: ["name"],
 });
 assertType<typeof declared.Encoded>({ "fields[people]": "name" });
 assertType<typeof declared.Encoded>({
-  // @ts-expect-error -- no wire key for a direct target the surface leaves out
+  // rejects: no wire key for a direct target the surface leaves out
   "fields[tags]": "name",
 });
 // A surface over every direct target declares them all.
@@ -188,7 +188,7 @@ assertType<
   Equals<FieldsetTypes<typeof mixed>, "tags" | "comments" | "people" | "labels" | "companies">
 >(true);
 assertType<FieldsOf<typeof mixed>>({
-  // @ts-expect-error -- `Comment`'s `revisions` is paginated
+  // rejects: `Comment`'s `revisions` is paginated
   revisions: ["editedAt"],
 });
 // Under a surface, every member plus what the surface's paths reach: the
@@ -199,7 +199,7 @@ const mixedSurface = Query.schema([Tag, Comment], {
 });
 assertType<Equals<FieldsetTypes<typeof mixedSurface>, "tags" | "comments" | "people">>(true);
 assertType<FieldsOf<typeof mixedSurface>>({
-  // @ts-expect-error -- the surface leaves `labels` out of `included`
+  // rejects: the surface leaves `labels` out of `included`
   labels: [],
 });
 

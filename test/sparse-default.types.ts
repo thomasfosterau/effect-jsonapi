@@ -9,7 +9,7 @@
  * `fields` keeps exactly the document it had. The runtime half is
  * `src/Endpoint.sparse.test.ts`.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with a positive control.
  */
 import * as Schema from "effect/Schema";
@@ -131,9 +131,9 @@ assertType<FieldsetsOf<typeof get>>({
   articles: ["title", "author", "tags"],
   people: ["employer"],
 });
-// @ts-expect-error -- `id` is not a field
+// rejects: `id` is not a field
 assertType<FieldsetsOf<typeof get>>({ articles: ["id"] });
-// @ts-expect-error -- `employer` is a relationship of `people`, not of `articles`
+// rejects: `employer` is a relationship of `people`, not of `articles`
 assertType<FieldsetsOf<typeof get>>({ articles: ["employer"] });
 
 // A projection that drops every relationship fits too.
@@ -148,7 +148,7 @@ assertType<SuccessOf<typeof list>>(projectedArticles);
 // The issue's pin: without `fields`, the default document requires every
 // attribute, so the projected document does not fit.
 export const strict = Endpoint.get(Article, { include: true });
-// @ts-expect-error -- `Handlers.Projected` makes `title` optional; the strict document requires it
+// rejects: `Handlers.Projected` makes `title` optional; the strict document requires it
 assertType<SuccessOf<typeof strict>>(projectedArticle);
 // Positive control: the unprojected document fits.
 assertType<SuccessOf<typeof strict>>(Handlers.data(article, { included: [person] }));
@@ -300,7 +300,7 @@ assertType<Equals<AttributesOf<Exclude<DataOf<typeof plainAuthor>, null>>, Stric
 assertType<Equals<AttributesOf<IncludedOf<typeof plainAuthor>>, { readonly name: string }>>(true);
 export const plainTags = Endpoint.related(Article, "tags", { fields: false });
 assertType<Equals<AttributesOf<DataOf<typeof plainTags>[number]>, { readonly name: string }>>(true);
-// @ts-expect-error -- a projected `people` resource does not fit the strict document
+// rejects: a projected `people` resource does not fit the strict document
 assertType<SuccessOf<typeof plainAuthor>>(Handlers.data(person, { onResource: project }));
 
 export const plainSearch = Endpoint.collection([Article, Person], {
@@ -314,7 +314,7 @@ assertType<
   >
 >(true);
 assertType<SuccessOf<typeof plainSearch>>(
-  // @ts-expect-error -- projected members do not fit the strict document
+  // rejects: projected members do not fit the strict document
   Handlers.collection([article], { onResource: project }),
 );
 // Positive control.
@@ -322,6 +322,6 @@ assertType<SuccessOf<typeof plainSearch>>(Handlers.collection([article]));
 
 export const plainNode = Endpoint.polymorphic(AnyNode, { fields: false });
 assertType<Equals<AttributesOf<DataOf<typeof plainNode>>, { readonly name: string }>>(true);
-// @ts-expect-error -- a projected member does not fit the strict document
+// rejects: a projected member does not fit the strict document
 assertType<SuccessOf<typeof plainNode>>(Handlers.data(editor, { onResource: project }));
 assertType<SuccessOf<typeof plainNode>>(Handlers.data(editor));

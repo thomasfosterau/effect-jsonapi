@@ -30,20 +30,20 @@ declare const index: Client.IncludedIndex;
 // A to-one relationship resolves to an Option of its target; a to-many to an array.
 assertType<Option.Option<Person>>(Client.related(Book, book, "publisher", index));
 assertType<ReadonlyArray<Credit>>(Client.related(Book, book, "authors", index));
-// @ts-expect-error — `title` is an attribute, not a relationship
+// rejects: `title` is an attribute, not a relationship
 Client.related(Book, book, "title", index);
 
 // A path resolves to the last hop's target.
 assertType<ReadonlyArray<Person>>(Client.walk(Book, book, "authors.contributor", index));
 assertType<ReadonlyArray<Credit>>(Client.walk(Book, book, "authors", index));
-// @ts-expect-error — `credits` declares no `publisher`
+// rejects: `credits` declares no `publisher`
 Client.walk(Book, book, "authors.publisher", index);
 
 // The bound view carries the same typing.
 const hydrated = Client.hydrate(Book, { data: book, included: [] });
 assertType<Option.Option<Person>>(hydrated.related("publisher"));
 assertType<ReadonlyArray<Person>>(hydrated.walk("authors.contributor"));
-// @ts-expect-error — not a relationship of `books`
+// rejects: not a relationship of `books`
 hydrated.related("contributor");
 
 // The document types are the wire form: links as they are encoded, strings not `URL`s.

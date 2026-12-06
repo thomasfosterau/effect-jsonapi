@@ -11,7 +11,7 @@
  * `Middleware.CreatedLocationLive` itself, so a custom set of the other two
  * still type-checks — and still runs (`src/Registry.test.ts`).
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions.
  */
 import * as Layer from "effect/Layer";
@@ -60,11 +60,11 @@ export const flatCarries: GroupEndpoints<typeof flatGroup>["~Middleware"] = crea
 // ---------------------------------------------------------------------------
 
 const readOnly = Endpoint.resource(Article, { endpoints: { create: false } });
-// @ts-expect-error — no create endpoint, so no `CreatedLocation` requirement
+// rejects: no create endpoint, so no `CreatedLocation` requirement
 export const readOnlyCarriesNone: (typeof readOnly)[number]["~Middleware"] = created;
 
 const fetched = Endpoint.get(Article);
-// @ts-expect-error — `get` answers 200, never 201
+// rejects: `get` answers 200, never 201
 export const getCarriesNone: (typeof fetched)["~Middleware"] = created;
 
 // ---------------------------------------------------------------------------

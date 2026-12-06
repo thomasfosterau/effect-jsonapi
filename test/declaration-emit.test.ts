@@ -92,8 +92,12 @@ const compile = (root: string, files: ReadonlyArray<readonly [name: string, sour
   return { output: `${result.stdout}${result.stderr}`, status: result.status, declarations };
 };
 
+// The consumer compiles with plain `tsc`, so each `// rejects` marker
+// becomes TypeScript's own expect-error directive there.
 const fixture = (name: string): string =>
-  fs.readFileSync(path.join(ROOT, "test", "emitted", name), "utf8");
+  fs
+    .readFileSync(path.join(ROOT, "test", "emitted", name), "utf8")
+    .replaceAll(/^([ \t]*)\/\/ rejects\b:?/gm, "$1// @ts-expect-error");
 
 /**
  * Resources defined in a module of their own, as an app's `resources.ts`

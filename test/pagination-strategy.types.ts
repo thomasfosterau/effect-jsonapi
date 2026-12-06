@@ -3,7 +3,7 @@
  * option: the endpoint's query carries the strategy's fields, and its error
  * union the strategy's errors, so a handler can fail with them undeclared.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions.
  */
 import * as Schema from "effect/Schema";
@@ -28,7 +28,7 @@ type ErrorOf<E> = HttpApiEndpoint.Error<E>["Type"];
 // The strategy's fields are the decoded `page`.
 export const cursorPage: QueryOf<typeof byCursor>["page"] = { size: 2, after: "a" };
 export const offsetPage: QueryOf<typeof byOffset>["page"] = { offset: 0, limit: 10 };
-// @ts-expect-error — and only its fields
+// rejects: and only its fields
 export const wrongPage: QueryOf<typeof byOffset>["page"] = { size: 2 };
 
 // A cursor strategy's errors join the endpoint's…
@@ -36,9 +36,9 @@ export const maxSize: ErrorOf<typeof byCursor> = new CursorPagination.MaxSizeExc
   maxSize: 3,
 });
 export const unsupportedSort: ErrorOf<typeof byCursor> = new CursorPagination.UnsupportedSort();
-// @ts-expect-error — bare fields add none
+// rejects: bare fields add none
 export const undeclared: ErrorOf<typeof byFields> = new CursorPagination.UnsupportedSort();
-// @ts-expect-error — nor does an offset strategy
+// rejects: nor does an offset strategy
 export const offsetErrors: ErrorOf<typeof byOffset> = new CursorPagination.UnsupportedSort();
 
 // ---------------------------------------------------------------------------
@@ -58,5 +58,5 @@ export const listError: ErrorOf<Generated<"list">> = new CursorPagination.Unsupp
 export const relatedError: ErrorOf<Generated<"comments">> = new CursorPagination.UnsupportedSort();
 export const linkageError: ErrorOf<Generated<"commentsRelationship">> =
   new CursorPagination.UnsupportedSort();
-// @ts-expect-error — but not an endpoint that doesn't page
+// rejects: but not an endpoint that doesn't page
 export const getError: ErrorOf<Generated<"get">> = new CursorPagination.UnsupportedSort();

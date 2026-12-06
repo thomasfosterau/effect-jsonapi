@@ -10,7 +10,7 @@
  * Server-side (handler) narrowing is NOT possible: the response schema is
  * static and cannot depend on a runtime query value.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions.
  */
 import * as Effect from "effect/Effect";
@@ -57,11 +57,11 @@ type Paths = Resource.IncludePath<typeof Article>;
 const p1: Paths = "author";
 const p2: Paths = "comments.author";
 const p3: Paths = "tags";
-// @ts-expect-error -- unknown path
+// rejects: unknown path
 const bad1: Paths = "publisher";
-// @ts-expect-error -- unknown nested path
+// rejects: unknown nested path
 const bad2: Paths = "comments.likes";
-// @ts-expect-error -- paginated relationships are not includable
+// rejects: paginated relationships are not includable
 const bad3: Paths = "revisions";
 
 // ---------------------------------------------------------------------------
@@ -71,21 +71,21 @@ const bad3: Paths = "revisions";
 // Only "author" requested → included is just Person
 type A = Resource.IncludedFor<typeof Article, ["author"]>;
 const a: A = Person;
-// @ts-expect-error -- Comment is not included when only "author" is requested
+// rejects: Comment is not included when only "author" is requested
 const aBad: A = Comment;
 
 // "comments.author" → Comment | Person (intermediate + leaf)
 type B = Resource.IncludedFor<typeof Article, ["comments.author"]>;
 const b1: B = Comment;
 const b2: B = Person;
-// @ts-expect-error -- Tag not requested
+// rejects: Tag not requested
 const bBad: B = Tag;
 
 // Multiple paths union
 type C = Resource.IncludedFor<typeof Article, ["author", "tags"]>;
 const c1: C = Person;
 const c2: C = Tag;
-// @ts-expect-error -- Comment not requested
+// rejects: Comment not requested
 const cBad: C = Comment;
 
 // ---------------------------------------------------------------------------
@@ -108,7 +108,7 @@ const program = Effect.fn("program")(function* () {
   const person = onlyAuthor.included?.[0];
   if (person !== undefined) {
     assertType<string>(person.attributes.firstName);
-    // @ts-expect-error -- `body` doesn't exist on Person (it's a Comment attribute)
+    // rejects: `body` doesn't exist on Person (it's a Comment attribute)
     assertType<string>(person.attributes.body);
   }
 
@@ -131,7 +131,7 @@ const program = Effect.fn("program")(function* () {
   assertType<NoneIncluded extends never ? true : false>(true);
 
   // Unknown paths are compile errors at the call site
-  // @ts-expect-error -- "publisher" is not a relationship path of Article
+  // rejects: "publisher" is not a relationship path of Article
   Client.narrowIncluded(Article, ["publisher"]);
 });
 
@@ -144,7 +144,7 @@ const narrowed = Client.narrowIncluded(Article, ["tags"], someDocument);
 const tag = narrowed.included?.[0];
 if (tag !== undefined) {
   assertType<string>(tag.attributes.name);
-  // @ts-expect-error -- firstName is a Person attribute; only Tag was requested
+  // rejects: firstName is a Person attribute; only Tag was requested
   assertType<string>(tag.attributes.firstName);
 }
 

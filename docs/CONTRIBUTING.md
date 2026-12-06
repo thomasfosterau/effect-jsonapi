@@ -62,7 +62,7 @@ Use Effect idioms throughout, and strongly prefer Effect v4's own modules (`Opti
 
 - Test logic and edge cases that would regress; don't test what the type system enforces or trivial behaviour.
 - Import from `vite-plus/test`. Effect tests take `it` from `@effect/vitest` (`it.effect`, `it.live` for real time); never `Effect.runPromise` in a test body.
-- Compile-time assertions go in `test/*.types.ts`, with `@ts-expect-error` above a statement that must fail. `test/emitted/*.types.ts` check the built declarations.
+- Compile-time assertions go in `test/*.types.ts`, with a `// rejects: <why>` line above a statement that must fail to compile. The `typecheck` tasks run `test/typecheck.ts`, which fails when a marked statement compiles or any other line doesn't. `test/emitted/*.types.ts` check the built declarations.
 - Never lower a coverage threshold; add the test.
 
 ## Before pushing

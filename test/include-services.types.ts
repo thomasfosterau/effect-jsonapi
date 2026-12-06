@@ -6,7 +6,7 @@
  * services are `unknown`; a typed client's methods then required `unknown`.
  *
  * This file is type-checked by the `typecheck` task, never run; the
- * `@ts-expect-error` annotations are the assertions, each paired with its
+ * `// rejects` annotations are the assertions, each paired with its
  * legal form.
  */
 import * as Effect from "effect/Effect";
@@ -75,7 +75,7 @@ declare const needsService: Schema.Codec<unknown, unknown, "Service">;
 // The surface itself needs no services.
 const noServices = (_: Schema.Top & { readonly DecodingServices: never }): void => {};
 noServices(WIDGET_INCLUDE.included);
-// @ts-expect-error -- control: a schema that does need a service is refused
+// rejects: control: a schema that does need a service is refused
 noServices(needsService);
 
 // Every endpoint's success schema decodes without services.
