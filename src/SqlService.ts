@@ -208,13 +208,17 @@ const isPaginated = (
   storage: AnyStorage,
 ): storage is PaginatedStorage<ResourceService.Definition> => "owner" in storage;
 
-const planOf = <Res extends ResourceService.Definition, E>(
+function planOf<Res extends ResourceService.Definition, E>(
   resource: Res,
   options: Options<Res, E>,
-): Plan => {
-  // SAFETY: both maps are keyed by the resource's own field names.
-  const columns = (options.columns ?? {}) as R.ReadonlyRecord<string, string>;
-  const storage = (options.relationships ?? {}) as R.ReadonlyRecord<string, AnyStorage>;
+): Plan;
+// Erased: both maps are keyed by the resource's own field names.
+function planOf(
+  resource: ResourceService.Definition,
+  options: Options<ResourceService.Definition, unknown>,
+): Plan {
+  const columns = R.filter(options.columns ?? {}, P.isString);
+  const storage = R.filter(options.relationships ?? {}, P.isNotUndefined);
   const relationships = R.toEntries(resource.relationships);
   const toOne = Arr.filter(relationships, ([, descriptor]) => Relationship.isToOne(descriptor));
   const toMany = Arr.filter(
@@ -244,7 +248,9 @@ const planOf = <Res extends ResourceService.Definition, E>(
         onNone: () =>
           Option.getOrElse(
             Option.filter(
-              (descriptor as { readonly key?: Option.Option<string> }).key ?? Option.none(),
+              P.hasProperty(descriptor, "key") && Option.isOption(descriptor.key)
+                ? descriptor.key
+                : Option.none(),
               P.isString,
             ),
             () => name,
@@ -273,7 +279,7 @@ const planOf = <Res extends ResourceService.Definition, E>(
     ),
     operators: options.operators ?? {},
   };
-};
+}
 
 // The column a filter or sort field names: an attribute's, or a to-one
 // relationship's (filtered by the target's id).

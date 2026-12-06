@@ -30,6 +30,7 @@ import type {
   WireNode,
 } from "../Filter.js";
 import {
+  compareOperators,
   conjunctions,
   listOperators,
   nullOperator,
@@ -47,9 +48,13 @@ import { render } from "./json.js";
  * the codec between a wire string and the decoded literal. Structurally the
  * runtime shape of a `Resource.Filterable` entry.
  */
-export interface FieldCodec {
+export interface FieldCodec extends LiteralCodec {
   readonly operators: ReadonlyArray<string>;
-  readonly literal: Schema.Top;
+}
+
+/** A field's literal codecs: its own, and its custom operators'. */
+export interface LiteralCodec {
+  readonly literal: Schema.Codec<unknown, string>;
   /** The custom operators the field declares, by name. */
   readonly custom?: ReadonlyArray<AnyCustomOperator>;
 }
@@ -91,7 +96,7 @@ export type LiteralEncoder = (field: string, value: Compare["value"], operator?:
  * would only say what it expected.
  */
 export const literalEncoder =
-  (fields: FieldCodecs): LiteralEncoder =>
+  (fields: { readonly [field: string]: LiteralCodec }): LiteralEncoder =>
   (field, value, operator = "eq") => {
     const codec = declaration(fields, field);
     if (codec === undefined) throw new InvalidFilter({ message: unknownField(field) });
@@ -107,7 +112,7 @@ export type ListCheck = (field: string, operator: string) => boolean;
 
 /** A `ListCheck` over a declaration. */
 export const listCheck =
-  (fields: FieldCodecs): ListCheck =>
+  (fields: { readonly [field: string]: LiteralCodec }): ListCheck =>
   (field, operator) => {
     const codec = declaration(fields, field);
     return codec !== undefined && Option.exists(customOf(codec, operator), (custom) => custom.list);
@@ -216,6 +221,8 @@ const MALFORMED_KEY =
 const allOperators: ReadonlyArray<string> = operators;
 const isListOperator = (operator: string): boolean =>
   (listOperators as ReadonlyArray<string>).includes(operator);
+const isCompareOperator = (operator: string): operator is (typeof compareOperators)[number] =>
+  (compareOperators as ReadonlyArray<string>).includes(operator);
 const isTextOperator = (operator: string): operator is (typeof textOperators)[number] =>
   (textOperators as ReadonlyArray<string>).includes(operator);
 const isConjunction = (value: string): value is (typeof conjunctions)[number] =>
@@ -242,16 +249,39 @@ const isListPosition = (segments: ReadonlyArray<string>): boolean =>
 export type WireValue = string | ReadonlyArray<string>;
 
 // The custom operator `operator` names on a field, if the field declares one.
-const customOf = (codec: FieldCodec, operator: string): Option.Option<AnyCustomOperator> =>
+const customOf = (codec: LiteralCodec, operator: string): Option.Option<AnyCustomOperator> =>
   Arr.findFirst(codec.custom ?? [], (custom) => custom.name === operator);
 
 // The literal codec `operator` decodes and encodes through on a field: a
 // custom operator's own, else the field's.
-const literalOf = (codec: FieldCodec, operator: string): Schema.Codec<unknown, string> =>
+const literalOf = (codec: LiteralCodec, operator: string): Schema.Codec<unknown, string> =>
   Option.getOrElse(
     Option.flatMap(customOf(codec, operator), (custom) => custom.literal),
-    () => codec.literal as Schema.Codec<unknown, string>,
+    () => codec.literal,
   );
+
+// The node a condition's decoded literals make: `None` for an operator that
+// takes literals but is none of the list, custom or comparison operators.
+const literalNode = (
+  field: string,
+  operator: string,
+  literals: ReadonlyArray<unknown>,
+  kind: { readonly custom: boolean; readonly list: boolean },
+): Option.Option<Node> => {
+  if (!Arr.isReadonlyArrayNonEmpty(literals)) return Option.none();
+  if (operator === "in" || operator === "nin")
+    return Option.some({ _tag: operator === "in" ? "In" : "NotIn", field, values: literals });
+  if (kind.custom)
+    return Option.some({
+      _tag: "Custom",
+      op: operator,
+      field,
+      value: kind.list ? literals : literals[0],
+    });
+  return isCompareOperator(operator)
+    ? Option.some({ _tag: "Compare", op: operator, field, value: literals[0] })
+    : Option.none();
+};
 
 /**
  * The {@link DialectContext} over a declaration: every check a condition
@@ -321,17 +351,16 @@ export const dialectContext = (fields: FieldCodecs): DialectContext => {
         raw,
       );
     }
-    const literals = decoded as [unknown, ...Array<unknown>];
-    if (operator === "in" || operator === "nin")
-      return Result.succeed({ _tag: operator === "in" ? "In" : "NotIn", field, values: literals });
-    if (Option.isSome(customOf(codec, operator)))
-      return Result.succeed({
-        _tag: "Custom",
-        op: operator,
-        field,
-        value: list ? literals : literals[0],
-      });
-    return Result.succeed({ _tag: "Compare", op: operator as never, field, value: literals[0] });
+    return Option.match(
+      literalNode(field, operator, decoded, {
+        custom: Option.isSome(customOf(codec, operator)),
+        list,
+      }),
+      {
+        onSome: Result.succeed,
+        onNone: () => issue(keys.operator, `Unknown filter operator ${render(operator)}`, operator),
+      },
+    );
   };
   return {
     operators: (field) =>
@@ -376,10 +405,11 @@ const decodeBracket = (
     fail(key, message, actual);
     return Option.none();
   };
-  const failure = () =>
-    Result.fail(
-      Arr.fromIterable(MutableHashMap.values(issues)) as [DialectIssue, ...Array<DialectIssue>],
-    );
+  // The decode's failure, once any check has failed.
+  const failure = () => {
+    const found = Arr.fromIterable(MutableHashMap.values(issues));
+    return Arr.isArrayNonEmpty(found) ? Option.some(Result.fail(found)) : Option.none();
+  };
   // One condition, from wherever its members came from: the bracket syntax of
   // its value here, the field, operator and literal checks in the context.
   const condition = (
@@ -500,8 +530,11 @@ const decodeBracket = (
         raw.value,
       );
       if (Option.isSome(node)) roots.push(node.value);
-    } else if (segments.length === 3 && (segments[1] === "group" || segments[1] === "condition")) {
-      draftMember(key, segments as [string, "group" | "condition", string], raw.value);
+    } else if (
+      P.isTupleOf(segments, 3) &&
+      (segments[1] === "group" || segments[1] === "condition")
+    ) {
+      draftMember(key, [segments[0], segments[1], segments[2]], raw.value);
     } else {
       fail(key, MALFORMED_KEY);
     }
@@ -623,7 +656,8 @@ const decodeBracket = (
     });
   });
 
-  if (MutableHashMap.size(issues) > 0) return failure();
+  const invalid = failure();
+  if (Option.isSome(invalid)) return invalid.value;
 
   // Assemble the tree from the leaves up.
   const children = MutableHashMap.empty<string, Array<string>>();
@@ -658,7 +692,8 @@ const decodeBracket = (
   Arr.forEach(built, ([id, node]) => {
     if (Option.isNone(node.memberOf)) roots.push(build(id));
   });
-  if (MutableHashMap.size(issues) > 0) return failure();
+  const unbuilt = failure();
+  if (Option.isSome(unbuilt)) return unbuilt.value;
 
   if (Arr.isReadonlyArrayEmpty(roots))
     return Result.fail([{ message: "Expected at least one filter[...] key" }]);
@@ -783,15 +818,12 @@ const sortedLiterals = (
   values: ReadonlyArray<Compare["value"]>,
   encode: (value: Compare["value"]) => string,
 ) => {
-  if (!Arr.isReadonlyArrayNonEmpty(values))
-    throw new InvalidFilter({ message: `A ${node._tag} node needs at least one value` });
   const items = sortedUnique(
     values.map((value) => ({ wire: encode(value), value })),
     (a, b) => compareCodePoints(a.wire, b.wire),
-  ) as [
-    { readonly wire: string; readonly value: unknown },
-    ...Array<{ readonly wire: string; readonly value: unknown }>,
-  ];
+  );
+  if (!Arr.isArrayNonEmpty(items))
+    throw new InvalidFilter({ message: `A ${node._tag} node needs at least one value` });
   return {
     values: Arr.map(items, (item) => item.value),
     wires: Arr.map(items, (item) => item.wire),

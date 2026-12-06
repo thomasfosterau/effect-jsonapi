@@ -32,13 +32,12 @@
 import * as P from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
-import type * as Arr from "effect/Array";
+import * as Arr from "effect/Array";
 import type { HttpApiEndpoint } from "effect/http-api";
 import { HttpApiGroup } from "effect/http-api";
 import * as Endpoint from "./Endpoint.js";
 import { definedMember } from "./internal/members.js";
 import type { PageOption } from "./internal/pagination.js";
-import type { DataDocument } from "./Document.js";
 import type * as Idempotency from "./Idempotency.js";
 import type { AnySurface } from "./Include.js";
 import * as Query from "./Query.js";
@@ -97,9 +96,10 @@ export function make(
   nameOrResource: string | { readonly type: string },
   ...endpoints: ReadonlyArray<HttpApiEndpoint.Top>
 ) {
-  return HttpApiGroup.make(P.isString(nameOrResource) ? nameOrResource : nameOrResource.type).add(
-    ...(endpoints as Arr.NonEmptyReadonlyArray<HttpApiEndpoint.Top>),
+  const group = HttpApiGroup.make(
+    P.isString(nameOrResource) ? nameOrResource : nameOrResource.type,
   );
+  return Arr.isReadonlyArrayNonEmpty(endpoints) ? group.add(...endpoints) : group;
 }
 
 /**
@@ -462,6 +462,27 @@ export const flatReadOnly = <
   };
 };
 
+// A flat group's write success: the document, or with `hiddenWrites` the
+// document or the committed write (`Endpoint.WriteDocument`).
+function writeSuccess<
+  Hidden extends boolean,
+  Document extends Schema.Top,
+  Write extends Schema.Top,
+>(
+  options: { readonly hiddenWrites?: Hidden },
+  document: Document,
+  write: () => Write,
+): Hidden extends true ? Write : Document;
+// Erased: `Hidden` is the literal type of `hiddenWrites`, so the branch taken
+// is the one the overload's conditional names.
+function writeSuccess(
+  options: { readonly hiddenWrites?: boolean },
+  document: Schema.Top,
+  write: () => Schema.Top,
+): Schema.Top {
+  return options.hiddenWrites === true ? write() : document;
+}
+
 /**
  * A flat CRUD `HttpApiGroup`: the five standard endpoints over one resource
  * definition, with the flat `Create<X>` / `Update<X>` command inputs as the
@@ -524,24 +545,18 @@ export const flat = <
   >,
 ) => {
   const { collection, document, listQuery } = flatWire(options);
-  type Document = typeof document;
   // Only the writes widen: `get` keeps the full document, so a hidden
   // resource stays a 404 there.
-  type Committed = DataDocument<
-    Schema.Struct<Parameter<Type, Attributes, Rels, Meta, IdSchema>["identifier"]["fields"]>
-  >;
-  type Success = Hidden extends true ? Schema.Union<readonly [Document, Committed]> : Document;
-  // SAFETY: `Hidden` is the literal type of `options.hiddenWrites`, so the
-  // branch taken is the one the conditional type names.
-  // oxlint-disable-next-line effect/casting-awareness -- a ternary can't narrow a generic conditional type (`Success`); the SAFETY comment above is why the branch matches
-  const success = (
-    options.hiddenWrites === true
-      ? Endpoint.WriteDocument(options.resource, {
-          ...definedMember("included", options.include?.included),
-          ...definedMember("toManyMeta", options.toManyMeta),
-        })
-      : document
-  ) as Success;
+  const success = writeSuccess(options, document, () =>
+    Endpoint.WriteDocument<
+      Parameter<Type, Attributes, Rels, Meta, IdSchema>,
+      SurfaceIncluded<Surface>,
+      TM
+    >(options.resource, {
+      ...definedMember("included", options.include?.included),
+      ...definedMember("toManyMeta", options.toManyMeta),
+    }),
+  );
   const write = { payloadMediaType: FLAT_PAYLOAD_MEDIA_TYPE, success } as const;
   return {
     group: resource(options.resource, {

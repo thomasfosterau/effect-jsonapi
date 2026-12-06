@@ -56,7 +56,6 @@ import * as Schema from "effect/Schema";
 import type * as R from "effect/Record";
 import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
-import type { FieldCodecs } from "./internal/filter.js";
 import {
   bracket as bracketDialect,
   DialectTypeId as dialectTypeId,
@@ -1220,7 +1219,7 @@ export const not = <const Member extends Node>(member: Member) =>
  */
 export interface LiteralCodecs {
   readonly [field: string]: {
-    readonly literal: Schema.Top;
+    readonly literal: Schema.Codec<unknown, string>;
     /** When present, each condition's operator is checked against it. */
     readonly operators?: ReadonlyArray<string>;
     /** The field's custom operators, whose own literal codecs apply. */
@@ -1265,13 +1264,11 @@ export interface LiteralCodecs {
  * @since 0.13.0
  * @category combinators
  */
-export const normalise = <N extends Node>(node: N, fields: LiteralCodecs): N =>
-  prepare(
-    node,
-    literalEncoder(fields as FieldCodecs),
-    operatorCheck(fields),
-    listCheck(fields as FieldCodecs),
-  ).node as N;
+export function normalise<N extends Node>(node: N, fields: LiteralCodecs): N;
+// Erased: normalising keeps a node's kind, which the overload names.
+export function normalise(node: Node, fields: LiteralCodecs): Node {
+  return prepare(node, literalEncoder(fields), operatorCheck(fields), listCheck(fields)).node;
+}
 
 // ---------------------------------------------------------------------------
 // Dialects

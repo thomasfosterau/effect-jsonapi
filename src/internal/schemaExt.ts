@@ -321,11 +321,19 @@ export const closedStruct = <const Fields extends Schema.Struct.Fields>(
  * closed struct, so an undeclared member is rejected at its wire name rather
  * than dropped before the check sees it.
  */
-export const wireStruct = <const Fields extends Schema.Struct.Fields>(
+export function wireStruct<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
   mapping: R.ReadonlyRecord<string, string>,
   cap?: number,
-): Schema.Struct<Fields> => {
+): Schema.Struct<Fields>;
+// Erased: the wire struct decodes to `struct`'s type, and `fields` keeps the
+// declared members readable; the wire names are typed by
+// `Resource.WireStruct`.
+export function wireStruct(
+  fields: Schema.Struct.Fields,
+  mapping: R.ReadonlyRecord<string, string>,
+  cap?: number,
+): Schema.Top & { readonly fields: Schema.Struct.Fields } {
   const struct = Schema.Struct(fields);
   const renamed = R.filter(mapping, (_, key) => Object.hasOwn(fields, key));
   if (R.isEmptyReadonlyRecord(renamed)) {
@@ -339,22 +347,17 @@ export const wireStruct = <const Fields extends Schema.Struct.Fields>(
   const wire = (cap === undefined ? Schema.Struct(wireFields) : closedStruct(wireFields, cap)).pipe(
     Schema.decodeTo(
       struct,
-      // SAFETY: renaming keys maps the wire struct's members onto `struct`'s
-      // encoded members one to one, which the generic `Fields` can't show.
       SchemaTransformation.transform<
         R.ReadonlyRecord<string, unknown>,
         R.ReadonlyRecord<string, unknown>
       >({
         decode: (input) => renameKeys(input, inverse(renamed)),
         encode: (input) => renameKeys(input, renamed),
-      }) as never,
+      }),
     ),
   );
-  // SAFETY: the wire struct decodes to `struct`'s type, and `fields` keeps the
-  // declared members readable; the wire names are typed by
-  // `Resource.WireStruct`, which callers cast to.
-  return Object.assign(wire, { fields }) as never;
-};
+  return Object.assign(wire, { fields });
+}
 
 // `mapping` read backwards: each wire name to its key.
 const inverse = (mapping: R.ReadonlyRecord<string, string>): R.ReadonlyRecord<string, string> =>

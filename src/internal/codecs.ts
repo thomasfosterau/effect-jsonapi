@@ -64,7 +64,7 @@ export const Repeatable: Repeatable = ((): Repeatable =>
     Schema.decodeTo(
       Schema.String,
       SchemaTransformation.transform<string, string | ReadonlyArray<string>>({
-        decode: (value) => (Array.isArray(value) ? value.join(",") : (value as string)),
+        decode: (value) => (P.isString(value) ? value : value.join(",")),
         encode: (value) => value,
       }),
     ),
@@ -109,31 +109,36 @@ const identity = (name: string): string => name;
  * vocabulary they publish is the one a client sends; they ride on both
  * sides, where a rejection and the support check each read them.
  */
-export const renamedLiterals = <const Value extends string>(
+export function renamedLiterals<const Value extends string>(
   values: ReadonlyArray<Value>,
   toWire: (value: string) => string,
   annotations: (wire: ReadonlyArray<string>) => Schema.Annotations.Annotations,
-): Schema.Literals<ReadonlyArray<Value>> => {
+): Schema.Literals<ReadonlyArray<Value>>;
+// Erased: the wire literals decode to exactly `values`, one to one; the
+// overload keeps the decoded literals, which is what every caller reads.
+export function renamedLiterals(
+  values: ReadonlyArray<string>,
+  toWire: (value: string) => string,
+  annotations: (wire: ReadonlyArray<string>) => Schema.Annotations.Annotations,
+): Schema.Top {
   const wire = values.map(toWire);
   const literals = Schema.Literals(values);
   if (Arr.every(values, (value, i) => wire[i] === value))
     return literals.annotate(annotations(wire));
   const keys = R.fromEntries(Arr.zip(wire, values));
-  // SAFETY: the wire literals decode to exactly `values`, one to one; the
-  // type keeps the decoded literals, which is what every caller reads.
   return Schema.Literals(wire)
     .annotate(annotations(wire))
     .pipe(
       Schema.decodeTo(
         literals,
-        SchemaTransformation.transform<Value, string>({
-          decode: (name) => keys[name],
+        SchemaTransformation.transform<string, string>({
+          decode: (name) => keys[name] ?? name,
           encode: toWire,
         }),
       ),
     )
-    .annotate(annotations(wire)) as never;
-};
+    .annotate(annotations(wire));
+}
 
 /**
  * JSON:API `sort` codec: `"-createdAt,title"` ↔
@@ -212,11 +217,11 @@ export const nest = <V>(flat: { readonly [key: string]: V }) => {
     } else {
       // No bare key holds the name, so an own entry under it is a group this
       // loop made.
-      const group = Option.getOrElse(R.get(nested, name), () => {
-        const made = {};
+      const group = Option.getOrElse(Option.filter(R.get(nested, name), P.isObject), () => {
+        const made: Record<string, V> = {};
         define(nested, name, made);
         return made;
-      }) as Record<string, V>;
+      });
       define(group, member, value);
     }
   });

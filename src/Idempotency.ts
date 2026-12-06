@@ -379,12 +379,14 @@ export const headersFor = (option?: Option): Opt.Option<Schema.Top> =>
  * @category utils
  * @internal
  */
-export const applied = <E, O extends Option = false>(endpoint: E, option?: O): Applied<E, O> =>
-  (option === undefined || option === false
-    ? endpoint
-    : (endpoint as { middleware: (key: typeof Middleware) => E }).middleware(
-        Middleware,
-      )) as Applied<E, O>;
+export function applied<E extends HttpApiEndpoint.Top, O extends Option = false>(
+  endpoint: E,
+  option?: O,
+): Applied<E, O>;
+// Erased: `Applied` names the middleware the endpoint gains.
+export function applied(endpoint: HttpApiEndpoint.Top, option?: Option): HttpApiEndpoint.Top {
+  return option === undefined || option === false ? endpoint : endpoint.middleware(Middleware);
+}
 
 // ---------------------------------------------------------------------------
 // Fingerprinting

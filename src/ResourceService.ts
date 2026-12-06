@@ -297,22 +297,27 @@ export interface HandlersOption<Group extends HttpApiGroup.Constraint, Return> {
  * @since 0.24.0
  * @category constructors
  */
-export const includeTarget = <A extends Handlers.ResourceValue, Id extends string, E, R>(service: {
+export function includeTarget<A extends Handlers.ResourceValue, Id extends string, E, R>(service: {
   readonly find: (id: Id, query: ReadQuery) => Effect.Effect<A, E, R>;
   readonly findMany?: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<A>, E, R>;
-}): Handlers.IncludeTarget<A, E, R> =>
-  service.findMany ??
-  ((ids) =>
-    Effect.map(
-      Effect.forEach(
-        ids,
-        // SAFETY: the include walk hands a loader the ids its own type's
-        // linkage carries, which the router decoded through the same `Id`.
-        (id) => Effect.option(service.find(id as Id, {})),
-        { concurrency: "unbounded" },
-      ),
-      Arr.getSomes,
-    ));
+}): Handlers.IncludeTarget<A, E, R>;
+// Erased over the id's brand: the include walk hands a loader the ids its own
+// type's linkage carries, which the router decoded through the same `Id`.
+export function includeTarget(service: {
+  readonly find: (id: string, query: ReadQuery) => Erased<Handlers.ResourceValue>;
+  readonly findMany?: (ids: ReadonlyArray<string>) => Erased<ReadonlyArray<Handlers.ResourceValue>>;
+}): Handlers.IncludeTarget<Handlers.ResourceValue, unknown, unknown> {
+  return (
+    service.findMany ??
+    ((ids) =>
+      Effect.map(
+        Effect.forEach(ids, (id) => Effect.option(service.find(id, {})), {
+          concurrency: "unbounded",
+        }),
+        Arr.getSomes,
+      ))
+  );
+}
 
 /**
  * The failures a group's endpoints declare: what a {@link Service} for it
@@ -558,9 +563,11 @@ const versionOf = ({ options }: Wiring) => definedMember("jsonapi", options.json
 const caller =
   (service: ErasedService) =>
   <K extends keyof ErasedService>(key: K) =>
-    // SAFETY: `layer` checked, when it was built, that the service has every
-    // member the group's endpoints call.
-    service[key] as NonNullable<ErasedService[K]>;
+    // `layer` checked, when it was built, that the service has every member
+    // the group's endpoints call.
+    Option.getOrThrowWith(Option.fromUndefinedOr(service[key]), () =>
+      declarationError(`ResourceService: the service has no \`${key}\``),
+    );
 
 // Fails with `missingTarget` for the first identifier no target loads.
 const checked = (

@@ -211,6 +211,41 @@ export const make = (): LidMap => {
     return { type: ref.type, id };
   };
 
+  // `_resource` only pins down the return type.
+  function resolveLinkage<Res extends Any>(
+    resource: Res,
+    relationships?: RefLinkageValue,
+  ): ResolvedLinkage<Res>;
+  // Erased: each linkage keeps its shape with every ref resolved, as
+  // `ResolvedLinkage` names.
+  function resolveLinkage(
+    _resource: Any,
+    relationships?: RefLinkageValue,
+  ): R.ReadonlyRecord<string, unknown> {
+    if (relationships === undefined) return {};
+    const resolved: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
+    Arr.forEach(R.toEntries(relationships), ([key, value]) => {
+      const linkage = value.data;
+      // An own data property, so a member named `__proto__` stays a key
+      // instead of re-parenting `resolved` (plain assignment would).
+      Object.defineProperty(resolved, key, {
+        value: {
+          ...value,
+          data:
+            linkage === null || linkage === undefined
+              ? null
+              : "type" in linkage
+                ? resolveRef(linkage)
+                : linkage.map(resolveRef),
+        },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    });
+    return resolved;
+  }
+
   return {
     assign: (lid, id) => {
       MutableHashMap.set(ids, lid, id);
@@ -224,30 +259,6 @@ export const make = (): LidMap => {
       }
       return resolveRef(ref);
     },
-    // `_resource` only pins down the return type.
-    resolveLinkage: (_resource, relationships) => {
-      if (relationships === undefined) return {};
-      const resolved: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-      Arr.forEach(R.toEntries(relationships), ([key, value]) => {
-        const linkage = value.data;
-        // An own data property, so a member named `__proto__` stays a key
-        // instead of re-parenting `resolved` (plain assignment would).
-        Object.defineProperty(resolved, key, {
-          value: {
-            ...value,
-            data:
-              linkage === null || linkage === undefined
-                ? null
-                : Array.isArray(linkage)
-                  ? linkage.map(resolveRef)
-                  : resolveRef(linkage as RefValue),
-          },
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      });
-      return resolved as ResolvedLinkage<Any>;
-    },
+    resolveLinkage,
   };
 };

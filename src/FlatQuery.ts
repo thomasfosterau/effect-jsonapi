@@ -411,15 +411,17 @@ export type ListInputBaseFields = DefaultedPagination & typeof sortField;
  * @since 0.16.0
  * @category constructors
  */
-export const listInput = <const Fields extends Schema.Struct.Fields = Record<never, never>>(
+export function listInput<const Fields extends Schema.Struct.Fields = Record<never, never>>(
   options: PaginationOptions,
   extraFields?: Fields,
-): Schema.Struct<MergedFields<ListInputBaseFields, Fields>> =>
-  Schema.Struct({
-    ...pagination(options),
-    ...sortField,
-    ...extraFields,
-  } as MergedFields<ListInputBaseFields, Fields>);
+): Schema.Struct<MergedFields<ListInputBaseFields, Fields>>;
+// Erased: a spread's later keys win, as `MergedFields` names.
+export function listInput(
+  options: PaginationOptions,
+  extraFields?: Schema.Struct.Fields,
+): Schema.Struct<Schema.Struct.Fields> {
+  return Schema.Struct({ ...pagination(options), ...sortField, ...extraFields });
+}
 
 // ---------------------------------------------------------------------------
 // Slugs

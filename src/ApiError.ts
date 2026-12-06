@@ -566,12 +566,15 @@ function makeClass(
  * @category utils
  */
 export const toDocument = (error: Any): typeof WireDocument.Type => {
-  const wire = (error as { readonly constructor?: { readonly wire?: unknown } }).constructor?.wire;
-  if (wire === undefined || !Schema.isSchema(wire)) {
+  const wire = P.hasProperty(error.constructor, "wire") ? error.constructor.wire : undefined;
+  if (!Schema.isSchema(wire)) {
     throw declarationError(
       "ApiError.toDocument expects an instance of an ApiError.make(...) class (with a static `wire` schema)",
     );
   }
+  // SAFETY: only the service channels and the encoded side narrow. The class
+  // is built over erased fields, whose services are `unknown`, but every
+  // error is declared with service-free fields and encodes to its document.
   return Schema.encodeUnknownSync(wire as Schema.Codec<unknown, typeof WireDocument.Type>)(error);
 };
 
