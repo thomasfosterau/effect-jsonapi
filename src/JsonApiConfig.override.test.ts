@@ -12,7 +12,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as JsonApiConfig from "./JsonApiConfig.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
@@ -48,7 +48,7 @@ const PeopleLive = HttpApiBuilder.group(Api, "people", (handlers) =>
 const App = HttpApiBuilder.layer(Api).pipe(
   Layer.provide([ArticlesLive, PeopleLive]),
   Layer.provide(Middleware.layer),
-  Layer.provide(platformLayer),
+  Layer.provide(layerPlatform),
 );
 
 const send = async (path: string, accept = MEDIA_TYPE) => {

@@ -9,7 +9,7 @@ import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import type { SchemaErrors } from "./Middleware.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 
 // A body, header or path-parameter schema that renames a key with
 // `Schema.encodeKeys` rejects a value after the rename under its decoded
@@ -83,12 +83,12 @@ const ItemsLive = HttpApiBuilder.group(Api, "items", (handlers) =>
 const request = async (
   url: string,
   init: RequestInit = {},
-  middlewareLayer: Layer.Layer<SchemaErrors> = Middleware.SchemaErrorsLive,
+  middlewareLayer: Layer.Layer<SchemaErrors> = Middleware.layerSchemaErrors(),
 ) => {
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ItemsLive),
     Layer.provide(middlewareLayer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(new Request(`http://localhost${url}`, init)).finally(dispose);

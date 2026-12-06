@@ -1,6 +1,6 @@
 /**
  * The resource types a create or update endpoint serves, as an endpoint
- * annotation `Middleware.SchemaErrorsLive` reads to answer a payload whose
+ * annotation `Middleware.SchemaErrors` reads to answer a payload whose
  * `data.type` is another type with JSON:API's 409 Conflict rather than the
  * generic 400.
  *
@@ -57,7 +57,7 @@ export const conflictingType = (
 
 /**
  * Marks an update endpoint whose payload is the resource's own
- * `updatePayload`: `Middleware.SchemaErrorsLive` answers a `data.id` that
+ * `updatePayload`: `Middleware.SchemaErrors` answers a `data.id` that
  * differs from the `:id` path parameter with 409 Conflict before the handler
  * runs (§Updating Resources → 409 Conflict). The value names the path
  * parameter.

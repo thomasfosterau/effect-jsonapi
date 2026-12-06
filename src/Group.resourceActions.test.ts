@@ -14,7 +14,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 
 const Article = Resource("articles", { attributes: { title: Schema.String } });
@@ -47,7 +47,7 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
 
 const buildClient = HttpApiTest.groups(Api, ["articles"]);
 
-layer(Layer.provideMerge(ArticlesLive, Layer.merge(Middleware.layer, platformLayer)), {
+layer(Layer.provideMerge(ArticlesLive, Layer.merge(Middleware.layer, layerPlatform)), {
   buildPerTest: true,
 })("Group.resource with added actions", (it) => {
   it.effect("serves the generated endpoints and the actions side by side", () =>

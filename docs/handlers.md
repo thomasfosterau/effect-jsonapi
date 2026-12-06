@@ -42,7 +42,7 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
 )
 ```
 
-The document builders (`Handlers.data` / `Handlers.collection`) enforce the compound-document rules at runtime: `included` is **deduplicated** by `(type, id)` — against itself and against the primary `data`, so a resource that is both a hit and an include target is emitted once, as primary data — and checked for **full linkage** (every included resource must be reachable from the primary data through resource linkage), with the spec's one exemption: a relationship a sparse fieldset excludes still counts as the linkage it would otherwise carry ([§Compound Documents](https://jsonapi.org/format/1.1/#document-compound-documents); see [the per-resource transform pass](#the-per-resource-transform-pass-onresource)). The builders check the value they return; encoding through the endpoint's schema then drops any relationship the resource does not declare, so `Middleware.SchemaErrorsLive` checks full linkage again on the document as encoded and answers a violation with a JSON:API 500. Any `included` array is emitted, even an empty one or one the dedupe empties — a response to a request carrying `include` MUST have an `included` key, "even if that `included` key holds an empty array" ([§Fetching Includes](https://jsonapi.org/format/1.1/#fetching-includes)) — so pass an array whenever the request carried `include`, and leave the option out when it did not, which omits the member. Their `onResource` option applies per-resource processing — sparse fieldsets, computed `meta` — uniformly across the whole document ([below](#the-per-resource-transform-pass-onresource)).
+The document builders (`Handlers.data` / `Handlers.collection`) enforce the compound-document rules at runtime: `included` is **deduplicated** by `(type, id)` — against itself and against the primary `data`, so a resource that is both a hit and an include target is emitted once, as primary data — and checked for **full linkage** (every included resource must be reachable from the primary data through resource linkage), with the spec's one exemption: a relationship a sparse fieldset excludes still counts as the linkage it would otherwise carry ([§Compound Documents](https://jsonapi.org/format/1.1/#document-compound-documents); see [the per-resource transform pass](#the-per-resource-transform-pass-onresource)). The builders check the value they return; encoding through the endpoint's schema then drops any relationship the resource does not declare, so `Middleware.SchemaErrors` checks full linkage again on the document as encoded and answers a violation with a JSON:API 500. Any `included` array is emitted, even an empty one or one the dedupe empties — a response to a request carrying `include` MUST have an `included` key, "even if that `included` key holds an empty array" ([§Fetching Includes](https://jsonapi.org/format/1.1/#fetching-includes)) — so pass an array whenever the request carried `include`, and leave the option out when it did not, which omits the member. Their `onResource` option applies per-resource processing — sparse fieldsets, computed `meta` — uniformly across the whole document ([below](#the-per-resource-transform-pass-onresource)).
 
 ## Serving a group from a service (`ResourceService`)
 
@@ -216,7 +216,7 @@ HttpApiBuilder.layer(Api).pipe(
 );
 ```
 
-An option passed to `Middleware.layerWith` (or `contentNegotiationLayer` / `schemaErrorsLayer`) overrides the config for that layer; a member neither sets is `JsonApiConfig.defaults`. The middleware reads the config once, when its layer is built.
+An option passed to `Middleware.layerWith` (or `layerContentNegotiation` / `layerSchemaErrors`) overrides the config for that layer; a member neither sets is `JsonApiConfig.defaults`. The middleware reads the config once, when its layer is built.
 
 `acceptWithoutJsonApi: "serve"` answers an `Accept` that names no JSON:API media type and no wildcard (`application/json`, `text/html`) with the JSON:API document, as RFC 9110 lets a server do with its only representation. An `Accept` that does name the JSON:API media type is still held to §5: if every instance carries a disallowed parameter, the answer is 406.
 
@@ -247,7 +247,7 @@ HttpApiBuilder.layer(Api).pipe(
 );
 ```
 
-Use it only when something upstream genuinely enforces §5 — for an api that owns its own URLs, `Middleware.layer` remains the correct choice. (`Middleware.ContentNegotiationPassthrough` is the negotiation half alone, for composing your own set.)
+Use it only when something upstream genuinely enforces §5 — for an api that owns its own URLs, `Middleware.layer` remains the correct choice. (`Middleware.layerContentNegotiationPassthrough` is the negotiation half alone, for composing your own set.)
 
 ### Reserved query parameters
 
@@ -259,9 +259,9 @@ Layer.provide(Middleware.layerWith({ allowedQueryParameters: ["_", "lang"] }));
 // or, when the host negotiates content itself:
 Layer.provide(
   Layer.mergeAll(
-    Middleware.ContentNegotiationPassthrough,
-    Middleware.schemaErrorsLayer({ allowedQueryParameters: ["_", "lang"] }),
-    Middleware.CreatedLocationLive, // the create's `Location` header
+    Middleware.layerContentNegotiationPassthrough,
+    Middleware.layerSchemaErrors({ allowedQueryParameters: ["_", "lang"] }),
+    Middleware.layerCreatedLocation, // the create's `Location` header
   ),
 );
 ```
@@ -344,11 +344,11 @@ handlers.handle("get", ({ params }) =>
 );
 ```
 
-`Middleware.layer` applies the same projection to the encoded 2xx document of every endpoint it serves, so a handler that skips `Handlers.project` still answers to §Sparse Fieldsets; projecting in the handler saves the middleware's rewrite and lets a handler avoid loading what it would drop. `sparseFieldsets` on `JsonApiConfig.layer`, or on `Middleware.layerWith` (or `schemaErrorsLayer`), chooses: `"project"` (the default), `"verify"`, which answers a document carrying an excluded field with the opaque JSON:API 500, or `"handler"`, which leaves fieldsets to the handler unchecked. `unknownFieldsetMembers: "ignore"` (on in `JsonApiConfig.lenient`) drops an unknown name in `fields[TYPE]` before the query decodes, instead of the 400, and drops a `fields[TYPE]` for a type the endpoint never returns; an endpoint that declares no fieldsets still refuses them.
+`Middleware.layer` applies the same projection to the encoded 2xx document of every endpoint it serves, so a handler that skips `Handlers.project` still answers to §Sparse Fieldsets; projecting in the handler saves the middleware's rewrite and lets a handler avoid loading what it would drop. `sparseFieldsets` on `JsonApiConfig.layer`, or on `Middleware.layerWith` (or `layerSchemaErrors`), chooses: `"project"` (the default), `"verify"`, which answers a document carrying an excluded field with the opaque JSON:API 500, or `"handler"`, which leaves fieldsets to the handler unchecked. `unknownFieldsetMembers: "ignore"` (on in `JsonApiConfig.lenient`) drops an unknown name in `fields[TYPE]` before the query decodes, instead of the 400, and drops a `fields[TYPE]` for a type the endpoint never returns; an endpoint that declares no fieldsets still refuses them.
 
 `Handlers.project` also has a data-first form, `Handlers.project(resource, fields)`, for projecting one resource directly. Two behaviours make it safe to run over a whole document: a type with **no requested set** (`fields[TYPE]` absent) is returned unchanged, every field it carries, and only fields are projected — `attributes` and `relationships`, which JSON:API counts as a resource's fields together ([§Fields](https://jsonapi.org/format/1.1/#document-resource-object-fields)) — so the resource's own `links` and `meta` survive and a resource identifier passes through untouched. A relationship the set does not name is dropped whole, its `links` and `meta` with its `data`, and a `relationships` member left empty is omitted: `?fields[articles]=title,author` keeps `author` and drops every other relationship. A requested **empty** set (`?fields[TYPE]=`, which `Query.schema` decodes as `[]`, not as the absent parameter) is not "every field": §Sparse Fieldsets says "An empty value indicates that no fields should be returned", so it projects `attributes` to `{}` and drops every relationship.
 
-Dropping a relationship can unlink the `included` members only it reached: `?include=author&fields[articles]=title` answers the author while the article no longer links to it. [§Compound Documents](https://jsonapi.org/format/1.1/#document-compound-documents) exempts exactly that case — "when relationship fields that would otherwise contain linkage data are excluded due to sparse fieldsets" — and so do the checks. The transform `Handlers.project(fields)` builds carries its fieldset (through `Handlers.compose` too), and the builders' full-linkage check follows the linkage of each relationship that fieldset excluded as the resource carried it before the transform, so a member reached only through one passes and a member nothing links still throws; `Handlers.buildIncluded` reads its `primary` as passed. `Middleware.SchemaErrorsLive` reads `fields[TYPE]` from the request: the encoded document cannot show what an excluded relationship linked, so once its walk reaches a resource of a type the request names a fieldset for, it reports no member. `Assemble.relationship` checks full linkage from its identifiers the same way `Handlers.linkage` does, exemption included.
+Dropping a relationship can unlink the `included` members only it reached: `?include=author&fields[articles]=title` answers the author while the article no longer links to it. [§Compound Documents](https://jsonapi.org/format/1.1/#document-compound-documents) exempts exactly that case — "when relationship fields that would otherwise contain linkage data are excluded due to sparse fieldsets" — and so do the checks. The transform `Handlers.project(fields)` builds carries its fieldset (through `Handlers.compose` too), and the builders' full-linkage check follows the linkage of each relationship that fieldset excluded as the resource carried it before the transform, so a member reached only through one passes and a member nothing links still throws; `Handlers.buildIncluded` reads its `primary` as passed. `Middleware.SchemaErrors` reads `fields[TYPE]` from the request: the encoded document cannot show what an excluded relationship linked, so once its walk reaches a resource of a type the request names a fieldset for, it reports no member. `Assemble.relationship` checks full linkage from its identifiers the same way `Handlers.linkage` does, exemption included.
 
 ### Sparse fieldsets and the default document
 

@@ -34,7 +34,7 @@ const jsonText = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 
 // What the effects under test read: the group services of the live layers, and
 // the platform services `HttpApiTest` names but a JSON:API never uses.
-const Provided = Layer.provide(ServerHttpClient, Registry.platformLayer);
+const Provided = Layer.provide(ServerHttpClient, Registry.layerPlatform);
 
 const run = <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof Provided> | Scope.Scope>,

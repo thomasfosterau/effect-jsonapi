@@ -14,7 +14,7 @@ import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
 import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
@@ -92,7 +92,7 @@ const get = async (path: string) => {
     HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     ),
   );
   onTestFinished(() => dispose());

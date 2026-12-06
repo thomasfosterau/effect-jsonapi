@@ -9,7 +9,7 @@ import * as Group from "./Group.js";
 import * as JsonApiConfig from "./JsonApiConfig.js";
 import * as Middleware from "./Middleware.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Article = Resource("articles", { attributes: { title: Schema.NonEmptyString } });
@@ -33,7 +33,7 @@ const status = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ArticlesLive),
     Layer.provide(middleware),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
     Layer.provide(config),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);

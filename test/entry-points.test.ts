@@ -65,7 +65,7 @@ const SCHEMA_TIER = [
   "internal/memberNames.ts",
   "internal/operators.ts",
   // `Resource.createPayload` refuses a client-generated `data.id` with the
-  // issue `Middleware.SchemaErrorsLive` answers 403; pure schema.
+  // issue `Middleware.SchemaErrors` answers 403; pure schema.
   "internal/refusedClientId.ts",
   "internal/schemaExt.ts",
   "schema.ts",

@@ -10,7 +10,7 @@ import * as Group from "./Group.js";
 import type { ContentNegotiation, SchemaErrors } from "./Middleware.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 // JSON:API 1.1 defines only the bare `include` and `sort` parameters,
@@ -108,7 +108,7 @@ const serve = async (
   const appLayer = HttpApiBuilder.layer(BracketedApi).pipe(
     Layer.provide(BracketedLive),
     Layer.provide(middlewareLayer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -150,14 +150,14 @@ const unsupported = (parameter: string) => ({
 });
 
 // Every way the middleware is provided: the default layer, `layerWith`
-// (with an allow-list, which admits none of these), and `SchemaErrorsLive`
+// (with an allow-list, which admits none of these), and `SchemaErrors`
 // beside the live negotiation.
 const layers = [
   ["Middleware.layer", Middleware.layer],
   ["Middleware.layerWith", Middleware.layerWith({ allowedQueryParameters: ["lang"] })],
   [
-    "SchemaErrorsLive",
-    Layer.mergeAll(Middleware.ContentNegotiationLive, Middleware.SchemaErrorsLive),
+    "layerSchemaErrors()",
+    Layer.mergeAll(Middleware.layerContentNegotiation(), Middleware.layerSchemaErrors()),
   ],
 ] as const;
 

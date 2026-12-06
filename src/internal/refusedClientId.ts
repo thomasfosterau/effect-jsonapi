@@ -8,7 +8,7 @@
  * its own. JSON:API 1.1 §Client-Generated IDs: "A server MUST return 403
  * Forbidden in response to an unsupported request to create a resource with
  * a client-generated ID." So the resource object rejects an `id` at
- * `/data/id`, with an issue `Middleware.SchemaErrorsLive` recognises and
+ * `/data/id`, with an issue `Middleware.SchemaErrors` recognises and
  * answers with that 403 rather than the 400 of a malformed payload. An atomic
  * `add` operation's resource object does the same at
  * `/atomic:operations/N/data/id`: the extension answers a failed operation as
@@ -25,7 +25,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 /**
  * The message of the issue a create payload's or an atomic `add` operation's
  * resource object reports for a client-generated `id`, which
- * `Middleware.SchemaErrorsLive` matches (with the `/data/id` or
+ * `Middleware.SchemaErrors` matches (with the `/data/id` or
  * `/atomic:operations/N/data/id` path) to answer 403 Forbidden.
  *
  * @internal

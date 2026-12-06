@@ -8,7 +8,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import * as Handlers from "./Handlers.js";
 import { make as Resource } from "./Resource.js";
@@ -74,7 +74,7 @@ describe("Handlers.withSelfLink in a handler", () => {
       HttpApiBuilder.layer(Api).pipe(
         Layer.provide(Live),
         Layer.provide(Middleware.layer),
-        Layer.provide(platformLayer),
+        Layer.provide(layerPlatform),
       ),
     );
     onTestFinished(() => dispose());

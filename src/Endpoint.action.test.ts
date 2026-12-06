@@ -9,7 +9,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 
 const Article = Resource("articles", {
@@ -76,7 +76,7 @@ describe("Endpoint.action paths", () => {
   });
 });
 
-layer(Layer.provideMerge(ArticlesLive, Layer.merge(Middleware.layer, platformLayer)), {
+layer(Layer.provideMerge(ArticlesLive, Layer.merge(Middleware.layer, layerPlatform)), {
   buildPerTest: true,
 })("Endpoint.action / Endpoint.collectionAction", (it) => {
   it.effect("answers a bodyless member action with the resource's document", () =>

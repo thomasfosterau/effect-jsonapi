@@ -18,7 +18,7 @@ import * as Pagination from "./Pagination.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
 import * as ResourceService from "./ResourceService.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Comment = Resource("comments", { attributes: { body: Schema.String } });
@@ -97,7 +97,7 @@ const serve = (page: "cursor" | "offset") => {
   const app = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ResourceService.layer(Api, "articles", Article, service)),
     Layer.provide(Middleware.layer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(app);
   onTestFinished(() => dispose());

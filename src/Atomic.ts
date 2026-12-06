@@ -23,7 +23,7 @@
  * relationships must be present when adding); `paginated` relationships are
  * managed through their relationship operations instead. And like
  * `createPayload`, an `add` declares no `id`: a client-generated `data.id` is
- * rejected, and `Middleware.SchemaErrorsLive` answers the request with 403
+ * rejected, and `Middleware.SchemaErrors` answers the request with 403
  * Forbidden naming `/atomic:operations/N/data/id`.
  *
  * {@link operationsFor} returns this set as a named, introspectable record of
@@ -415,7 +415,7 @@ const updateRelationshipFields = (resource: Any, cap: number): Schema.Top => {
  * linkage that may itself be lid-based (required `one` relationships must be
  * present, `paginated` relationships are excluded). Unless `ClientId` accepts
  * one, a client-generated `data.id` is rejected rather than dropped, which
- * `Middleware.SchemaErrorsLive` answers with 403 Forbidden naming
+ * `Middleware.SchemaErrors` answers with 403 Forbidden naming
  * `/atomic:operations/N/data/id`.
  *
  * @see {@link https://jsonapi.org/ext/atomic/#auto-id-creating-resources}
@@ -514,7 +514,7 @@ export const AddOperation = <
       clientId === false
         ? // A `data.id` is a client-generated id, which this operation does
           // not support: rejected at `data/id` rather than dropped, and
-          // answered 403 by `Middleware.SchemaErrorsLive`.
+          // answered 403 by `Middleware.SchemaErrors`.
           refusingClientId(Schema.Struct(fields))
         : Schema.Struct({
             ...fields,

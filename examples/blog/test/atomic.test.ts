@@ -42,7 +42,7 @@ const jsonText = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 // the platform services `HttpApiTest` names but a JSON:API never uses.
 const Provided = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(ArticlesLive, OperationsLive), middleware),
-  Registry.platformLayer,
+  Registry.layerPlatform,
 );
 
 const run = <A, E>(

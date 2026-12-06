@@ -347,7 +347,7 @@ describe("the 400 for a rejected include path publishes the legal set", () => {
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(Live),
       Layer.provide(Middleware.layer),
-      Layer.provide(Registry.platformLayer),
+      Layer.provide(Registry.layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     onTestFinished(() => dispose());

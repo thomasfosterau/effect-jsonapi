@@ -33,7 +33,7 @@ import {
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { SERVER_ERROR } from "./ServerErrors.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import { stringify } from "./internal/json.js";
@@ -376,7 +376,7 @@ const request = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ArticlesLive),
     Layer.provide(middlewareLayer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
 
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
@@ -406,7 +406,7 @@ const requestTraced = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ArticlesLive),
     Layer.provide(middlewareLayer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
     Layer.provide(Layer.succeed(Tracer.Tracer, recordingTracer)),
   );
 
@@ -563,7 +563,7 @@ describe("tracing", () => {
 // Response-side schema failures are server bugs, not client 400s
 // ---------------------------------------------------------------------------
 
-describe("SchemaErrorsLive and response encoding", () => {
+describe("layerSchemaErrors() and response encoding", () => {
   // `{ data: [] }` for a single-resource `get`: a success the endpoint's own
   // schema rejects, so HttpApi fails while *encoding the response* — the
   // `HttpApiSchemaError` it raises then carries `kind: "Body"`, whereas a bad
@@ -627,7 +627,7 @@ describe("SchemaErrorsLive and response encoding", () => {
         ]),
       ),
       Layer.provide(Layer.succeed(Tracer.Tracer, recordingTracer)),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(input).finally(dispose);

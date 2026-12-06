@@ -15,7 +15,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Middleware from "./Middleware.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Article = Resource("articles", { attributes: { title: Schema.String } });
@@ -52,7 +52,7 @@ const send = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide([ArticlesLive, OperationsLive]),
     Layer.provide(middleware),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

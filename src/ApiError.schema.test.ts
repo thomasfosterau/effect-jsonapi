@@ -13,7 +13,7 @@ import {
 import { it } from "@effect/vitest";
 import * as ApiError from "./ApiError.js";
 import { MEDIA_TYPE } from "./internal/media.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 
 class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound", {
   status: 404,
@@ -69,7 +69,7 @@ describe("an ApiError class as an HttpApi error schema", () => {
   it("answers a declared failure on a plain HttpApiEndpoint with its document", async () => {
     const { response, body } = await request(
       HttpRouter.toWebHandler(
-        HttpApiBuilder.layer(Api).pipe(Layer.provide(ArticlesLive), Layer.provide(platformLayer)),
+        HttpApiBuilder.layer(Api).pipe(Layer.provide(ArticlesLive), Layer.provide(layerPlatform)),
       ),
       "http://localhost/articles/7",
     );

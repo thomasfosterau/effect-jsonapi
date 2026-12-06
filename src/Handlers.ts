@@ -830,7 +830,7 @@ const mapResources = <F extends TransformLambda>(
  * It checks the value it is given, which counts every relationship key a
  * resource carries. Encoding through an endpoint's schema drops a
  * relationship the resource does not declare, so a member linked only through
- * one passes here and is unreachable on the wire; `Middleware.SchemaErrorsLive`
+ * one passes here and is unreachable on the wire; `Middleware.SchemaErrors`
  * re-runs the walk on the encoded document and answers that with a 500.
  * This option's `checkLinkage: false` does not reach that check.
  *

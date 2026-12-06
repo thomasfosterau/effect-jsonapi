@@ -16,7 +16,7 @@ import * as JsonApiConfig from "./JsonApiConfig.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Person = Resource("people", { attributes: { name: Schema.String } });
@@ -54,7 +54,7 @@ const request = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(ArticlesLive),
     Layer.provide(middleware),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

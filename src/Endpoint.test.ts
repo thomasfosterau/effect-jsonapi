@@ -24,7 +24,7 @@ import * as Document from "./Document.js";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
@@ -326,7 +326,7 @@ const serve = (
     HttpApiBuilder.layer(erase(api)).pipe(
       Layer.provide(live),
       Layer.provide(middleware),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     ),
   );
 
@@ -334,7 +334,7 @@ const buildClient = HttpApiTest.groups(Api, ["articles"]);
 
 const providedArticlesLive = Layer.provideMerge(
   ArticlesLive,
-  Layer.merge(Middleware.layer, platformLayer),
+  Layer.merge(Middleware.layer, layerPlatform),
 );
 const withHandlers = <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof providedArticlesLive> | Scope.Scope>,
@@ -1260,7 +1260,7 @@ describe("Endpoint.resource / Group.resource", () => {
 
   const providedCommentsLive = Layer.provideMerge(
     CommentsLive,
-    Layer.merge(Middleware.layer, platformLayer),
+    Layer.merge(Middleware.layer, layerPlatform),
   );
   const withComments = <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof providedCommentsLive> | Scope.Scope>,
@@ -1460,7 +1460,7 @@ describe("HTTP round-trip with a flat write payload", () => {
 
   const providedFlatLive = Layer.provideMerge(
     FlatLive,
-    Layer.merge(Middleware.layer, platformLayer),
+    Layer.merge(Middleware.layer, layerPlatform),
   );
   const run = <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof providedFlatLive> | Scope.Scope>,
@@ -1538,13 +1538,13 @@ describe("Endpoint.delete success override", () => {
       never,
       never,
       | HttpRouter.HttpRouter
-      | Layer.Success<typeof platformLayer>
+      | Layer.Success<typeof layerPlatform>
       | Layer.Success<typeof Middleware.layer>
     >,
     url: string,
   ) => {
     const { dispose, handler } = HttpRouter.toWebHandler(
-      apiLayer.pipe(Layer.provide(Middleware.layer), Layer.provide(platformLayer)),
+      apiLayer.pipe(Layer.provide(Middleware.layer), Layer.provide(layerPlatform)),
     );
     onTestFinished(() => dispose());
     const response = await handler(new Request(url, { method: "DELETE" }));
@@ -1822,7 +1822,7 @@ describe("HTTP round-trip with an overridden list query", () => {
     ),
   );
 
-  it.layer(Layer.provideMerge(FlatLive, Layer.merge(Middleware.layer, platformLayer)))((it) => {
+  it.layer(Layer.provideMerge(FlatLive, Layer.merge(Middleware.layer, layerPlatform)))((it) => {
     it.effect("decodes the bracketed page cursor flat and serves a JSON:API collection", () =>
       Effect.gen(function* () {
         const client = yield* HttpApiTest.groups(FlatApi, ["articles"]);
@@ -2151,7 +2151,7 @@ describe("HTTP round-trip with a wire success document", () => {
 
   const providedWireLive = Layer.provideMerge(
     WireLive,
-    Layer.merge(Middleware.layer, platformLayer),
+    Layer.merge(Middleware.layer, layerPlatform),
   );
   const run = <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof providedWireLive> | Scope.Scope>,
@@ -2652,7 +2652,7 @@ describe("HTTP round-trip with repeated ?include= keys", () => {
     const appLayer = HttpApiBuilder.layer(IncludeApi).pipe(
       Layer.provide(IncludeLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     onTestFinished(() => dispose());
@@ -2850,7 +2850,7 @@ describe("Endpoint constructors with an injected id schema", () => {
     const appLayer = HttpApiBuilder.layer(InvoiceApi).pipe(
       Layer.provide(InvoiceLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     onTestFinished(() => dispose());
