@@ -21,6 +21,7 @@ import * as Handlers from "./Handlers.js";
 import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
 import { type ErasedService, forResource } from "./internal/erasedService.js";
+import type * as Pagination from "./Pagination.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import type * as ResourceService from "./ResourceService.js";
@@ -94,10 +95,47 @@ export interface Options<Res extends ResourceService.Definition, E> {
    * defect.
    */
   readonly operators?: R.ReadonlyRecord<string, CustomCondition>;
+  /**
+   * The failure for a `page[after]` / `page[before]` cursor the table does
+   * not hold (a `Pagination.cursor` page's cursor is the id of the item it
+   * points at), e.g. `(parameter) => new CursorPagination.InvalidCursor({
+   * parameter })`, which the cursor strategy declares on the endpoint.
+   * Without it such a cursor is a defect.
+   *
+   * @since 0.25.0
+   */
+  readonly invalidCursor?: (parameter: "page[after]" | "page[before]") => E;
 }
 
 // A row as a driver answers it.
 type Row = R.ReadonlyRecord<string, Schema.Json>;
+
+// One `ORDER BY` term: a column and its direction.
+interface OrderTerm {
+  readonly column: string;
+  readonly direction: "asc" | "desc";
+}
+
+// The resolved pages of the `Pagination` strategies, recognised by shape:
+// the service is per resource, so its `ListQuery.pagination` is untyped.
+type CursorPage = Pagination.CursorPage;
+const isCursorPage = (page: unknown): page is CursorPage =>
+  P.hasProperty(page, "size") &&
+  P.isNumber(page.size) &&
+  P.hasProperty(page, "after") &&
+  Option.isOption(page.after) &&
+  P.hasProperty(page, "before") &&
+  Option.isOption(page.before);
+const isOffsetPage = (page: unknown): page is Pagination.OffsetPage =>
+  P.hasProperty(page, "offset") &&
+  P.isNumber(page.offset) &&
+  P.hasProperty(page, "limit") &&
+  Option.isOption(page.limit);
+const isNumberPage = (page: unknown): page is Pagination.NumberPage =>
+  P.hasProperty(page, "number") &&
+  P.isNumber(page.number) &&
+  P.hasProperty(page, "size") &&
+  Option.isOption(page.size);
 
 // An id cell as the id string it stores.
 const text = (cell: Schema.Json): string =>
@@ -226,10 +264,14 @@ const unsupported = (message: string) => Effect.die(declarationError(`SqlService
  * with the id as the tie-break, and offset and number pages become `LIMIT` /
  * `OFFSET`. `findMany`, the batch loader `included` resolution calls, is one
  * `WHERE id IN (…)` per level, and each read loads its to-many linkage in one
- * more query. A database failure is a defect (answered 500). A cursor page
- * and a `Relationship.paginated` relationship's members are not yet
- * supported and are defects too, as is a custom filter operator
- * (`Filter.operator`) without SQL in `options.operators`.
+ * more query. A `Pagination` strategy's resolved page is read from
+ * `ListQuery.pagination`: an offset or page-number page with the strategy's
+ * defaults applied, or a cursor page, paged by keyset in the sort order (a
+ * cursor is the id of the item it points at; sort columns holding `NULL`
+ * don't page reliably). A database failure is a defect (answered 500). A
+ * `Relationship.paginated` relationship's members are not yet supported and
+ * are defects too, as is a custom filter operator (`Filter.operator`)
+ * without SQL in `options.operators`.
  *
  * @example
  * ```ts
@@ -457,60 +499,157 @@ export const make = <Res extends ResourceService.Definition, E>(
     const where = (filter: ResourceService.ListQuery["filter"]) =>
       P.isUndefined(filter) ? Effect.succeed(sql.literal("1=1")) : condition(sql, plan, filter);
 
-    const orderBy = (sort: ResourceService.ListQuery["sort"]) =>
+    // The sort terms' columns, then the id as the tie-break.
+    const orderTerms = (sort: ResourceService.ListQuery["sort"]) =>
       Effect.map(
         Effect.forEach(
           sort ?? [],
           (term) =>
             Option.match(columnOf(plan, term.field), {
               onNone: () => unsupported(`cannot sort by "${term.field}"`),
-              onSome: (column) =>
-                Effect.succeed(
-                  sql`${sql(column)} ${sql.literal(term.direction === "desc" ? "DESC" : "ASC")}`,
-                ),
+              onSome: (column) => Effect.succeed({ column, direction: term.direction }),
             }),
           { concurrency: "unbounded" },
         ),
-        (terms) => sql.csv("ORDER BY", [...terms, sql`${idColumn} ASC`]),
+        (terms): ReadonlyArray<OrderTerm> => [...terms, { column: plan.id, direction: "asc" }],
       );
 
+    // `ORDER BY` over `terms`, each reversed when `reverse` is set.
+    const orderBy = (terms: ReadonlyArray<OrderTerm>, reverse = false) =>
+      sql.csv(
+        "ORDER BY",
+        Arr.map(
+          terms,
+          (term) =>
+            sql`${sql(term.column)} ${sql.literal((term.direction === "desc") === reverse ? "ASC" : "DESC")}`,
+        ),
+      );
+
+    // The rows strictly after (`forward`) or before the cursor row `at` in
+    // the order of `terms`: the keyset condition, one disjunct per term.
+    const keyset = (terms: ReadonlyArray<OrderTerm>, at: Row, forward: boolean) =>
+      sql.or(
+        Arr.map(terms, (term, index) =>
+          sql.and([
+            ...Arr.map(
+              terms.slice(0, index),
+              (equal) => sql`${sql(equal.column)} = ${at[equal.column] ?? null}`,
+            ),
+            sql`${sql(term.column)} ${sql.literal((term.direction === "asc") === forward ? ">" : "<")} ${at[term.column] ?? null}`,
+          ]),
+        ),
+      );
+
+    // An offset or page-number window, from the strategy's resolved page or
+    // the bare page fields.
     const window = (query: ResourceService.ListQuery) => {
+      const resolved = query.pagination;
       const page = query.page ?? {};
-      if (Arr.some(R.values(page), P.isString)) return unsupported("answers only numeric pages");
+      if (P.isUndefined(resolved) && Arr.some(R.values(page), P.isString)) {
+        return unsupported("pages by cursor only through a `Pagination.cursor` strategy");
+      }
       const at = (key: string) => Option.filter(Option.fromUndefinedOr(page[key]), P.isNumber);
-      const numbered = Option.isSome(at("number")) || Option.isSome(at("size"));
-      const limit = numbered ? at("size") : at("limit");
-      const offset = numbered
-        ? Option.map(at("size"), (size) => (Option.getOrElse(at("number"), () => 1) - 1) * size)
-        : at("offset");
+      const bounds = isOffsetPage(resolved)
+        ? { limit: resolved.limit, offset: Option.some(resolved.offset) }
+        : isNumberPage(resolved)
+          ? {
+              limit: resolved.size,
+              offset: Option.map(resolved.size, (size) => (resolved.number - 1) * size),
+            }
+          : Option.isSome(at("number")) || Option.isSome(at("size"))
+            ? {
+                limit: at("size"),
+                offset: Option.map(
+                  at("size"),
+                  (size) => (Option.getOrElse(at("number"), () => 1) - 1) * size,
+                ),
+              }
+            : { limit: at("limit"), offset: at("offset") };
       return Effect.succeed(
-        Option.match(limit, {
+        Option.match(bounds.limit, {
           onNone: () =>
-            Option.match(offset, {
+            Option.match(bounds.offset, {
               onNone: () => sql.literal(""),
               onSome: (skip) => sql`LIMIT -1 OFFSET ${skip}`,
             }),
-          onSome: (take) => sql`LIMIT ${take} OFFSET ${Option.getOrElse(offset, () => 0)}`,
+          onSome: (take) => sql`LIMIT ${take} OFFSET ${Option.getOrElse(bounds.offset, () => 0)}`,
         }),
       );
     };
+
+    // The row a cursor names, or the `invalidCursor` failure.
+    const cursorRow = (id: string, parameter: "page[after]" | "page[before]") =>
+      Effect.flatMap(Effect.orDie(rowsById([id])), (rows) =>
+        Option.match(Arr.head(rows), {
+          onSome: Effect.succeed,
+          onNone: () =>
+            P.isUndefined(options.invalidCursor)
+              ? unsupported(`was given the cursor "${id}", which names no row`)
+              : Effect.fail(options.invalidCursor(parameter)),
+        }),
+      );
+
+    // One cursor page: `size` rows after `page[after]`, or the `size` rows
+    // just before `page[before]`, fetching one more to learn whether the
+    // collection goes on past the page.
+    const cursorList = (
+      page: CursorPage,
+      filter: Statement.Fragment,
+      terms: ReadonlyArray<OrderTerm>,
+    ) =>
+      Effect.gen(function* () {
+        const before = Option.isSome(page.before) && Option.isNone(page.after);
+        const bound = yield* Option.match(before ? page.before : page.after, {
+          onNone: () => Effect.succeed(sql.literal("1=1")),
+          onSome: (id) =>
+            Effect.map(cursorRow(id, before ? "page[before]" : "page[after]"), (row) =>
+              keyset(terms, row, !before),
+            ),
+        });
+        const fetched = yield* Effect.orDie(
+          sql<Row>`SELECT * FROM ${table} WHERE ${filter} AND ${bound} ${orderBy(terms, before)} LIMIT ${page.size + 1}`,
+        );
+        const more = fetched.length > page.size;
+        const rows = before
+          ? Arr.reverse(fetched.slice(0, page.size))
+          : fetched.slice(0, page.size);
+        const ids = Arr.map(rows, (row) => text(row[plan.id] ?? null));
+        const [count] = yield* Effect.orDie(
+          sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`,
+        );
+        const cursored = Option.isSome(page.after) || Option.isSome(page.before);
+        const served = {
+          first: Arr.head(ids),
+          last: Arr.last(ids),
+          hasPrev: before ? Option.some(more) : cursored ? Option.none() : Option.some(false),
+          hasNext: Option.some(before || more),
+          total: count?.total ?? 0,
+        };
+        return { items: yield* Effect.orDie(values(rows)), total: served.total, served };
+      });
 
     const service: Required<ErasedService<E, never>> = {
       find: (id) => find(id),
       findMany: (ids) => Effect.orDie(Effect.flatMap(rowsById(ids), values)),
       list: (query) =>
-        Effect.orDie(
-          Effect.gen(function* () {
-            const filter = yield* where(query.filter);
-            const order = yield* orderBy(query.sort);
-            const page = yield* window(query);
-            const rows = yield* sql<Row>`SELECT * FROM ${table} WHERE ${filter} ${order} ${page}`;
-            const [count] = yield* sql<{
-              readonly total: number;
-            }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`;
-            return { items: yield* values(rows), total: count?.total ?? 0 };
-          }),
-        ),
+        Effect.gen(function* () {
+          const filter = yield* Effect.orDie(where(query.filter));
+          const terms = yield* orderTerms(query.sort);
+          if (isCursorPage(query.pagination)) {
+            return yield* cursorList(query.pagination, filter, terms);
+          }
+          return yield* Effect.orDie(
+            Effect.gen(function* () {
+              const page = yield* window(query);
+              const rows =
+                yield* sql<Row>`SELECT * FROM ${table} WHERE ${filter} ${orderBy(terms)} ${page}`;
+              const [count] = yield* sql<{
+                readonly total: number;
+              }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`;
+              return { items: yield* values(rows), total: count?.total ?? 0 };
+            }),
+          );
+        }),
       create: (data) =>
         Effect.orDie(
           sql.withTransaction(

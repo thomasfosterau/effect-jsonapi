@@ -6,15 +6,18 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpApi } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
 import * as Conformance from "./Conformance.js";
+import * as CursorPagination from "./CursorPagination.js";
 import type * as Filter from "./Filter.js";
 import * as Group from "./Group.js";
 import * as Middleware from "./Middleware.js";
+import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
@@ -146,6 +149,66 @@ describe("SqlService.make", () => {
       expect(ids(page)).toEqual(["1"]);
       expect(page.total).toBe(3);
       expect(ids(yield* list({ page: { number: 2, size: 2 } }))).toEqual(["3"]);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("pages a resolved offset page, defaults applied", () =>
+    Effect.gen(function* () {
+      const { articles } = yield* services();
+      const page = yield* articles.list({
+        pagination: { offset: 1, limit: Option.some(1) } satisfies Pagination.OffsetPage,
+      });
+      expect(ids(page)).toEqual(["2"]);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("pages by cursor in the sort order, forwards and backwards", () =>
+    Effect.gen(function* () {
+      const articles = yield* SqlService.make<
+        typeof Article,
+        NotFound | CursorPagination.InvalidCursor
+      >(Article, {
+        table: "articles",
+        notFound,
+        invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
+        relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
+      });
+      const sort = [{ field: "title", direction: "asc" as const }];
+      const cursor = (page: Partial<Pagination.CursorPage>): Pagination.CursorPage => ({
+        size: 2,
+        after: Option.none(),
+        before: Option.none(),
+        order: Option.none(),
+        ...page,
+      });
+      // Alpha (2), Bravo (1), Charlie (3)
+      const first = yield* articles.list({ sort, pagination: cursor({}) });
+      expect(ids(first)).toEqual(["2", "1"]);
+      expect(first.served).toMatchObject({
+        first: Option.some("2"),
+        last: Option.some("1"),
+        hasPrev: Option.some(false),
+        hasNext: Option.some(true),
+        total: 3,
+      });
+      const next = yield* articles.list({ sort, pagination: cursor({ after: Option.some("1") }) });
+      expect(ids(next)).toEqual(["3"]);
+      expect(next.served).toMatchObject({ hasNext: Option.some(false) });
+      const back = yield* articles.list({ sort, pagination: cursor({ before: Option.some("3") }) });
+      expect(ids(back)).toEqual(["2", "1"]);
+      expect(back.served).toMatchObject({
+        hasPrev: Option.some(false),
+        hasNext: Option.some(true),
+      });
+      const descending = yield* articles.list({
+        sort: [{ field: "rank", direction: "desc" }],
+        pagination: cursor({ after: Option.some("3"), size: 1 }),
+      });
+      expect(ids(descending)).toEqual(["1"]);
+      const stale = yield* Effect.flip(
+        articles.list({ sort, pagination: cursor({ after: Option.some("99") }) }),
+      );
+      expect(stale).toBeInstanceOf(CursorPagination.InvalidCursor);
     }).pipe(Effect.provide(database)),
   );
 
