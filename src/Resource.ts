@@ -119,15 +119,18 @@ export interface Id<Type extends string> extends Schema.brand<Schema.String, `${
  * @category constructors
  */
 export const Id = <const Type extends string>(type: Type): Id<Type> =>
+  Schema.String.pipe(idBrand(type));
+
+// The `${type}Id` brand of a resource type's id schema, shared by `Id` and
+// `extend`'s `inheritId`.
+const idBrand = <const Type extends string>(type: Type) =>
   // SAFETY: effect 4.0.0 types the brand identifier as `B & EnsureSingleBrandKey<B>`,
   // which a template over the generic `Type` cannot satisfy, so the argument is
   // cast to the parameter type. This deliberately bypasses the single-brand-key
   // guard: `Type` is generic, so a `string` or union `type` still yields a brand,
   // exactly as on rc.118. The explicit type argument carries the brand; the
   // runtime string is only a label.
-  Schema.String.pipe(
-    Schema.brand<`${Type}Id`>(`${type}Id` as Parameters<typeof Schema.brand<`${Type}Id`>>[0]),
-  );
+  Schema.brand<`${Type}Id`>(`${type}Id` as Parameters<typeof Schema.brand<`${Type}Id`>>[0]);
 
 /**
  * The resource-identifier schema for a resource type: `{ type, id, meta? }`.
@@ -168,18 +171,18 @@ export interface Identifier<
  * @since 0.1.0
  * @category constructors
  */
-export const Identifier = <
+export function Identifier<
   const Type extends string,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
->(
-  type: Type,
-  id?: IdSchema,
-): Identifier<Type, IdSchema> =>
-  Schema.Struct({
+>(type: Type, id?: IdSchema): Identifier<Type, IdSchema>;
+// Erased: without an `id`, the default `IdSchema` is the type's own `Id`.
+export function Identifier(type: string, id?: Schema.Codec<unknown, string>): Schema.Top {
+  return Schema.Struct({
     type: Schema.tag(type),
-    id: (id ?? Id(type)) as IdSchema,
+    id: id ?? Id(type),
     meta: Schema.optionalKey(AnyMeta),
   });
+}
 
 /**
  * The local-identifier schema for a resource type: `{ type, lid, meta? }`.
@@ -564,7 +567,7 @@ const declare = (
  * @since 0.5.0
  * @category constructors
  */
-export const attribute = <
+export function attribute<
   S extends Schema.Top,
   const Resource extends boolean | "optional" = true,
   const Create extends AttributePresence = "required",
@@ -599,7 +602,20 @@ export const attribute = <
   Create,
   Update,
   ResolveClearable<S, Clearable>
-> => {
+>;
+// Erased: the annotated field is the `Attribute` the overload names.
+export function attribute(
+  schema: Schema.Top,
+  options?: {
+    readonly resource?: boolean | "optional";
+    readonly create?: AttributePresence;
+    readonly update?: "optional" | false;
+    readonly clearable?: boolean;
+    readonly filter?: FilterDeclaration;
+    readonly filterLiteral?: Schema.Codec<unknown, string>;
+    readonly sort?: boolean;
+  },
+): Schema.Top {
   const resource = options?.resource ?? true;
   const create = options?.create ?? "required";
   const update = options?.update ?? "optional";
@@ -611,14 +627,8 @@ export const attribute = <
   const resourceField = resource === "optional" ? Schema.optionalKey(declared) : declared;
   return resourceField.annotate({
     [AttributeDescriptorAnnotationId]: config,
-  }) as Attribute<
-    Declare<S, FilterDecl, Sortable, Literal>,
-    Resource,
-    Create,
-    Update,
-    ResolveClearable<S, Clearable>
-  >;
-};
+  });
+}
 
 /**
  * Marks an attribute as **read-only** (server-set): present in the resource
@@ -668,7 +678,7 @@ export const attribute = <
  * @since 0.5.0
  * @category constructors
  */
-export const readOnlyAttribute = <
+export function readOnlyAttribute<
   S extends Schema.Top,
   const FilterDecl extends FilterDeclaration = false,
   const Sortable extends boolean = false,
@@ -679,33 +689,31 @@ export const readOnlyAttribute = <
   } & NotAlready<S, Filter.MarkerKey, FilterDecl> &
     NotAlready<S, Sort.MarkerKey, Sortable> &
     Filter.TextOnString<AttributeOperators<FilterDecl>, NoInfer<Literal>>,
+  options?: {
+    readonly filter?: FilterDecl;
+    readonly filterLiteral?: Schema.Codec<Literal, string>;
+    readonly sort?: Sortable;
+  },
+): ReadOnlyAttribute<Declare<S, FilterDecl, Sortable, Literal>>;
+// Erased: `attribute` declares `schema` with these very options, so its
+// read-only projection is the `Declare` of them.
+export function readOnlyAttribute(
+  schema: Schema.Top,
   {
     filterLiteral,
     ...options
   }: {
-    readonly filter?: FilterDecl;
-    readonly filterLiteral?: Schema.Codec<Literal, string>;
-    readonly sort?: Sortable;
+    readonly filter?: FilterDeclaration;
+    readonly filterLiteral?: Schema.Codec<unknown, string>;
+    readonly sort?: boolean;
   } = {},
-): ReadOnlyAttribute<Declare<S, FilterDecl, Sortable, Literal>> => {
-  // `attribute` is called over the erased schema, whose literal is `unknown`:
-  // the codec widens to it, so `Literal` is not inferred against `Schema.Top`.
-  const erased: Option.Option<Schema.Codec<unknown, string>> =
-    Option.fromUndefinedOr(filterLiteral);
-  const declared = Option.match(erased, {
-    onNone: () => attribute(schema as Schema.Top, { ...options, create: false, update: false }),
+): Schema.Top {
+  return Option.match(Option.fromUndefinedOr(filterLiteral), {
+    onNone: () => attribute(schema, { ...options, create: false, update: false }),
     onSome: (literal) =>
-      attribute(schema as Schema.Top, {
-        ...options,
-        filterLiteral: literal,
-        create: false,
-        update: false,
-      }),
+      attribute(schema, { ...options, filterLiteral: literal, create: false, update: false }),
   });
-  // SAFETY: `attribute` declared `schema` with these very options, so its
-  // read-only projection is the `Declare` of them.
-  return declared as ReadOnlyAttribute<Declare<S, FilterDecl, Sortable, Literal>>;
-};
+}
 
 // The runtime shape of an attribute's descriptor, stored under
 // `AttributeDescriptorAnnotationId`. `schema` is the inner (declared) schema:
@@ -713,10 +721,10 @@ export const readOnlyAttribute = <
 // annotations, not descriptor fields.
 interface RuntimeAttributeConfig {
   readonly schema: Schema.Top;
-  readonly resource: boolean | "optional";
-  readonly create: AttributePresence;
-  readonly update: "optional" | false;
-  readonly clearable: boolean;
+  readonly resource?: boolean | "optional";
+  readonly create?: AttributePresence;
+  readonly update?: "optional" | false;
+  readonly clearable?: boolean;
 }
 
 // Whether an AST is a `Schema.NullOr(...)` — a two-member union with a `Null`
@@ -743,8 +751,14 @@ const nonNullableBase = (schema: Schema.Top): Schema.Top =>
   Option.match(nullableBaseAst(schema.ast), {
     onNone: () => schema,
     onSome: (baseAst) => {
-      const members = (schema as { readonly members?: ReadonlyArray<Schema.Top> }).members;
-      return members?.find((member) => member.ast === baseAst) ?? schema;
+      const members =
+        P.hasProperty(schema, "members") && Arr.isArray(schema.members)
+          ? Arr.filter(schema.members, Schema.isSchema)
+          : [];
+      return Option.getOrElse(
+        Arr.findFirst(members, (member) => member.ast === baseAst),
+        () => schema,
+      );
     },
   });
 
@@ -755,16 +769,35 @@ const ensureNullable = (schema: Schema.Top): Schema.Top =>
 // Reads an attribute's runtime projection descriptor, or `None` for a plain
 // schema attribute (which projects with the read-write defaults).
 const descriptorOf = (schema: Schema.Top): Option.Option<RuntimeAttributeConfig> =>
-  // SAFETY: only `attribute` stamps `AttributeDescriptorAnnotationId`, and it
-  // stamps a `RuntimeAttributeConfig`.
-  Option.fromUndefinedOr(
-    Schema.resolveAnnotations(schema)?.[AttributeDescriptorAnnotationId],
-  ) as Option.Option<RuntimeAttributeConfig>;
+  Option.filter(
+    Option.fromUndefinedOr(Schema.resolveAnnotations(schema)?.[AttributeDescriptorAnnotationId]),
+    isRuntimeAttributeConfig,
+  );
+
+// A descriptor: its declared schema, and the projections `attribute` stamps
+// beside it (a descriptor stamped by hand may leave them out).
+const isRuntimeAttributeConfig = Schema.is(
+  Schema.Struct({
+    schema: Schema.declare(Schema.isSchema),
+    resource: Schema.optionalKey(Schema.Literals([true, false, "optional"])),
+    create: Schema.optionalKey(Schema.Literals(["required", "optional", false])),
+    update: Schema.optionalKey(Schema.Literals(["optional", false])),
+    clearable: Schema.optionalKey(Schema.Boolean),
+  }),
+);
 
 // Whether an attribute field is input-only (`resource: false`): declared for
 // the write projections, absent from the resource object.
 const isInputOnly = (field: Schema.Top): boolean =>
   Option.exists(descriptorOf(field), (descriptor) => descriptor.resource === false);
+
+// A struct's fields as schemas: every `Schema.Struct.Fields` value is one.
+const schemaEntries = (
+  fields: Schema.Struct.Fields,
+): ReadonlyArray<readonly [string, Schema.Top]> =>
+  Arr.flatMap(R.toEntries(fields), ([key, field]) =>
+    Schema.isSchema(field) ? [[key, field] as const] : [],
+  );
 
 // Builds the resource-object field map for a resource's declared attribute
 // fields: every attribute except the input-only ones (`resource: false`), each
@@ -774,9 +807,9 @@ const isInputOnly = (field: Schema.Top): boolean =>
 function resourceAttributeFields<A extends Schema.Struct.Fields>(fields: A): ResourceAttributes<A>;
 function resourceAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    if (isInputOnly(field as Schema.Top)) return;
-    result[key] = field as Schema.Top;
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    if (isInputOnly(field)) return;
+    result[key] = field;
   });
   return result;
 }
@@ -788,7 +821,9 @@ function resourceAttributeFields(fields: Schema.Struct.Fields) {
 const strictOptionalInner = (field: Schema.Top): Option.Option<Schema.Top> => {
   if (field.ast.context?.isOptional !== true) return Option.none();
   return Option.filter(
-    Option.fromUndefinedOr((field as { readonly schema?: Schema.Top }).schema),
+    P.hasProperty(field, "schema") && Schema.isSchema(field.schema)
+      ? Option.some(field.schema)
+      : Option.none(),
     ({ ast }) =>
       !(SchemaAST.isUnion(ast) && ast.types.some((member) => SchemaAST.isUndefined(member))),
   );
@@ -812,11 +847,11 @@ export function createAttributeFields<A extends Schema.Struct.Fields>(
 ): CreateAttributes<A>;
 export function createAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    const found = descriptorOf(field as Schema.Top);
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    const found = descriptorOf(field);
     if (Option.isNone(found)) {
-      result[key] = Option.match(strictOptionalInner(field as Schema.Top), {
-        onNone: () => field as Schema.Top,
+      result[key] = Option.match(strictOptionalInner(field), {
+        onNone: () => field,
         onSome: (inner) => Schema.optional(inner),
       });
       return;
@@ -844,8 +879,8 @@ export function updateAttributeFields<A extends Schema.Struct.Fields>(
 ): UpdateAttributes<A>;
 export function updateAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    const attribute = field as Schema.Top;
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    const attribute = field;
     const found = descriptorOf(attribute);
     if (Option.isNone(found)) {
       result[key] = Schema.optional(attribute);
@@ -1783,10 +1818,11 @@ const describeAttribute = (key: string, field: Schema.Top): AttributeDescriptor 
   return described({
     key,
     schema: erase(config.schema),
-    resource: config.resource === true ? "required" : config.resource,
-    create: config.create,
-    update: config.update,
-    clearable: config.clearable,
+    resource:
+      config.resource === true || config.resource === undefined ? "required" : config.resource,
+    create: config.create ?? "required",
+    update: config.update ?? "optional",
+    clearable: config.clearable ?? isNullable(config.schema),
     nullable: isNullable(config.schema),
     readOnly: config.create === false && config.update === false,
   });
@@ -1840,9 +1876,7 @@ const describeAttribute = (key: string, field: Schema.Top): AttributeDescriptor 
 export const attributeDescriptors = <Res extends Any>(
   resource: Res,
 ): ReadonlyArray<AttributeDescriptor<keyof DeclaredAttributesOf<Res> & string>> =>
-  R.toEntries(declaredAttributes(resource) as Schema.Struct.Fields).map(([key, field]) =>
-    describeAttribute(key, field as Schema.Top),
-  );
+  schemaEntries(declaredAttributes(resource)).map(([key, field]) => describeAttribute(key, field));
 
 /**
  * The relationship descriptor record of a resource definition — the
@@ -2170,8 +2204,12 @@ export const attributes = <Res extends Any>(resource: Res): AttributesOf<Res> =>
  * @since 0.14.0
  * @category accessors
  */
-export const declaredAttributes = <Res extends Any>(resource: Res): DeclaredAttributesOf<Res> =>
-  (resource.declaredAttributes ?? resource.fields.attributes.fields) as DeclaredAttributesOf<Res>;
+export function declaredAttributes<Res extends Any>(resource: Res): DeclaredAttributesOf<Res>;
+// Erased: a definition without input-only attributes declares exactly its
+// resource object's attributes.
+export function declaredAttributes(resource: Any): Schema.Struct.Fields {
+  return resource.declaredAttributes ?? resource.fields.attributes.fields;
+}
 
 /**
  * The per-attribute annotation bags of a resource definition: a record from
@@ -2198,14 +2236,22 @@ export const declaredAttributes = <Res extends Any>(resource: Res): DeclaredAttr
  * @since 0.3.0
  * @category accessors
  */
-export const attributeAnnotations = <Res extends Any>(
-  resource: Res,
-): AttributeAnnotationsOf<Res> => {
-  const fields = resource.fields.attributes.fields as Record<string, Schema.Top>;
-  return R.getSomes(
-    R.map(fields, (field) => Option.fromUndefinedOr(Schema.resolveAnnotations(field))),
-  ) as AttributeAnnotationsOf<Res>;
-};
+export function attributeAnnotations<Res extends Any>(resource: Res): AttributeAnnotationsOf<Res>;
+// Erased over the attribute keys, which the overload names.
+export function attributeAnnotations(
+  resource: Any,
+): R.ReadonlyRecord<string, Schema.Annotations.Annotations> {
+  return R.fromEntries(
+    Arr.flatMap(schemaEntries(resource.fields.attributes.fields), ([key, field]) =>
+      Arr.fromOption(
+        Option.map(
+          Option.fromUndefinedOr(Schema.resolveAnnotations(field)),
+          (annotations) => [key, annotations] as const,
+        ),
+      ),
+    ),
+  );
+}
 
 /**
  * The relationship descriptor record of a resource definition — the
@@ -2830,8 +2876,11 @@ const declarationOf = <A>(
 const attributeSchemaOf = (field: Schema.Top): Schema.Top => {
   const descriptor = descriptorOf(field);
   if (Option.isSome(descriptor)) return descriptor.value.schema;
-  const wrapped = (field as { readonly schema?: Schema.Top }).schema;
-  return wrapped !== undefined && field.ast.context?.isOptional === true ? wrapped : field;
+  return P.hasProperty(field, "schema") &&
+    Schema.isSchema(field.schema) &&
+    field.ast.context?.isOptional === true
+    ? field.schema
+    : field;
 };
 
 // Whether a value read from under `Filter.AnnotationId` is a well-formed
@@ -2861,8 +2910,8 @@ const isSortAnnotation = (u: unknown): u is true => u === true;
 // error naming the attribute, as a malformed filter annotation is.
 const sortableKeys = (type: string, fields: Schema.Struct.Fields): ReadonlyArray<string> => {
   const keys: Array<string> = [];
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    const declared = declarationOf(field as Schema.Top, Sort.AnnotationId, isSortAnnotation);
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    const declared = declarationOf(field, Sort.AnnotationId, isSortAnnotation);
     if (declared.kind === "absent") return;
     if (declared.kind === "malformed") {
       throw declarationError(
@@ -2960,11 +3009,11 @@ const filterableFields = (
       ...customMember(idDeclaration.value),
     };
   }
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    const declared = filterDeclarationOf(type, `attribute "${key}"`, field as Schema.Top);
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    const declared = filterDeclarationOf(type, `attribute "${key}"`, field);
     if (Option.isNone(declared)) return;
     const declaration = declared.value;
-    const schema = attributeSchemaOf(field as Schema.Top);
+    const schema = attributeSchemaOf(field);
     const text = declaration.operators.filter(isTextOperator);
     const kind = scalarKindOf(SchemaAST.toEncoded(nonNullableBase(schema).ast));
     checkCustomOperators(type, key, declaration, kind);
@@ -3083,11 +3132,12 @@ const nameOnlyFamilyAttributes = new WeakSet<object>();
  * @since 0.13.0
  * @category accessors
  */
-export const filterable = <Res extends Any>(resource: Res): Filterable<Res> => {
-  const attributes = resource.fields.attributes;
-  if (nameOnlyFamilyAttributes.has(attributes)) return {} as Filterable<Res>;
-  return { ...ownFilterable(resource), ...withPaths(resource, ownFilterable) } as Filterable<Res>;
-};
+export function filterable<Res extends Any>(resource: Res): Filterable<Res>;
+// Erased over the filterable keys, which the overload names.
+export function filterable(resource: Any): R.ReadonlyRecord<string, RuntimeFilterable> {
+  if (nameOnlyFamilyAttributes.has(resource.fields.attributes)) return {};
+  return { ...ownFilterable(resource), ...withPaths(resource, ownFilterable) };
+}
 
 // The entries a resource declares filterable itself, without paths.
 const ownFilterable = (resource: Any): R.ReadonlyRecord<string, RuntimeFilterable> => {
@@ -3197,8 +3247,8 @@ const ownSortable = (resource: Any): ReadonlyArray<string> => {
 // `sort`: an attribute absent from the resource object cannot be filtered or
 // sorted on.
 const validateDescriptors = (type: string, fields: Schema.Struct.Fields): void => {
-  Arr.forEach(R.toEntries(fields), ([key, field]) => {
-    const found = descriptorOf(field as Schema.Top);
+  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+    const found = descriptorOf(field);
     if (Option.isNone(found) || found.value.resource !== false) return;
     const descriptor = found.value;
     if (descriptor.create === false && descriptor.update === false) {
@@ -3207,15 +3257,13 @@ const validateDescriptors = (type: string, fields: Schema.Struct.Fields): void =
           "so it would appear nowhere; keep a create or update projection, or drop the attribute",
       );
     }
-    if (
-      declarationOf(field as Schema.Top, Filter.AnnotationId, isFilterAnnotation).kind !== "absent"
-    ) {
+    if (declarationOf(field, Filter.AnnotationId, isFilterAnnotation).kind !== "absent") {
       throw declarationError(
         `Resource.make("${type}"): attribute "${key}" is input-only (resource: false) but declared filterable; ` +
           "an attribute absent from the resource object cannot be filtered on",
       );
     }
-    if (declarationOf(field as Schema.Top, Sort.AnnotationId, isSortAnnotation).kind !== "absent") {
+    if (declarationOf(field, Sort.AnnotationId, isSortAnnotation).kind !== "absent") {
       throw declarationError(
         `Resource.make("${type}"): attribute "${key}" is input-only (resource: false) but declared sortable; ` +
           "an attribute absent from the resource object cannot be sorted on",
@@ -3511,7 +3559,7 @@ export const memberNames = (resource: Schema.Top): R.ReadonlyRecord<string, stri
  * @since 0.1.0
  * @category constructors
  */
-export const make = <
+export function make<
   const Type extends string,
   const Attributes extends Schema.Struct.Fields,
   const Rels extends Relationships = Record<never, never>,
@@ -3595,15 +3643,31 @@ export const make = <
      */
     readonly memberNames?: Names;
   },
-): Resource<Type, NamedMembers<Attributes, Names>, NamedMembers<Rels, Names>, Meta, IdSchema> =>
-  // SAFETY: the wire names are phantom: the named members are the declared
-  // ones at runtime, and `makeNamed` builds every wire key from the names.
-  makeNamed(type, options, Option.fromUndefinedOr(options.memberNames)) as never;
+): Resource<Type, NamedMembers<Attributes, Names>, NamedMembers<Rels, Names>, Meta, IdSchema>;
+// Erased: the wire names are phantom, so the named members are the declared
+// ones at runtime, and `makeNamed` builds every wire key from the names.
+export function make(
+  type: string,
+  options: ErasedDeclaration & { readonly memberNames?: MemberNames },
+): Any {
+  return makeNamed(type, options, Option.fromUndefinedOr(options.memberNames));
+}
+
+// The declaration `makeNamed` builds from, with its members erased.
+interface ErasedDeclaration {
+  readonly id?: Schema.Codec<unknown, string>;
+  readonly attributes: Schema.Struct.Fields;
+  readonly relationships?: Relationships;
+  readonly meta?: Schema.Top;
+  readonly annotations?: Schema.Annotations.Annotations;
+  readonly maxUndeclaredMemberErrors?: number;
+  readonly undeclaredMembers?: UndeclaredMembers;
+}
 
 // `make` with the members' wire names resolved from `memberNames` (code names
 // as keys), shared by `extend` and `annotate`, which pass the record they
 // inherit.
-const makeNamed = <
+function makeNamed<
   const Type extends string,
   const Attributes extends Schema.Struct.Fields,
   const Rels extends Relationships,
@@ -3621,7 +3685,14 @@ const makeNamed = <
     readonly undeclaredMembers?: UndeclaredMembers;
   },
   memberNames: Option.Option<MemberNames>,
-): Resource<Type, Attributes, Rels, Meta, IdSchema> => {
+): Resource<Type, Attributes, Rels, Meta, IdSchema>;
+// Erased: every projection below is built from the declared members, so the
+// overload's member-wise types describe it.
+function makeNamed(
+  type: string,
+  options: ErasedDeclaration,
+  memberNames: Option.Option<MemberNames>,
+): Any {
   const maxUndeclaredMemberErrors =
     options.undeclaredMembers === "ignore"
       ? IGNORE_UNDECLARED_MEMBERS
@@ -3629,7 +3700,7 @@ const makeNamed = <
           `Resource.make("${type}")`,
           options.maxUndeclaredMemberErrors ?? defaultMaxUndeclaredMemberErrors,
         );
-  const relationships = (options.relationships ?? {}) as Rels;
+  const relationships: Relationships = options.relationships ?? {};
   // A legal type and field names, no field named `type` / `id`, and no
   // attribute and relationship sharing a name.
   validateMemberName("Resource.make", "type", type);
@@ -3640,8 +3711,8 @@ const makeNamed = <
     ...R.keys(options.attributes),
     ...R.keys(relationships),
   ]);
-  const meta = (options.meta ?? AnyMeta) as Meta;
-  const id = (options.id ?? Id(type)) as IdSchema;
+  const meta = options.meta ?? AnyMeta;
+  const id = options.id ?? Id(type);
   const identifier = Identifier(type, id);
   const localIdentifier = LocalIdentifier(type);
   const relationshipSchemas = Relationship.makeRelationshipFields(relationships);
@@ -3649,7 +3720,7 @@ const makeNamed = <
   // ones (`resource: false`); a descriptor that declares nothing anywhere, or
   // declares an input-only attribute filterable / sortable, is refused here.
   validateDescriptors(type, options.attributes);
-  const attributes = wireStruct(resourceAttributeFields<Attributes>(options.attributes), wire);
+  const attributes = wireStruct(resourceAttributeFields(options.attributes), wire);
   const relationshipsStruct = wireStruct(relationshipSchemas, wire);
 
   // Per-attribute projections: each attribute may carry a descriptor (from
@@ -3662,12 +3733,12 @@ const makeNamed = <
   // would hand it to the handler.
   // Each reports at most `maxUndeclaredMemberErrors` of them at their own paths.
   const createAttributes = wireStruct(
-    createAttributeFields<Attributes>(options.attributes),
+    createAttributeFields(options.attributes),
     wire,
     maxUndeclaredMemberErrors,
   );
   const updateAttributes = wireStruct(
-    updateAttributeFields<Attributes>(options.attributes),
+    updateAttributeFields(options.attributes),
     wire,
     maxUndeclaredMemberErrors,
   );
@@ -3678,7 +3749,7 @@ const makeNamed = <
   filterableCache.set(attributes, filterableFields(type, attributes.fields, relationships, id));
   sortableCache.set(attributes, sortableKeys(type, attributes.fields));
 
-  const fields: ResourceFields<Type, Attributes, Rels, Meta, IdSchema> = {
+  const fields = {
     type: Schema.tag(type),
     id,
     attributes,
@@ -3731,7 +3802,7 @@ const makeNamed = <
           : Schema.optionalKey(createRelationshipsStruct),
       }),
     ),
-  }) as CreatePayload<Type, Attributes, Rels>;
+  });
 
   // Update payload relationships: every non-`paginated` relationship, optional.
   const updateRelationshipFields: Record<string, Schema.Top> = {};
@@ -3752,40 +3823,38 @@ const makeNamed = <
         wireStruct(updateRelationshipFields, wire, maxUndeclaredMemberErrors),
       ),
     }),
-  }) as UpdatePayload<Type, Attributes, Rels, IdSchema>;
+  });
 
   // Flat ("command-style") projections of the create/update inputs, without the
   // JSON:API `{ data: { type, ... } }` envelope. They mirror the enveloped
   // payloads' attribute projections.
-  const createInput = createAttributes as CreateInput<Attributes>;
+  const createInput = createAttributes;
   // Closed like the enveloped payload's attributes.
   // SAFETY: no attribute may be named `id` (`validateFieldNames`), so the
   // spread's `id` is the resource id and `UpdateInput`'s `Omit<…, "id">` drops
   // nothing the spread carries; its renamed members are `WireStruct`'s.
-  const updateInput: UpdateInput<Attributes, IdSchema> = wireStruct(
+  const updateInput = wireStruct(
     {
-      ...updateAttributeFields<Attributes>(options.attributes),
+      ...updateAttributeFields(options.attributes),
       id,
     },
     wire,
     maxUndeclaredMemberErrors,
-  ) as never;
+  );
 
   // The default `included` union: resources referenced by non-`paginated`
   // relationships. Built lazily so out-of-order / mutually recursive
   // definitions resolve.
-  const includedUnion = (): DefaultIncluded<Rels> =>
-    // The cast is sound: every linkable descriptor's target is, by construction
-    // of `Rels`, a member of `IncludableTargets<Rels>`.
+  const includedUnion = () =>
     Schema.Union(
       dedupe(
         R.values(relationships)
           .filter(Relationship.isIncludable)
           .map((descriptor) => descriptor.ref()),
       ),
-    ) as DefaultIncluded<Rels>;
+    );
 
-  const resource: Resource<Type, Attributes, Rels, Meta, IdSchema> = Object.assign(struct, {
+  const resource: Any = Object.assign(struct, {
     type,
     Id: id,
     identifier,
@@ -3799,34 +3868,18 @@ const makeNamed = <
     updateInput,
     // Decode the wire string through the id schema (rather than `id.make`) so
     // `ref` honours whatever decoded type a custom `Codec<_, string>` id carries.
-    ref: (refId: string) =>
-      identifier.make({ id: Schema.decodeSync(id)(refId) } as Identifier<
-        Type,
-        IdSchema
-      >["~type.make.in"]),
+    ref: (refId: string) => identifier.make({ id: Schema.decodeSync(id)(refId) }),
     lidRef: (lid: string) => localIdentifier.make({ lid }),
     nullable: () => Schema.OptionFromNullOr(resource),
-    document: <
-      Included extends Schema.Top = DefaultIncluded<Rels>,
-      M extends Schema.Top = Meta,
-    >(opts?: {
-      readonly included?: Included;
-      readonly meta?: M;
-    }) =>
+    document: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
       DataDocument(resource, {
-        included: (opts?.included ?? includedUnion()) as Included,
-        meta: (opts?.meta ?? meta) as M,
+        included: opts?.included ?? includedUnion(),
+        meta: opts?.meta ?? meta,
       }),
-    collection: <
-      Included extends Schema.Top = DefaultIncluded<Rels>,
-      M extends Schema.Top = Meta,
-    >(opts?: {
-      readonly included?: Included;
-      readonly meta?: M;
-    }) =>
+    collection: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
       CollectionDocument(resource, {
-        included: (opts?.included ?? includedUnion()) as Included,
-        meta: (opts?.meta ?? meta) as M,
+        included: opts?.included ?? includedUnion(),
+        meta: opts?.meta ?? meta,
       }),
   });
 
@@ -3842,7 +3895,7 @@ const makeNamed = <
   wireNamesCache.set(resource, wire);
 
   return resource;
-};
+}
 
 // ---------------------------------------------------------------------------
 // Resource-level annotations
@@ -4152,7 +4205,7 @@ const extendedUndeclaredPolicy = (
  * @since 0.2.0
  * @category constructors
  */
-export const extend = <
+export function extend<
   const BaseType extends string,
   const BaseAttributes extends Schema.Struct.Fields,
   const BaseRels extends Relationships,
@@ -4228,7 +4281,25 @@ export const extend = <
   ExtendedRelationships<BaseRels, NamedMembers<ExtraRels, Names>>,
   Meta,
   ExtendedId<BaseId, Type, InheritId, IdSchema>
-> => {
+>;
+// Erased: the spread maps are the declared members, which `ExtendedAttributes`
+// / `ExtendedRelationships` (`Struct.Assign`) and `ExtendedId` describe.
+export function extend(
+  base: Resource<
+    string,
+    Schema.Struct.Fields,
+    Relationships,
+    Schema.Top,
+    Schema.Codec<unknown, string>
+  >,
+  type: string,
+  options?: Omit<ErasedDeclaration, "attributes" | "relationships"> & {
+    readonly attributes?: Schema.Struct.Fields;
+    readonly relationships?: Relationships;
+    readonly inheritId?: boolean;
+    readonly memberNames?: MemberNames;
+  },
+): Any {
   if (options?.id !== undefined && options.inheritId === true) {
     throw declarationError(
       "Resource.extend: `id` and `inheritId: true` are contradictory; pass a custom `id` schema or `inheritId: true`, not both",
@@ -4236,16 +4307,7 @@ export const extend = <
   }
   // A custom id wins (the same rule `make` applies); otherwise inherit the
   // base's brand, or leave it to `make` to mint a fresh one.
-  const id =
-    options?.id ??
-    (options?.inheritId === true
-      ? // SAFETY: as in `Id`: the cast bypasses effect 4.0.0's single-brand-key
-        // guard, which a generic `Type` cannot satisfy; behaviour is unchanged
-        // from rc.118.
-        base.Id.pipe(
-          Schema.brand<`${Type}Id`>(`${type}Id` as Parameters<typeof Schema.brand<`${Type}Id`>>[0]),
-        )
-      : undefined);
+  const id = options?.id ?? (options?.inheritId === true ? base.Id.pipe(idBrand(type)) : undefined);
   // The *declared* map, so the base's input-only attributes are inherited too
   // (the resource-object fields would have dropped them).
   const attributes = { ...base.declaredAttributes, ...options?.attributes };
@@ -4257,7 +4319,7 @@ export const extend = <
   const declaration = {
     attributes,
     relationships,
-    meta: (options?.meta ?? base.fields.meta.schema) as Meta,
+    meta: options?.meta ?? base.fields.meta.schema,
     // Resource-level annotations are inherited like attributes and
     // relationships are, the child's own keys winning.
     annotations: { ...Schema.resolveAnnotations(base), ...options?.annotations },
@@ -4276,17 +4338,10 @@ export const extend = <
     ),
   };
   // `id` is a member only when one was given or inherited.
-  // A double assertion, not a single one: the spread maps are not provably
-  // `ExtendedAttributes` / `ExtendedRelationships` (`Struct.Assign`) while
-  // the base and extra maps are generic, nor the id `ExtendedId`, so `make`'s
-  // result and `extend`'s are not comparable; an overload would restate the
-  // whole signature to the same effect.
-  return cast(
-    id === undefined
-      ? makeNamed(type, declaration, Option.some(names))
-      : makeNamed(type, { ...declaration, id }, Option.some(names)),
-  );
-};
+  return id === undefined
+    ? makeNamed(type, declaration, Option.some(names))
+    : makeNamed(type, { ...declaration, id }, Option.some(names));
+}
 
 // ---------------------------------------------------------------------------
 // Polymorphic families (heterogeneous supertypes)
@@ -4603,7 +4658,7 @@ export function family(nameOrBase: string | Any, members: ReadonlyArray<Any>): A
     throw declarationError("Resource.family requires at least one member");
   }
   const base = P.isString(nameOrBase) ? undefined : nameOrBase;
-  const name = base !== undefined ? base.type : (nameOrBase as string);
+  const name = P.isString(nameOrBase) ? nameOrBase : nameOrBase.type;
   validateMemberName("Resource.family", "name", name);
 
   const memberUnion = Schema.Union(members);
@@ -4754,7 +4809,7 @@ export interface ClientIdPayload<
  * @since 0.23.0
  * @category constructors
  */
-export const clientIdPayload = <
+export function clientIdPayload<
   Res extends {
     readonly Id: Schema.Top;
     readonly createPayload: Schema.Struct<{
@@ -4766,7 +4821,18 @@ export const clientIdPayload = <
 >(
   resource: Res,
   options?: ClientIdOptions<P, IdSchema>,
-): ClientIdPayload<Res["createPayload"]["fields"]["data"]["fields"], P, IdSchema> => {
+): ClientIdPayload<Res["createPayload"]["fields"]["data"]["fields"], P, IdSchema>;
+// Erased: the struct is the payload's `data` fields plus `id`, which
+// `ClientIdDataFields` spells.
+export function clientIdPayload(
+  resource: {
+    readonly Id: Schema.Top;
+    readonly createPayload: Schema.Struct<{
+      readonly data: Schema.Struct<Schema.Struct.Fields>;
+    }>;
+  },
+  options?: ClientIdOptions<ClientIdPresence, Schema.Top>,
+): Schema.Top {
   const id = options?.id ?? resource.Id;
   return Schema.Struct({
     // A plain struct over the default `data`'s fields: it drops the check
@@ -4776,5 +4842,5 @@ export const clientIdPayload = <
       ...resource.createPayload.fields.data.fields,
       id: options?.presence === "required" ? id : Schema.optionalKey(id),
     }),
-  }) as never;
-};
+  });
+}
