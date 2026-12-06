@@ -231,19 +231,18 @@ type AsSpec<T> = T extends AnySpec ? T : never;
  * @since 0.15.0
  * @category constructors
  */
-export const nested = <Res extends Any, const S extends Spec<Res>>(
+export function nested<Res extends Any, const S extends Spec<Res>>(
   target: Res,
   children: S,
-): Branch<Res, AsSpec<S>> => {
-  // Annotated rather than cast, so that `TAG` drifting from the discriminant
-  // the interfaces declare would be a compile error here.
-  const branch: Branch<Res, AsSpec<S>> = {
-    [TAG]: "branch",
-    target,
-    children: children as AsSpec<S>,
-  };
+): Branch<Res, AsSpec<S>>;
+// Erased: the branch carries `target` and `children` as given, which the
+// overload names.
+export function nested(target: Any, children: AnySpec): AnyBranch {
+  // Annotated, so that `TAG` drifting from the discriminant the interfaces
+  // declare would be a compile error here.
+  const branch: AnyBranch = { [TAG]: "branch", target, children };
   return branch;
-};
+}
 
 /**
  * Whether a value is a {@link nested} branch rather than a resource
@@ -270,7 +269,7 @@ export const nested = <Res extends Any, const S extends Spec<Res>>(
  * @category guards
  */
 export const isBranch = (u: unknown): u is AnyBranch =>
-  P.isObjectOrArray(u) && (u as R.ReadonlyRecord<string, unknown>)[TAG] === "branch";
+  P.hasProperty(u, TAG) && u[TAG] === "branch";
 
 // ---------------------------------------------------------------------------
 // The derivations
@@ -434,7 +433,7 @@ export type SurfaceFor<Res extends Any> = AnySurface & { readonly resource: Res 
  * @category guards
  */
 export const isSurface = (u: unknown): u is AnySurface =>
-  P.isObjectOrArray(u) && (u as R.ReadonlyRecord<string, unknown>)[TAG] === "surface";
+  P.hasProperty(u, TAG) && u[TAG] === "surface";
 
 // ---------------------------------------------------------------------------
 // The walk
@@ -773,6 +772,11 @@ export function included(
   );
 }
 
+// A surface as `make` builds it, before the overload derives its literals.
+interface BuiltSurface extends AnySurface {
+  readonly spec: AnySpec;
+}
+
 /**
  * Declares a resource's `?include=` surface — the one declaration the
  * whitelist, the `included` union and the advertised parameter all project
@@ -828,11 +832,14 @@ export function included(
  * @since 0.15.0
  * @category constructors
  */
-export const make = <Res extends Any, const S extends Spec<Res>>(
+export function make<Res extends Any, const S extends Spec<Res>>(
   resource: Res,
   spec: S,
-): Surface<Res, AsSpec<S>> => {
-  const entries = entriesOf(Option.some(resource), spec as AsSpec<S>);
+): Surface<Res, AsSpec<S>>;
+// Erased: the surface's `paths` and `targets` are the literals the walk of
+// `spec` produced, which the overload derives.
+export function make(resource: Any, spec: AnySpec): BuiltSurface {
+  const entries = entriesOf(Option.some(resource), spec);
   if (Arr.isReadonlyArrayEmpty(entries)) {
     throw declarationError(
       `Include.make: the surface for "${resource.type}" declares no paths; ` +
@@ -857,9 +864,8 @@ export const make = <Res extends Any, const S extends Spec<Res>>(
     Object.is,
   );
 
-  // Built against the erased shape first — which pins `TAG` to the discriminant
-  // the interfaces declare — then widened to the precise one, whose `paths` and
-  // `targets` are the derived literals the runtime walk produced.
+  // Built against the erased shape first, which pins `TAG` to the
+  // discriminant the interfaces declare.
   const surface: AnySurface = {
     [TAG]: "surface",
     resource,
@@ -868,5 +874,5 @@ export const make = <Res extends Any, const S extends Spec<Res>>(
     targets,
     has: (path: string) => HashMap.has(targets, path),
   };
-  return { ...surface, spec } as Surface<Res, AsSpec<S>>;
-};
+  return { ...surface, spec };
+}
