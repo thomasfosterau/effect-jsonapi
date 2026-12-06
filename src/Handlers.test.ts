@@ -630,6 +630,13 @@ describe("Handlers.transform", () => {
       links: { self: "/articles/2" },
     });
   });
+
+  it("refuses a transform whose result is not a resource object", () => {
+    const dropsId = Handlers.transform<Handlers.IdentityLambda>(({ type }) => ({ type }));
+    expect(() => Handlers.data(relatedArticle, { onResource: dropsId })).toThrow(
+      /without a string `type` and `id`/,
+    );
+  });
 });
 
 describe("the per-resource transform pass", () => {
