@@ -10,12 +10,14 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import type * as Ordering from "effect/Ordering";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Ref from "effect/Ref";
+import type * as Scope from "effect/Scope";
 import type * as Schema from "effect/Schema";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiBuilder } from "effect/http-api";
@@ -264,6 +266,21 @@ export interface LayerOptions<Targets extends Handlers.IncludeTargets, NE = neve
    * the service's job.
    */
   readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue) => NE;
+}
+
+/**
+ * The option of {@link layer} that implements some of a group's endpoints by
+ * hand: an `Endpoint.action`, a hand-written endpoint, or one whose `success`
+ * is overridden and so needs its own document. It receives the group's
+ * `HttpApiBuilder` handlers, as `HttpApiBuilder.group` hands them, and may
+ * return them directly or from an `Effect`; every endpoint it leaves
+ * unhandled is implemented over the service.
+ *
+ * @since 0.26.0
+ * @category models
+ */
+export interface HandlersOption<Group extends HttpApiGroup.Constraint, Return> {
+  readonly handlers?: (handlers: HttpApiBuilder.Handlers.FromGroup<Group>) => Return;
 }
 
 /**
@@ -765,8 +782,10 @@ const endpointHandler = (
  * Building the layer dies when the group has an endpoint no `Endpoint.*`
  * operation built (an `Endpoint.action`, a hand-written endpoint) or when
  * the service lacks a member one of its endpoints calls: implement such a
- * group by hand with `HttpApiBuilder.group`. An endpoint whose `success` is
- * overridden is answered with the default document all the same.
+ * group by hand with `HttpApiBuilder.group`, or implement those endpoints
+ * through {@link HandlersOption.handlers} and leave the rest to the service.
+ * The generic handlers answer each endpoint with its default document, so an
+ * endpoint whose `success` is overridden belongs in `handlers` too.
  *
  * @example
  * ```ts
@@ -819,23 +838,29 @@ export function layer<
   NE extends GroupError<Groups, Id> = never,
   LE = never,
   LR = never,
+  Return = never,
 >(
   api: HttpApi.HttpApi<ApiId, Groups>,
   group: Id,
   resource: Res,
   service: Service<Res, E, R> | Effect.Effect<Service<Res, E, R>, LE, LR>,
-  options?: LayerOptions<Targets, NE>,
+  options?: LayerOptions<Targets, NE> &
+    HandlersOption<HttpApiGroup.WithIdentifier<Groups, Id>, Return>,
 ): Layer.Layer<
   HttpApiGroup.Service<ApiId, Id>,
-  LE,
-  LR | R | Handlers.IncludeTargetServices<Targets>
+  LE | HttpApiBuilder.Handlers.Error<Return>,
+  | LR
+  | R
+  | Handlers.IncludeTargetServices<Targets>
+  | Exclude<HttpApiBuilder.Handlers.Context<Return>, Scope.Scope>
 >;
 export function layer(
   api: HttpApi.Top,
   group: string,
   resource: Definition,
   service: ErasedService | Erased<ErasedService>,
-  options?: LayerOptions<Handlers.IncludeTargets, unknown>,
+  options?: LayerOptions<Handlers.IncludeTargets, unknown> &
+    HandlersOption<HttpApiGroup.Top, unknown>,
 ): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> {
   return Layer.unwrap(
     Effect.gen(function* () {
@@ -850,23 +875,62 @@ export function layer(
         ...options?.include,
         [resource.type]: includeTarget(resolved),
       };
-      const handlers = yield* Effect.forEach(
-        endpoints,
-        (endpoint) =>
-          endpointHandler(group, endpoint, {
-            resource,
-            service: resolved,
-            targets,
-            options: options ?? {},
-          }),
-        { concurrency: "unbounded" },
+      return HttpApiBuilder.group(api, group, (builder) =>
+        Effect.gen(function* () {
+          const handled = MutableHashSet.empty<string>();
+          if (options?.handlers !== undefined) {
+            const built = options.handlers(recording(builder, handled));
+            if (Effect.isEffect(built)) yield* built;
+          }
+          const handlers = yield* Effect.forEach(
+            Arr.filter(endpoints, (endpoint) => !MutableHashSet.has(handled, endpoint.identifier)),
+            (endpoint) =>
+              endpointHandler(group, endpoint, {
+                resource,
+                service: resolved,
+                targets,
+                options: options ?? {},
+              }),
+            { concurrency: "unbounded" },
+          );
+          const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } =
+            R.fromEntries(handlers);
+          return builder.handleAll(all);
+        }),
       );
-      const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } =
-        R.fromEntries(handlers);
-      return HttpApiBuilder.group(api, group, (builder) => builder.handleAll(all));
     }),
   );
 }
+
+type ErasedHandlers = HttpApiBuilder.Handlers.FromGroup<HttpApiGroup.Top>;
+
+// The group's handlers, noting each endpoint the `handlers` option implements
+// so the generic handlers leave it alone.
+const recording = (
+  builder: ErasedHandlers,
+  handled: MutableHashSet.MutableHashSet<string>,
+): ErasedHandlers => {
+  const note = (identifiers: ReadonlyArray<string | number>) =>
+    Arr.forEach(identifiers, (identifier) => MutableHashSet.add(handled, String(identifier)));
+  const self: ErasedHandlers = Object.assign(Object.create(builder), {
+    handle: (...args: Parameters<ErasedHandlers["handle"]>) => {
+      builder.handle(...args);
+      note([args[0]]);
+      return self;
+    },
+    handleRaw: (...args: Parameters<ErasedHandlers["handleRaw"]>) => {
+      builder.handleRaw(...args);
+      note([args[0]]);
+      return self;
+    },
+    handleAll: (handlers: Parameters<ErasedHandlers["handleAll"]>[0]) => {
+      builder.handleAll(handlers);
+      note(R.keys(handlers));
+      return self;
+    },
+  });
+  return self;
+};
 
 // ---------------------------------------------------------------------------
 // The in-memory service
