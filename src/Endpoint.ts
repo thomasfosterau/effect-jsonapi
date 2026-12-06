@@ -150,7 +150,12 @@ import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
 import { EndpointExtensions } from "./internal/extensions.js";
-import { errorsOf as pageErrors, profilesOf as pageProfiles } from "./internal/pagination.js";
+import {
+  EndpointPaging,
+  errorsOf as pageErrors,
+  pagingOf,
+  profilesOf as pageProfiles,
+} from "./internal/pagination.js";
 
 // The name relationship `name` of `resource` carries on the wire, and so in
 // its routes: `Resource.make`'s `memberNames`, or the key itself.
@@ -1122,6 +1127,7 @@ export const list = <
     },
   )
     .annotate(Operation, { _tag: "list", type: resource.type })
+    .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
 
@@ -2159,6 +2165,7 @@ export const collection = <
     // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
     error: wires(options.errors, options.page),
   })
+    .annotate(EndpointPaging, pagingOf(options.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
 
@@ -2994,6 +3001,7 @@ export const related = <
   )
     .annotate(LinkRoutes, relationshipRelated(resource.type, name))
     .annotate(Operation, { _tag: "related", type: resource.type, relationship: name })
+    .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
 };
@@ -3191,6 +3199,7 @@ export const getRelationship = <
   )
     .annotate(LinkRoutes, relationshipSelf(resource.type, name))
     .annotate(Operation, { _tag: "relationship", type: resource.type, relationship: name })
+    .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
 };
