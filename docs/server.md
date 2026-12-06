@@ -31,7 +31,7 @@ The documents the endpoints declare are the **wire** form of the resource (`Docu
 
 ## The error seam
 
-`ServerErrors` holds the catalogue an operation fails with (`NotFound`, `Unauthorized`, `Forbidden`, `Redirect`, `HttpError`, `ValidationFailure`), the `JsonapiError` carrier for a one-off, and `fromTaggedError`, which maps any of them — and any `ApiError.make` class, `ApiError.Conflict` and the package's own include / sort errors included — to its error document. `respond` wraps a handler with it:
+`ServerErrors` holds the failures `ApiError`'s status catalogue has no class for (`Redirect`, `HttpError`, `ValidationFailure`; its own `NotFound`, `Unauthorized` and `Forbidden` are deprecated for `ApiError`'s), the `JsonapiError` carrier for a one-off, and `fromTaggedError`, which maps any of them — and any `ApiError.make` class, `ApiError.Conflict` and the package's own include / sort errors included — to its error document. `respond` wraps a handler with it:
 
 ```ts
 import { Effect, Option } from "effect";
@@ -50,7 +50,7 @@ const boundary = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           )
         : Option.none(),
   });
-// NotFound → 404 not-found · Forbidden → 403 auth.forbidden · ApiError.Conflict → 409 conflict
+// ApiError.NotFound → 404 not_found · ApiError.Conflict → 409 conflict
 // anything unmapped → logged, then an opaque 500 `internal`
 ```
 

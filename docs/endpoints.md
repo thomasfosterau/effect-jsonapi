@@ -31,7 +31,7 @@ One declaration gives you all of:
 
 - the **HTTP status** and OpenAPI documentation for free, and the same document when an instance reaches the router from a route that never declared it.
 
-`ApiError.BadRequest` (400), `ApiError.NotAcceptable` (406), `ApiError.UnsupportedMediaType` (415), `ApiError.Forbidden` (403) and `ApiError.Conflict` (409) are predefined.
+`ApiError` predefines a class for each `HttpApiError` status, with the same name: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `MethodNotAllowed` (405), `NotAcceptable` (406), `RequestTimeout` (408), `Conflict` (409), `Gone` (410), `UnprocessableEntity` (422), `InternalServerError` (500), `NotImplemented` (501) and `ServiceUnavailable` (503), plus `UnsupportedMediaType` (415). Each takes an optional `detail`.
 
 Every endpoint constructor takes its errors as `error`, the way `HttpApiEndpoint` does: one error schema or a list. `ApiError` classes answer with error documents, and any other error schema, such as `HttpApiError.Forbidden`, answers as it declares. `errors` is the deprecated name for the same option.
 
