@@ -37,10 +37,13 @@ import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Types from "effect/Types";
-import { HttpApiSchema } from "effect/http-api";
+import * as Effect from "effect/Effect";
+import * as ErrorReporter from "effect/ErrorReporter";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { ErrorDocument, ErrorLinks, ErrorObject } from "./Document.js";
 import type { ErrorSource } from "./Document.js";
-import { asJsonApi } from "./internal/httpMedia.js";
+import { MEDIA_TYPE } from "./internal/media.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 
@@ -113,8 +116,10 @@ export const isApiError = (input: unknown): input is Any =>
   P.hasProperty(input, TypeId) && input[TypeId] === TypeId;
 
 /**
- * The endpoint error schema derived from an error class: decodes a JSON:API
- * error document into an instance of the class (and back).
+ * The endpoint error schema of an error class: decodes a JSON:API error
+ * document into an instance of the class (and back). The class is this
+ * schema itself, so `wire` returns the class; this type names its document
+ * encoding, which the class's own type does not spell.
  *
  * @since 0.1.0
  * @category models
@@ -149,7 +154,9 @@ export interface ApiErrorClass<
   /**
    * The endpoint error schema: an instance of this class on the Effect side,
    * a JSON:API error document on the wire, annotated with the HTTP status and
-   * the JSON:API media type.
+   * the JSON:API media type. It is the class itself, which can be passed as
+   * an `error` wherever `HttpApiEndpoint` or `HttpApiMiddleware.Service`
+   * takes one; `wire` is kept for code that names the document type.
    */
   readonly wire: Wire<Self, Tag, Fields>;
 }
@@ -264,32 +271,31 @@ const maybe = <A>(
 ): Option.Option<Exclude<A, undefined>> =>
   Option.isOption(value) ? value : Option.fromUndefinedOr(value);
 
-// Wire schemas are derived lazily (so they bind to the user's final subclass,
-// preserving `instanceof`) and cached per class.
-const wireCache = new WeakMap<object, Schema.Top>();
+// The tagged struct an error class is built over, with its encoding: a JSON:API
+// error document carrying this error's status and code. The class itself is
+// then the endpoint error schema, so it encodes to (and decodes from) the
+// document wherever a schema is expected.
+// The encoded fields of an error, erased over its declared fields.
+type Encoded = Schema.Struct.Encoded<Schema.Struct.Fields>;
 
-const makeWire = <Fields extends Schema.Struct.Fields>(
-  klass: new (...args: ReadonlyArray<never>) => object,
-  options: {
-    readonly tag: string;
-    readonly status: number;
-    readonly code: string;
-    readonly title: Option.Option<string>;
-    readonly fieldKeys: ReadonlyArray<string>;
-    readonly detail: (fields: Schema.Struct.Encoded<Fields>) => Option.Option<string>;
-    readonly source: (fields: Schema.Struct.Encoded<Fields>) => Option.Option<ErrorSource>;
-    readonly id: (fields: Schema.Struct.Encoded<Fields>) => Option.Option<string>;
-    readonly links: (fields: Schema.Struct.Encoded<Fields>) => Option.Option<ErrorLinks>;
-    readonly meta: Option.Option<
-      (fields: Schema.Struct.Encoded<Fields>) => Option.Option<R.ReadonlyRecord<string, unknown>>
-    >;
-    readonly fromMeta: Option.Option<
-      (meta: R.ReadonlyRecord<string, unknown>) => R.ReadonlyRecord<string, unknown>
-    >;
-  },
-) => {
-  const cached = wireCache.get(klass);
-  if (cached !== undefined) return cached;
+const wireStruct = (options: {
+  readonly tag: string;
+  readonly fields: Schema.Struct.Fields;
+  readonly status: number;
+  readonly code: string;
+  readonly title: Option.Option<string>;
+  readonly detail: (fields: Encoded) => Option.Option<string>;
+  readonly source: (fields: Encoded) => Option.Option<ErrorSource>;
+  readonly id: (fields: Encoded) => Option.Option<string>;
+  readonly links: (fields: Encoded) => Option.Option<ErrorLinks>;
+  readonly meta: Option.Option<
+    (fields: Encoded) => Option.Option<R.ReadonlyRecord<string, unknown>>
+  >;
+  readonly fromMeta: Option.Option<
+    (meta: R.ReadonlyRecord<string, unknown>) => R.ReadonlyRecord<string, unknown>
+  >;
+}) => {
+  const fieldKeys = R.keys(options.fields);
 
   // The wire document only decodes error documents carrying *this* error's
   // status and code, so unions of error schemas stay discriminated — e.g. an
@@ -303,22 +309,15 @@ const makeWire = <Fields extends Schema.Struct.Fields>(
     }),
   );
 
-  if (!Schema.isSchema(klass)) {
-    throw declarationError("ApiError.wire expects an ApiError.make(...) class (a Schema)");
-  }
-
   // The default `meta`: the fields, so a client reconstructs the error. A
   // `detail` field the error object's own `detail` already carries is not
   // copied, and an empty `meta` (every field optional and absent) is left
   // out rather than sent as `{}`. `decode` reads either place.
-  const defaultMeta = (
-    fields: Schema.Struct.Encoded<Fields> & R.ReadonlyRecord<string, unknown>,
-    detail: Option.Option<string>,
-  ) =>
+  const defaultMeta = (fields: Encoded, detail: Option.Option<string>) =>
     definedMember(
       "meta",
       Arr.match(
-        options.fieldKeys.flatMap((key) =>
+        fieldKeys.flatMap((key) =>
           fields[key] === undefined || (key === "detail" && Option.contains(detail, fields[key]))
             ? []
             : [[key, fields[key]] as const],
@@ -327,16 +326,17 @@ const makeWire = <Fields extends Schema.Struct.Fields>(
       ),
     );
 
-  const wire = strictDocument.pipe(
-    Schema.decodeTo(
-      klass,
-      SchemaTransformation.transform<unknown, typeof strictDocument.Type>({
-        // document -> class encoded form ({ _tag, ...fields }). A field the
-        // document's `meta` does not carry is left absent (not `undefined`),
-        // so an optional field decodes from a document another server wrote
-        // without `meta`; a `detail` field falls back to the error object's
-        // own `detail` — the source-bearing 400s of the schema-error
-        // middleware carry it there and nowhere else.
+  const tagged = Schema.TaggedStruct(options.tag, options.fields);
+  const encoded = tagged.pipe(
+    Schema.encodeTo(
+      strictDocument,
+      SchemaTransformation.transform<typeof tagged.Encoded, typeof strictDocument.Type>({
+        // document -> the struct's encoded form ({ _tag, ...fields }). A field
+        // the document's `meta` does not carry is left absent (not
+        // `undefined`), so an optional field decodes from a document another
+        // server wrote without `meta`; a `detail` field falls back to the
+        // error object's own `detail` — the source-bearing 400s of the
+        // schema-error middleware carry it there and nowhere else.
         decode: (doc) => {
           const first = doc.errors[0];
           const meta = Option.match(options.fromMeta, {
@@ -344,20 +344,17 @@ const makeWire = <Fields extends Schema.Struct.Fields>(
             onSome: (fromMeta) => fromMeta(first?.meta ?? {}),
           });
           const fields: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-          Arr.forEach(options.fieldKeys, (key) => {
+          Arr.forEach(fieldKeys, (key) => {
             if (key in meta) fields[key] = meta[key];
             else if (key === "detail" && first?.detail !== undefined) fields[key] = first.detail;
           });
           return { _tag: options.tag, ...fields };
         },
-        // class encoded form -> document. An optional field the instance
-        // leaves absent stays out of `meta` (an `undefined` member is not
-        // JSON), mirroring `decode` above.
-        encode: (encoded) => {
-          // SAFETY: `encoded` is this class's encoded form, a record of `Fields`'
-          // encoded members (the schema this transformation decodes into).
-          const fields = encoded as Schema.Struct.Encoded<Fields> &
-            R.ReadonlyRecord<string, unknown>;
+        // the struct's encoded form -> document. An optional field the
+        // instance leaves absent stays out of `meta` (an `undefined` member
+        // is not JSON), mirroring `decode` above.
+        encode: (input) => {
+          const fields: Encoded = input;
           const detail = options.detail(fields);
           return {
             errors: [
@@ -379,17 +376,21 @@ const makeWire = <Fields extends Schema.Struct.Fields>(
         },
       }),
     ),
-    HttpApiSchema.status(options.status),
-    (schema) => asJsonApi(schema),
   );
-
-  wireCache.set(klass, wire);
-  return wire;
+  // The struct keeps its fields (the class constructor validates against
+  // them) while its AST carries the document encoding.
+  return tagged.rebuild(encoded.ast);
 };
 
 /**
  * Declares a JSON:API error in one shot: a tagged error class whose wire
  * encoding is a spec-compliant JSON:API error document.
+ *
+ * The class is an `HttpApi` error schema in its own right, as an
+ * `HttpApiError.Problem` class is: pass it as the `error` of an
+ * `HttpApiEndpoint` or an `HttpApiMiddleware.Service`, and it answers with
+ * its document at its status. An instance that reaches the router undeclared
+ * answers the same way.
  *
  * @example
  * ```ts
@@ -456,7 +457,6 @@ function makeClass(
   identifier?: string,
 ): ErasedClass {
   const fields = config.fields ?? {};
-  const fieldKeys = R.keys(fields);
   const code = config.code ?? snakeCase(tag);
   // `detail` and `source`, constant or per occurrence, as functions of the
   // encoded fields: `None` when this occurrence carries none.
@@ -482,9 +482,28 @@ function makeClass(
   );
   const fromMeta = Option.fromUndefinedOr(config.fromMeta);
 
+  const struct = wireStruct({
+    tag,
+    fields,
+    status: config.status,
+    code,
+    title,
+    detail,
+    source,
+    id,
+    links,
+    meta,
+    fromMeta,
+  });
+  // The class is the endpoint error schema itself, as an
+  // `HttpApiError.Problem` class is: annotated with its status and the JSON:API
+  // media type, so `HttpApiEndpoint` takes it as an `error` directly.
   // The conditional `MissingSelfGeneric` branch only matters at the user's
   // `extends` clause, where `Self` is concrete: `ApiErrorSelf` stands in.
-  const Base = Schema.TaggedError<ApiErrorSelf>(identifier)(tag, fields);
+  const Base = Schema.Error<ApiErrorSelf>(identifier ?? tag)(struct, {
+    httpApiStatus: config.status,
+    "~httpApiEncoding": { _tag: "Json", contentType: MEDIA_TYPE },
+  });
 
   class ApiErrorBase extends Base {
     static readonly status = config.status;
@@ -495,21 +514,22 @@ function makeClass(
     get [TypeId](): TypeId {
       return TypeId;
     }
+    // A client error is the caller's to fix, not the server's to report.
+    override get [ErrorReporter.ignore](): boolean {
+      return config.status < 500;
+    }
+    // An instance no endpoint declares still answers with its error document.
+    [HttpServerRespondable.symbol]() {
+      return Effect.sync(() =>
+        HttpServerResponse.jsonUnsafe(toDocument(this), {
+          status: config.status,
+          contentType: MEDIA_TYPE,
+        }),
+      );
+    }
+    // The class itself: kept so code written against `wire` keeps working.
     static get wire() {
-      // `this` is the user's final class, so decoded errors are `instanceof` it.
-      return makeWire(this, {
-        tag,
-        status: config.status,
-        code,
-        title,
-        fieldKeys,
-        detail,
-        source,
-        id,
-        links,
-        meta,
-        fromMeta,
-      });
+      return this;
     }
   }
 

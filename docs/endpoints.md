@@ -13,7 +13,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 One declaration gives you all of:
 
 - a **tagged error class**: `Effect.fail(new ArticleNotFound({ id }))`, `Effect.catchTag("ArticleNotFound", …)`
-- a **wire schema** (`ArticleNotFound.wire`) whose encoded form is a JSON:API error document:
+- an **error schema** whose encoded form is a JSON:API error document. The class is that schema, as an `HttpApiError.Problem` class is, so it goes straight into a plain `HttpApiEndpoint` or `HttpApiMiddleware.Service` as its `error` (`ArticleNotFound.wire` names the same schema):
 
   ```json
   {
@@ -29,7 +29,7 @@ One declaration gives you all of:
   }
   ```
 
-- the **HTTP status** and OpenAPI documentation for free.
+- the **HTTP status** and OpenAPI documentation for free, and the same document when an instance reaches the router from a route that never declared it.
 
 `ApiError.BadRequest` (400), `ApiError.NotAcceptable` (406), `ApiError.UnsupportedMediaType` (415), `ApiError.Forbidden` (403) and `ApiError.Conflict` (409) are predefined.
 
