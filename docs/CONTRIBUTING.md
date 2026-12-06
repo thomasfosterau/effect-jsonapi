@@ -3,7 +3,7 @@
 ## Workflow
 
 - Branch off `trunk` and open pull requests into `trunk`. Don't commit to `trunk` directly.
-- Open a draft PR as soon as you start, so others can see the work. Keep one PR per change, even a large one; related issues can share a PR.
+- Open a draft PR as soon as you start, so others can see the work.
 - Out-of-scope work you notice goes in a new issue, not the current PR. Keep issue bodies evergreen: context, problem and proposed fix in the body, not appended as comments.
 - Dependabot updates dependencies. Update one by hand only when your change needs it, or for the steps Dependabot cannot do (below).
 - Getting your PR green, reviewed and free of conflicts is your responsibility. Rebase onto `origin/trunk`; don't merge `trunk` in.
