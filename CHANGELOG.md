@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.26.0
+
+### Minor Changes
+
+- 6b6b856: `ResourceService.layer` takes a `handlers` option that implements some of the group's endpoints by hand, as `HttpApiBuilder.group` does, and serves the rest over the service. Actions and endpoints with an overridden `success` no longer need the whole group written by hand.
+- 2967cc4: `ResourceService.layer` takes a `jsonapi` option (e.g. `Document.v1_1`) that every document it answers carries. Its linkage documents now resolve `?include=` from the relationship, as the specification roots those paths: `include=tags` on `/articles/1/relationships/tags` includes the tags themselves, and `comments.author` their authors. Before, nothing was included. A linkage document also carries a `related` link when the group declares that relationship's related endpoint.
+- d0d6696: `SqlService.make` pages a `Relationship.paginated` relationship's members (its related and relationship endpoints) from their own table, given a `PaginatedStorage` in `relationships`: the target's table and columns, and a column or join table tying each member to the resource. With no `?sort=`, members come in the relationship's declared `order`.
+
 ## 0.25.0
 
 ### Minor Changes
