@@ -420,6 +420,20 @@ Group.resource(Article, {
 });
 ```
 
+The per-endpoint `query`, `success` and `payload` in `endpoints` are schemas that replace the derived default. The function of the derived default that the single constructors take ([`query`](#overriding-the-read-query), [`success`](#overriding-the-success-document)) is not offered there: the derived default depends on that same endpoint's `include` and `fields`, which TypeScript cannot read from the config object it is still inferring. To extend one endpoint's derived query or document, omit it from the group (`endpoints: { list: false }`) and add it back with its constructor:
+
+```ts
+const articles = Group.resource(Article, { endpoints: { list: false } }).add(
+  Endpoint.list(Article, {
+    include: true,
+    query: (derived) =>
+      Query.extend(derived, {
+        includeDeleted: Schema.optionalKey(Schema.Literals(["true", "false"])),
+      }),
+  }),
+);
+```
+
 For finer control — adding a heterogeneous `search`, dropping or replacing an individual endpoint — `Endpoint.resource` returns the same endpoints as a plain tuple to spread into `Group.make`:
 
 ```ts
