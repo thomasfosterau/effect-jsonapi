@@ -40,6 +40,20 @@ const message =
 
 The decode is genuinely best-effort: a non-conforming body degrades to `Option.none()` rather than throwing a second error inside the error path. `Client.decodeErrorDocument(body)` is the same decoder reached from a **body** rather than a response. `body` is the raw text, an already-parsed `Schema.Json` value or a `Client.ErrorDocument` you already hold, such as `ApiError.toDocument(error)`. It is a supported entry point, not an internal of the cause-based one, so a façade that synthesises responses locally and never holds an `HttpClientError` decodes through exactly the same seam as the network transport. That is what makes a façade-served error and a network-served error for the same URL indistinguishable to the client. A worked client is in [`examples/blog/client.ts`](../examples/blog/client.ts).
 
+## Constructors
+
+Each `HttpApiClient` constructor has a JSON:API counterpart that adds the negotiation headers, follows redirects and takes `decodeErrors`: `Client.make`, `Client.makeWith` (over an `HttpClient` you pass, whose error and requirements reach every method), `Client.group` (one group's client) and `Client.endpoint` (one endpoint's method). `Client.urlBuilder` is `HttpApiClient.urlBuilder`, for code that builds links rather than calls.
+
+```ts
+const articles =
+  yield *
+  Client.group(Api, {
+    group: "articles",
+    httpClient: yield * HttpClient.HttpClient,
+    baseUrl: "https://example.test",
+  });
+```
+
 ## The client helpers: error responses, hydration, page cursors
 
 The consuming side of a JSON:API `HttpApi` grows the same handful of helpers in every application: a client whose failures arrive decoded, readers for the collection document's page math, a resolver from relationship linkage to the `included` resources behind it, and the `page[offset]` / `page[limit]` cursor a list page carries in its own URL. `Client` carries them.
@@ -55,12 +69,9 @@ const client = yield * Client.make(Api, { baseUrl: "https://example.test", decod
 const people =
   yield *
   client.people.list({ query: { page: { offset: 0, limit: 10 } } }).pipe(
-    // The client's static error type cannot name `Client.ErrorResponse`, so
-    // match it at runtime with `Client.isErrorResponse`.
-    Effect.mapError((error) =>
-      Client.isErrorResponse(error)
-        ? new PageError({ status: error.status, message: error.message })
-        : error,
+    // `decodeErrors: true` names `Client.ErrorResponse` in the error type.
+    Effect.catchTag("ErrorResponse", (error) =>
+      Effect.fail(new PageError({ status: error.status, message: error.message })),
     ),
   );
 
