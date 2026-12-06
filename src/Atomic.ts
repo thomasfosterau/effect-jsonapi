@@ -76,6 +76,7 @@ import * as Relationship from "./Relationship.js";
 import type { Relationships } from "./Relationship.js";
 import type {
   Any,
+  ClientIdPresence,
   CreateAttributes,
   DeclaredAttributesOf,
   HasRequiredRelationship,
@@ -412,8 +413,8 @@ const updateRelationshipFields = (resource: Any, cap: number): Schema.Top => {
  * resource to create — no `id` (the server assigns one), an optional `lid` so
  * later operations in the same request can reference it, and relationship
  * linkage that may itself be lid-based (required `one` relationships must be
- * present, `paginated` relationships are excluded). A client-generated
- * `data.id` is rejected rather than dropped, which
+ * present, `paginated` relationships are excluded). Unless `ClientId` accepts
+ * one, a client-generated `data.id` is rejected rather than dropped, which
  * `Middleware.SchemaErrorsLive` answers with 403 Forbidden naming
  * `/atomic:operations/N/data/id`.
  *
@@ -421,57 +422,106 @@ const updateRelationshipFields = (resource: Any, cap: number): Schema.Top => {
  * @since 0.1.0
  * @category models
  */
-export interface AddOperation<Res extends Any> extends Schema.Struct<{
+export interface AddOperation<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = false,
+> extends Schema.Struct<{
   readonly op: Schema.tag<"add">;
-  readonly data: Schema.Struct<{
-    readonly type: Schema.tag<Res["type"]>;
-    readonly lid: Schema.optionalKey<Schema.String>;
-    readonly attributes: WireStruct<
-      Schema.Struct<CreateAttributes<DeclaredAttributesOf<Res>>>,
-      DeclaredAttributesOf<Res>
-    >;
-    readonly relationships: AddRelationshipsMember<Res["relationships"]>;
-  }>;
+  readonly data: Schema.Struct<AddDataFields<Res, ClientId>>;
   readonly meta: Schema.optionalKey<typeof AnyMeta>;
 }> {}
+
+/**
+ * The fields of an `add` operation's `data`: `type`, `lid`, `attributes` and
+ * `relationships`, and an `id` decoded with the resource's `Id` when
+ * `ClientId` accepts a client-generated one.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export type AddDataFields<Res extends Any, ClientId extends false | ClientIdPresence = false> = {
+  readonly type: Schema.tag<Res["type"]>;
+  readonly lid: Schema.optionalKey<Schema.String>;
+  readonly attributes: WireStruct<
+    Schema.Struct<CreateAttributes<DeclaredAttributesOf<Res>>>,
+    DeclaredAttributesOf<Res>
+  >;
+  readonly relationships: AddRelationshipsMember<Res["relationships"]>;
+} & ([ClientId] extends [ClientIdPresence]
+  ? {
+      readonly id: ClientId extends "required" ? Res["Id"] : Schema.optionalKey<Res["Id"]>;
+    }
+  : unknown) extends infer F extends Schema.Struct.Fields
+  ? { readonly [K in keyof F]: F[K] }
+  : never;
+
+/**
+ * Options for {@link AddOperation}, {@link operationsFor},
+ * {@link Operations} and {@link RequestDocument}.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface OperationOptions<ClientId extends false | ClientIdPresence = false> {
+  /**
+   * Whether an `add` accepts a client-generated `data.id`, decoded with the
+   * resource's `Id` schema: `"optional"`, `"required"`, or `false` (the
+   * default), which answers one with 403 Forbidden at
+   * `/atomic:operations/N/data/id` (§Client-Generated IDs).
+   */
+  readonly clientId?: ClientId;
+}
 
 /**
  * Creates the `add` operation schema for a resource. Its `data.attributes` and
  * `data.relationships` members reject, when decoding and when encoding, every
  * member they don't declare, as `createPayload`'s do. Its `data` rejects an
  * `id`, when decoding and when encoding, as `createPayload`'s does: the
- * operation does not support client-generated ids. An `add` that should
- * accept one spreads these fields into a `data` that declares an `id`, and
- * passes a request document built from it as `Endpoint.operations`'
- * `payload`.
+ * operation does not support client-generated ids unless `clientId` opts in
+ * (`"optional"` or `"required"`), which declares `data.id` with the
+ * resource's `Id` schema instead.
  *
  * @since 0.1.0
  * @category schemas
  */
-export const AddOperation = <Res extends Any>(resource: Res): AddOperation<Res> => {
+export const AddOperation = <
+  Res extends Any,
+  const ClientId extends false | ClientIdPresence = false,
+>(
+  resource: Res,
+  options?: OperationOptions<ClientId>,
+): AddOperation<Res, ClientId> => {
   const cap = maxUndeclaredMemberErrorsOf("AddOperation", resource);
   const { required, struct } = addRelationshipMembers(resource, cap);
+  const fields = {
+    type: Schema.tag(resource.type),
+    lid: Schema.optionalKey(Schema.String),
+    // From the *declared* map, so input-only attributes (`resource: false`)
+    // are accepted here exactly as in `createPayload`.
+    attributes: wireStruct(
+      createAttributeFields(declaredAttributes(resource)),
+      memberNames(resource),
+      cap,
+    ),
+    relationships: required ? struct : Schema.optionalKey(struct),
+  };
+  const clientId = options?.clientId ?? false;
+  // SAFETY: the struct built here has exactly the fields `AddDataFields`
+  // names for this `ClientId`.
   return Schema.Struct({
     op: Schema.tag("add"),
-    // A `data.id` is a client-generated id, which this operation does not
-    // support: rejected at `data/id` rather than dropped, and answered 403 by
-    // `Middleware.SchemaErrorsLive`.
-    data: refusingClientId(
-      Schema.Struct({
-        type: Schema.tag(resource.type),
-        lid: Schema.optionalKey(Schema.String),
-        // From the *declared* map, so input-only attributes (`resource: false`)
-        // are accepted here exactly as in `createPayload`.
-        attributes: wireStruct(
-          createAttributeFields(declaredAttributes(resource)),
-          memberNames(resource),
-          cap,
-        ),
-        relationships: required ? struct : Schema.optionalKey(struct),
-      }),
-    ),
+    data:
+      clientId === false
+        ? // A `data.id` is a client-generated id, which this operation does
+          // not support: rejected at `data/id` rather than dropped, and
+          // answered 403 by `Middleware.SchemaErrorsLive`.
+          refusingClientId(Schema.Struct(fields))
+        : Schema.Struct({
+            ...fields,
+            id: clientId === "required" ? resource.Id : Schema.optionalKey(resource.Id),
+          }),
     meta: Schema.optionalKey(AnyMeta),
-  }) as AddOperation<Res>;
+  }) as never;
 };
 
 /**
@@ -681,9 +731,12 @@ export type RelationshipOperationsFor<Res extends Any, K extends string, Rel> =
  * @since 0.1.0
  * @category models
  */
-export interface ResourceOperations<Res extends Any> {
+export interface ResourceOperations<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = false,
+> {
   /** `{ op: "add", data: { type, lid?, attributes, relationships } }` — create the resource. */
-  readonly add: AddOperation<Res>;
+  readonly add: AddOperation<Res, ClientId>;
   /** `{ op: "update", data: { type, id | lid, attributes?, relationships? } }` — update the resource. */
   readonly update: UpdateOperation<Res>;
   /** `{ op: "remove", ref: { type, id | lid } }` — delete the resource. */
@@ -733,7 +786,13 @@ export interface ResourceOperations<Res extends Any> {
  * @since 0.1.0
  * @category constructors
  */
-export const operationsFor = <Res extends Any>(resource: Res): ResourceOperations<Res> => {
+export const operationsFor = <
+  Res extends Any,
+  const ClientId extends false | ClientIdPresence = false,
+>(
+  resource: Res,
+  options?: OperationOptions<ClientId>,
+): ResourceOperations<Res, ClientId> => {
   const relationships: Record<string, Record<string, Schema.Top>> = {};
   Arr.forEach(R.toEntries(resource.relationships), ([key, descriptor]) => {
     const ref = RelationshipRef(resource, key as RelationshipName<Res>);
@@ -763,11 +822,11 @@ export const operationsFor = <Res extends Any>(resource: Res): ResourceOperation
     }
   });
   return {
-    add: AddOperation(resource),
+    add: AddOperation(resource, options),
     update: UpdateOperation(resource),
     remove: RemoveOperation(resource),
     relationships,
-  } as ResourceOperations<Res>;
+  } as ResourceOperations<Res, ClientId>;
 };
 
 // ---------------------------------------------------------------------------
@@ -803,8 +862,14 @@ export type RelationshipOperation<Res extends Any> = {
  * @since 0.1.0
  * @category type-level
  */
-export type Operation<Res extends Any> = Res extends Any
-  ? RelationshipOperation<Res> | AddOperation<Res> | UpdateOperation<Res> | RemoveOperation<Res>
+export type Operation<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = false,
+> = Res extends Any
+  ? | RelationshipOperation<Res>
+    | AddOperation<Res, ClientId>
+    | UpdateOperation<Res>
+    | RemoveOperation<Res>
   : never;
 
 /**
@@ -813,13 +878,18 @@ export type Operation<Res extends Any> = Res extends Any
  * @since 0.1.0
  * @category models
  */
-export interface Operations<Res extends Any> extends Schema.Union<ReadonlyArray<Operation<Res>>> {}
+export interface Operations<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = false,
+> extends Schema.Union<ReadonlyArray<Operation<Res, ClientId>>> {}
 
 // Flattens one resource's operations record into union members. Relationship
 // operations come before resource operations: their refs carry a
 // `relationship` member, which resource-operation refs forbid, so decoding is
 // unambiguous.
-const flattenOperations = (operations: ResourceOperations<Any>): Array<Schema.Top> => [
+const flattenOperations = (
+  operations: ResourceOperations<Any, false | ClientIdPresence>,
+): Array<Schema.Top> => [
   ...R.values(operations.relationships).flatMap((ops) => R.values<string, Schema.Top>(ops)),
   operations.add,
   operations.update,
@@ -859,11 +929,20 @@ const flattenOperations = (operations: ResourceOperations<Any>): Array<Schema.To
  * @since 0.1.0
  * @category schemas
  */
-export function Operations<const Resources extends ReadonlyArray<Any>>(
+export function Operations<
+  const Resources extends ReadonlyArray<Any>,
+  const ClientId extends false | ClientIdPresence = false,
+>(
   resources: Resources,
-): Operations<Resources[number]>;
-export function Operations(resources: ReadonlyArray<Any>): Schema.Top {
-  return Schema.Union(resources.flatMap((resource) => flattenOperations(operationsFor(resource))));
+  options?: OperationOptions<ClientId>,
+): Operations<Resources[number], ClientId>;
+export function Operations(
+  resources: ReadonlyArray<Any>,
+  options?: OperationOptions<false | ClientIdPresence>,
+): Schema.Top {
+  return Schema.Union(
+    resources.flatMap((resource) => flattenOperations(operationsFor(resource, options))),
+  );
 }
 
 /**
@@ -874,8 +953,11 @@ export function Operations(resources: ReadonlyArray<Any>): Schema.Top {
  * @since 0.1.0
  * @category models
  */
-export interface RequestDocument<Res extends Any> extends Schema.Struct<{
-  readonly "atomic:operations": Schema.$Array<Operations<Res>>;
+export interface RequestDocument<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = false,
+> extends Schema.Struct<{
+  readonly "atomic:operations": Schema.$Array<Operations<Res, ClientId>>;
   readonly meta: Schema.optionalKey<typeof AnyMeta>;
   readonly jsonapi: Schema.optionalKey<typeof JsonApiObject>;
 }> {}
@@ -913,11 +995,15 @@ export interface RequestDocument<Res extends Any> extends Schema.Struct<{
  * @since 0.1.0
  * @category schemas
  */
-export const RequestDocument = <const Resources extends ReadonlyArray<Any>>(
+export const RequestDocument = <
+  const Resources extends ReadonlyArray<Any>,
+  const ClientId extends false | ClientIdPresence = false,
+>(
   resources: Resources,
-): RequestDocument<Resources[number]> =>
+  options?: OperationOptions<ClientId>,
+): RequestDocument<Resources[number], ClientId> =>
   Schema.Struct({
-    "atomic:operations": Schema.Array(Operations(resources)).check(Schema.isMinLength(1)),
+    "atomic:operations": Schema.Array(Operations(resources, options)).check(Schema.isMinLength(1)),
     meta: Schema.optionalKey(AnyMeta),
     jsonapi: Schema.optionalKey(JsonApiObject),
   });
