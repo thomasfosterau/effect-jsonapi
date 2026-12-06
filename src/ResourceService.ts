@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -21,7 +22,9 @@ import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import type * as Schema from "effect/Schema";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { HttpApiBuilder } from "effect/http-api";
+import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
+import * as ApiError from "./ApiError.js";
+import * as Atomic from "./Atomic.js";
 import * as Handlers from "./Handlers.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
@@ -1238,3 +1241,446 @@ export const memory = <Res extends Definition, E>(
     // operation reads its arguments through the resource's own shapes.
     return forResource<Res, E>(service);
   });
+
+// ---------------------------------------------------------------------------
+// The atomic operations endpoint
+// ---------------------------------------------------------------------------
+
+/**
+ * One resource's writes for {@link operationsLayer}: its definition and the
+ * {@link Service} the atomic operations on it dispatch to. Build it with
+ * {@link writes}.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface Writes<out E = never, out R = never, out LE = never> {
+  readonly resource: Definition;
+  readonly service: Effect.Effect<Partial<ErasedService<E, R>>, LE, R>;
+}
+
+/**
+ * Pairs a resource with the service {@link operationsLayer} dispatches its
+ * operations to: the same {@link Service} `layer` serves its REST group
+ * over, so each write is implemented once. Pass the service, or an effect
+ * that builds it; to share one built service (one in-memory store, say)
+ * between the two layers, provide it as a context service and pass
+ * `Effect.service(…)` to both. Only the members the operations
+ * call are needed (`create` for an `add`, `update`, `delete` for a
+ * `remove`, `setRelationship` / `addToRelationship` /
+ * `removeFromRelationship` for the relationship operations); `find` and
+ * `findMany`, when present, load the resource for `missingTarget`.
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const writes = <Res extends Definition, E = never, R = never, LE = never, LR = never>(
+  resource: Res,
+  service: Partial<Service<Res, E, R>> | Effect.Effect<Partial<Service<Res, E, R>>, LE, LR>,
+): Writes<E, R | LR, LE> => ({
+  resource,
+  // An `ErasedService`'s members are method signatures, which compare
+  // bivariantly, so every `Service<Res, E, R>` member is one.
+  service: Effect.isEffect(service) ? service : Effect.succeed(service),
+});
+
+/**
+ * Options of {@link operationsLayer}.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface OperationsLayerOptions<
+  Targets extends Handlers.IncludeTargets,
+  NE = never,
+  TE = never,
+  TR = never,
+> {
+  /**
+   * Runs the request's operations as one unit, such as
+   * `(effect) => sql.withTransaction(effect)`: the extension's operations
+   * succeed or fail together, and only the application's store can roll
+   * back. Without it the operations run in order and those before a failed
+   * one stay applied.
+   */
+  readonly transaction?: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | TE, R | TR>;
+  /**
+   * The loaders for the types an operation's linkage names, keyed by type,
+   * as {@link LayerOptions.include} takes them; every resource a
+   * {@link writes} service with `find` stores is added.
+   */
+  readonly include?: Targets;
+  /**
+   * The failure for an operation whose linkage names a resource that does
+   * not exist, as {@link LayerOptions.missingTarget}: checked before the
+   * operation runs, after the request's earlier operations.
+   */
+  readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue) => NE;
+}
+
+// A decoded operation, erased: what every `Atomic` operation schema decodes to.
+interface ErasedOperation {
+  readonly op: "add" | "update" | "remove";
+  readonly ref?: {
+    readonly type: string;
+    readonly id?: string;
+    readonly lid?: string;
+    readonly relationship?: string;
+  };
+  readonly data?: ErasedWriteData | ErasedLinkage;
+}
+
+interface ErasedRef {
+  readonly type: string;
+  readonly id?: string;
+  readonly lid?: string;
+}
+
+// An operation's linkage, as the `Atomic` schemas decode it: refs that may be lid-based.
+type ErasedLinkage = Schema.NullOr<Schema.Schema<ErasedRef | ReadonlyArray<ErasedRef>>>["Type"];
+
+interface ErasedWriteData extends ErasedRef {
+  readonly attributes?: R.ReadonlyRecord<string, unknown>;
+  readonly relationships?: R.ReadonlyRecord<string, { readonly data: ErasedLinkage }>;
+}
+
+const unknownLid = (index: number, lid: string) =>
+  new ApiError.BadRequest({
+    detail: `Operation ${index} references lid "${lid}", which no earlier operation in the request created`,
+  });
+
+// The handler of an atomic operations endpoint over the given writes.
+const operationsHandler = (
+  endpoint: HttpApiEndpoint.Top,
+  services: R.ReadonlyRecord<string, Partial<ErasedService>>,
+  targets: Handlers.IncludeTargets,
+  options: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
+) => {
+  const noContent = Arr.some(Array.from(endpoint.success), (schema) =>
+    HttpApiSchema.isNoContent(schema.ast),
+  );
+  const onlyNoContent = Arr.every(Array.from(endpoint.success), (schema) =>
+    HttpApiSchema.isNoContent(schema.ast),
+  );
+  const missing = (index: number, member: string, type: string) =>
+    Effect.die(
+      declarationError(
+        `ResourceService.operationsLayer: operation ${index} needs the \`${member}\` of the "${type}" service`,
+      ),
+    );
+  return ({ payload }: { readonly payload: unknown }): Erased => {
+    // The ids the request's `add` operations assigned, by lid.
+    const lids = MutableHashMap.empty<string, string>();
+    const idOf = (index: number, ref: ErasedRef): Effect.Effect<string, ApiError.BadRequest> =>
+      ref.id !== undefined
+        ? Effect.succeed(ref.id)
+        : Option.match(
+            Option.flatMap(Option.fromUndefinedOr(ref.lid), (lid) => MutableHashMap.get(lids, lid)),
+            {
+              onNone: () => Effect.fail(unknownLid(index, ref.lid ?? "")),
+              onSome: Effect.succeed,
+            },
+          );
+    const identifierOf = (index: number, ref: ErasedRef) =>
+      Effect.map(idOf(index, ref), (id): Identifier => ({ type: ref.type, id }));
+    const linkageOf = (index: number, data?: ErasedLinkage): Erased<Handlers.LinkageValue> =>
+      P.isNullish(data)
+        ? Effect.succeed(null)
+        : "type" in data
+          ? identifierOf(index, data)
+          : Effect.forEach(data, (ref) => identifierOf(index, ref), { concurrency: 1 });
+    const relationshipsOf = (index: number, data: ErasedWriteData) =>
+      Option.match(Option.fromUndefinedOr(data.relationships), {
+        onNone: () => Effect.succeed({}),
+        onSome: (relationships) =>
+          Effect.map(
+            Effect.forEach(
+              R.toEntries(relationships),
+              ([key, value]) =>
+                Effect.map(
+                  linkageOf(index, value.data),
+                  (linkage) => [key, { ...value, data: linkage }] as const,
+                ),
+              { concurrency: 1 },
+            ),
+            (entries) => ({ relationships: R.fromEntries(entries) }),
+          ),
+      });
+    const check = (identifiers: ReadonlyArray<Identifier>): Erased<void> =>
+      Option.match(Option.fromUndefinedOr(options.missingTarget), {
+        onNone: () => Effect.void,
+        onSome: (missingTarget) =>
+          Arr.isReadonlyArrayNonEmpty(identifiers)
+            ? Effect.flatMap(loadAll(identifiers, targets), (loaded) =>
+                Option.match(
+                  Arr.findFirst(
+                    identifiers,
+                    (identifier) => !Arr.some(loaded, sameIdentifier(identifier)),
+                  ),
+                  {
+                    onNone: () => Effect.void,
+                    onSome: (identifier) => Effect.fail(missingTarget(identifier)),
+                  },
+                ),
+              )
+            : Effect.void,
+      });
+    const call = <K extends keyof ErasedService>(type: string, key: K) =>
+      Option.match(
+        Option.flatMap(R.get(services, type), (service) => Option.fromUndefinedOr(service[key])),
+        {
+          onNone: () => Option.none<NonNullable<ErasedService[K]>>(),
+          onSome: (member) => Option.some(member as NonNullable<ErasedService[K]>),
+        },
+      );
+
+    const apply = (operation: ErasedOperation, index: number): Erased<Atomic.ResultValue> => {
+      const ref = operation.ref;
+      if (ref?.relationship !== undefined) {
+        const relationship = ref.relationship;
+        const key = (
+          {
+            update: "setRelationship",
+            add: "addToRelationship",
+            remove: "removeFromRelationship",
+          } as const
+        )[operation.op];
+        return Option.match(call(ref.type, key), {
+          onNone: () => missing(index, key, ref.type),
+          onSome: (member) =>
+            Effect.gen(function* () {
+              const id = yield* idOf(index, ref);
+              const linkage = yield* linkageOf(index, operation.data);
+              yield* check(identifiersOf(linkage));
+              if (key === "setRelationship") {
+                yield* (member as NonNullable<ErasedService["setRelationship"]>)(
+                  id,
+                  relationship,
+                  linkage,
+                );
+              } else {
+                yield* (member as NonNullable<ErasedService["addToRelationship"]>)(
+                  id,
+                  relationship,
+                  identifiersOf(linkage),
+                );
+              }
+              return Atomic.emptyResult;
+            }),
+        });
+      }
+      if (operation.op === "remove") {
+        const target = ref ?? { type: "" };
+        return Option.match(call(target.type, "delete"), {
+          onNone: () => missing(index, "delete", target.type),
+          onSome: (remove) =>
+            Effect.as(Effect.flatMap(idOf(index, target), remove), Atomic.emptyResult),
+        });
+      }
+      const data = operation.data as ErasedWriteData;
+      const { lid, ...rest } = data;
+      if (operation.op === "add") {
+        return Option.match(call(data.type, "create"), {
+          onNone: () => missing(index, "create", data.type),
+          onSome: (create) =>
+            Effect.gen(function* () {
+              const resolved = { ...rest, ...(yield* relationshipsOf(index, data)) } as WriteData;
+              yield* check(payloadIdentifiers(resolved));
+              const value = yield* create(resolved);
+              if (lid !== undefined) MutableHashMap.set(lids, lid, value.id);
+              return { data: value };
+            }),
+        });
+      }
+      return Option.match(call(data.type, "update"), {
+        onNone: () => missing(index, "update", data.type),
+        onSome: (update) =>
+          Effect.gen(function* () {
+            const id = yield* idOf(index, ref ?? data);
+            const resolved = { ...rest, id, ...(yield* relationshipsOf(index, data)) } as WriteData;
+            yield* check(payloadIdentifiers(resolved));
+            return { data: yield* update(id, resolved) };
+          }),
+      });
+    };
+
+    const operations = (
+      payload as { readonly "atomic:operations": ReadonlyArray<ErasedOperation> }
+    )["atomic:operations"];
+    const run = Effect.forEach(operations, apply, { concurrency: 1 });
+    const transaction = options.transaction ?? ((effect) => effect);
+    return Effect.map(transaction(run), (entries) =>
+      onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
+        ? undefined
+        : Atomic.results(entries),
+    );
+  };
+};
+
+/**
+ * Implements a group's atomic operations endpoint over the services of the
+ * resources it writes: each operation runs, in order, through the
+ * {@link Service} member its REST write endpoint calls in {@link layer}, so
+ * an application that serves its writes both ways implements them once.
+ *
+ * | Operation | Service member |
+ * | --- | --- |
+ * | `add` | `create`, answered `{ data }` |
+ * | `update` | `update`, answered `{ data }` |
+ * | `remove` | `delete` |
+ * | a relationship's `update` / `add` / `remove` | `setRelationship` / `addToRelationship` / `removeFromRelationship` |
+ *
+ * An `add`'s `lid` is assigned the id its service answered with, and the
+ * later operations' `lid` refs, in `ref` and in relationship linkage, are
+ * resolved to it before their service runs; a `lid` no earlier operation
+ * assigned is a 400. The services see exactly what the REST writes hand
+ * them. The endpoint answers `atomic:results`, one entry per operation, or
+ * 204 when it declares `HttpApiSchema.NoContent` and no operation returned
+ * data.
+ *
+ * Pass `transaction` to run the operations as one unit in the application's
+ * store. Pair it with `Group.operations`, whose endpoint accepts exactly the
+ * operations the REST group's writes make, and an operation's service member
+ * always exists; one an `Endpoint.operations` endpoint accepts without a
+ * member dies, answered 500.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { Context, Effect, Layer, Schema } from "effect"
+ * import { HttpRouter } from "effect/http"
+ * import { HttpApi, HttpApiBuilder } from "effect/http-api"
+ * import { ApiError, Group, Middleware, Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
+ * import { platformLayer } from "@thomasfosterau/effect-jsonapi/Registry"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ * class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound", {
+ *   status: 404,
+ *   fields: { id: Schema.String }
+ * }) {}
+ *
+ * const articles = Group.resource(Article, { error: [ArticleNotFound] })
+ * const Api = HttpApi.make("blog").add(articles).add(Group.operations([articles]))
+ *
+ * // One service, built once: the REST writes and the atomic operations both call it.
+ * class Articles extends Context.Service<
+ *   Articles,
+ *   ResourceService.Complete<typeof Article, ArticleNotFound>
+ * >()("Articles") {}
+ * const ArticlesLive = Layer.effect(
+ *   Articles,
+ *   ResourceService.memory(Article, { notFound: (id) => new ArticleNotFound({ id }) })
+ * )
+ *
+ * const ApiLive = HttpApiBuilder.layer(Api).pipe(
+ *   Layer.provide(ResourceService.layer(Api, "articles", Article, Effect.service(Articles))),
+ *   Layer.provide(
+ *     ResourceService.operationsLayer(Api, "operations", [
+ *       ResourceService.writes(Article, Effect.service(Articles))
+ *     ])
+ *   ),
+ *   Layer.provide(ArticlesLive),
+ *   Layer.provide(Middleware.layer),
+ *   Layer.provide(platformLayer)
+ * )
+ *
+ * const { dispose, handler } = HttpRouter.toWebHandler(ApiLive)
+ * void handler(
+ *   new Request("http://localhost/operations", {
+ *     method: "POST",
+ *     headers: {
+ *       "content-type": 'application/vnd.api+json;ext="https://jsonapi.org/ext/atomic"',
+ *       accept: 'application/vnd.api+json;ext="https://jsonapi.org/ext/atomic"'
+ *     },
+ *     body: JSON.stringify({
+ *       "atomic:operations": [{ op: "add", data: { type: "articles", attributes: { title: "Hi" } } }]
+ *     })
+ *   })
+ * ).then((response) => {
+ *   strictEqual(response.status, 200)
+ *   return dispose()
+ * })
+ * ```
+ *
+ * @since 0.27.0
+ * @category layers
+ */
+export function operationsLayer<
+  ApiId extends string,
+  Groups extends HttpApiGroup.Constraint,
+  const Id extends HttpApiGroup.Identifier<Groups>,
+  const W extends ReadonlyArray<Writes<GroupError<Groups, Id>, unknown, unknown>>,
+  const Targets extends Handlers.IncludeTargets = Record<never, never>,
+  NE extends GroupError<Groups, Id> = never,
+  TE extends GroupError<Groups, Id> = never,
+  TR = never,
+>(
+  api: HttpApi.HttpApi<ApiId, Groups>,
+  group: Id,
+  writes: W,
+  options?: OperationsLayerOptions<Targets, NE, TE, TR>,
+): Layer.Layer<
+  HttpApiGroup.Service<ApiId, Id>,
+  W[number] extends Writes<unknown, unknown, infer LE> ? LE : never,
+  | (W[number] extends Writes<unknown, infer R, unknown> ? R : never)
+  | TR
+  | Handlers.IncludeTargetServices<Targets>
+>;
+export function operationsLayer(
+  api: HttpApi.Top,
+  group: string,
+  writes: ReadonlyArray<Writes<unknown, unknown, unknown>>,
+  options?: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
+): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> {
+  return Layer.unwrap(
+    Effect.map(
+      Effect.forEach(
+        writes,
+        (entry) => Effect.map(entry.service, (service) => [entry.resource.type, service] as const),
+        { concurrency: 1 },
+      ),
+      (resolved) => servedOperations(api, group, R.fromEntries(resolved), options ?? {}),
+    ),
+  );
+}
+
+// The operations group's layer over the resolved services, by type.
+const servedOperations = (
+  api: HttpApi.Top,
+  group: string,
+  services: R.ReadonlyRecord<string, Partial<ErasedService>>,
+  options: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
+): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> => {
+  const targets: Handlers.IncludeTargets = {
+    ...R.fromEntries(
+      Arr.filterMap(R.toEntries(services), ([type, service]) =>
+        P.isUndefined(service.find)
+          ? Result.failVoid
+          : Result.succeed([
+              type,
+              includeTarget({
+                find: service.find,
+                ...definedMember("findMany", service.findMany),
+              }),
+            ] as const),
+      ),
+    ),
+    ...options.include,
+  };
+  const endpoints = R.values(
+    Option.getOrElse(
+      Option.map(R.get(api.groups, group), (found) => found.endpoints),
+      () => ({}),
+    ),
+  );
+  const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } = R.fromEntries(
+    Arr.map(endpoints, (endpoint) => [
+      endpoint.identifier,
+      // SAFETY: the router hands the handler the request its endpoint decoded.
+      operationsHandler(endpoint, services, targets, options) as (request: ErasedRequest) => Erased,
+    ]),
+  );
+  return HttpApiBuilder.group(api, group, (builder) => builder.handleAll(all));
+};

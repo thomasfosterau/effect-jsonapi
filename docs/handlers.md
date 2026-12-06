@@ -72,6 +72,27 @@ const ArticlesLive = ResourceService.layer(Api, "articles", Article, ArticleServ
 
 `ResourceService.memory(resource, { notFound, initial })` is an in-memory implementation for tests, examples and prototypes: equality filter maps, attribute sorts, offset and number pages, and relationship writes stored as given. Over it, `ResourceService.layer` passes the conformance kit's spec tier, reads and writes.
 
+### Atomic operations over the same services
+
+The write members of a service are the atomic operations, too: `ResourceService.operationsLayer` implements an atomic operations endpoint over the services of the resources it writes, so an api that serves its writes both over REST and through `Group.operations` implements each write once.
+
+```ts skip-type-checking
+const OperationsLive = ResourceService.operationsLayer(
+  Api,
+  "operations",
+  [
+    ResourceService.writes(Article, Effect.service(Articles)),
+    ResourceService.writes(Comment, Effect.service(Comments)),
+  ],
+  { transaction: (effect) => sql.withTransaction(effect) },
+);
+```
+
+- **Dispatch.** Each operation runs, in order, through the member its REST write calls: `add` through `create`, `update` through `update`, `remove` through `delete`, and a relationship's `update` / `add` / `remove` through `setRelationship` / `addToRelationship` / `removeFromRelationship`. `add` and `update` answer `{ data }`, the rest an empty result, and the endpoint answers 204 when it declares `HttpApiSchema.NoContent` and no operation returned data.
+- **Local ids.** An `add`'s `lid` is assigned the id its service answered with, and later `lid` refs, in `ref` and in linkage, are resolved to it before their service runs, so a service sees what the REST write hands it. A `lid` no earlier operation assigned is a 400.
+- **Atomicity.** `transaction` runs the request's operations as one unit in the application's store; without it, the operations before a failed one stay applied. `missingTarget` checks linkage as `layer`'s does.
+- **One service, two layers.** Pass the service itself, or an effect that builds it. To share one built service (one in-memory store, say), provide it as a context service and pass `Effect.service(…)` to both layers.
+
 ### A service over SQL (`/SqlService`)
 
 `SqlService.make(resource, { table, notFound })` builds a complete `ResourceService` over the `SqlClient` from `effect/sql`, so any of its drivers serve a group: `@effect/sql-sqlite-node`, `@effect/sql-pg` and the rest. It is published only as the `@thomasfosterau/effect-jsonapi/SqlService` subpath, so the root never loads `effect/sql`.
