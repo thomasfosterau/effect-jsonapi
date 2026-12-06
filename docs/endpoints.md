@@ -629,7 +629,7 @@ Like everything else, the operations a resource supports are **derived** from it
 
 | Derived operation | Wire form |
 | --- | --- |
-| `.add` | `{ op: "add", data: { type, lid?, attributes, relationships } }` — no `id` (a client-generated `data.id` is refused with 403, [below](#client-generated-ids-in-an-add)); `one` relationships required, `paginated` excluded |
+| `.add` | `{ op: "add", data: { type, lid?, attributes, relationships } }` — no `id` unless `clientId` opts in (a client-generated `data.id` is otherwise refused with 403, [below](#client-generated-ids-in-an-add)); `one` relationships required, `paginated` excluded |
 | `.update` | `{ op: "update", data: { type, id \| lid, attributes?, relationships? } }` — `paginated` excluded |
 | `.remove` | `{ op: "remove", ref: { type, id \| lid } }` |
 | `.relationships.author.update` (per `one` relationship) | `{ op: "update", ref: { type, id \| lid, relationship }, data: ref }` — never null |
@@ -732,24 +732,13 @@ The extension lets a server answer `204 No Content` when no operation needs to r
 
 An `add` operation's `data` declares no `id`, as `createPayload`'s doesn't, so the default request document does not support client-generated ids. An `add` that sends one is refused rather than having its id dropped: `Middleware.SchemaErrorsLive` answers the whole request with a 403 whose `source.pointer` is `/atomic:operations/N/data/id`, and the handler never runs, so no operation is performed (the extension answers a failed operation as the base specification does, and §Client-Generated IDs requires the 403). The decode stops at the first operation that fails, so that operation decides the answer: a malformed operation before it is a 400, one after it is not reached.
 
-To support client ids, pass `Endpoint.operations` a `payload` whose `add` declares an `id`. The handler then receives it, and answering a duplicate with 409 is the handler's to do:
+To support client ids, pass `Endpoint.operations` `clientId: "optional"` (or `"required"`), as `Endpoint.create` takes it. Every `add` then decodes `data.id` with its resource's `Id` schema, the rest of the operation is unchanged (an undeclared attribute is still a 400), and the handler receives the id. Answering a duplicate with 409 (`ApiError.DuplicateId`) is the handler's to do:
 
 ```ts
-const AddArticle = Atomic.AddOperation(Article);
-const AddArticleWithId = Schema.Struct({
-  ...AddArticle.fields,
-  data: Schema.Struct({ ...AddArticle.fields.data.fields, id: Schema.optionalKey(Schema.String) }),
-});
-
-Endpoint.operations([Article], {
-  payload: Schema.Struct({
-    // `AddArticleWithId` first, so an `add` carrying an id decodes through it.
-    "atomic:operations": Schema.Array(
-      Schema.Union([AddArticleWithId, ...Atomic.Operations([Article]).members]),
-    ).check(Schema.isMinLength(1)),
-  }),
-});
+Endpoint.operations([Article], { clientId: "optional", errors: [ApiError.DuplicateId] });
 ```
+
+`Atomic.AddOperation`, `Atomic.Operations` and `Atomic.RequestDocument` take the same option, for a request document built by hand.
 
 Every endpoint automatically:
 

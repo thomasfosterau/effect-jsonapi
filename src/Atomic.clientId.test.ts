@@ -33,26 +33,18 @@ const Article = Resource.make("articles", { attributes: { title: Schema.NonEmpty
 
 const Note = Resource.make("notes", { attributes: { text: Schema.String } });
 
-// A request document whose `add` supports client-generated ids: the default
-// `add`'s fields, with a `data` that declares an `id`, ahead of the default
-// operations so an `add` carrying one decodes through it.
-const AddNote = Atomic.AddOperation(Note);
-const AddNoteWithId = Schema.Struct({
-  ...AddNote.fields,
-  data: Schema.Struct({ ...AddNote.fields.data.fields, id: Schema.optionalKey(Schema.String) }),
-});
-const NotesWithClientIds = Schema.Struct({
-  "atomic:operations": Schema.Array(
-    Schema.Union([AddNoteWithId, ...Atomic.Operations([Note]).members]),
-  ).check(Schema.isMinLength(1)),
-});
-
 const Api = HttpApi.make("atomic-client-id")
   .add(Group.make("operations", Endpoint.operations([Article], { idempotency: true })))
   .add(
     Group.make(
       "notes",
-      Endpoint.operations([Note], { path: "/notes/operations", payload: NotesWithClientIds }),
+      Endpoint.operations([Note], { path: "/notes/operations", clientId: "optional" }),
+    ),
+  )
+  .add(
+    Group.make(
+      "required",
+      Endpoint.operations([Note], { path: "/required/operations", clientId: "required" }),
     ),
   );
 
@@ -77,7 +69,7 @@ const Live = Layer.mergeAll(
     handlers.handle("operations", ({ payload }) =>
       Effect.sync(() => {
         const ids = payload["atomic:operations"].map((operation, index) =>
-          operation.op === "add" && "id" in operation.data && operation.data.id !== undefined
+          operation.op === "add" && operation.data.id !== undefined
             ? operation.data.id
             : `server-${index + 1}`,
         );
@@ -87,6 +79,18 @@ const Live = Layer.mergeAll(
             data: Note.make({ id: Note.Id.make(id), attributes: { text: "Hi" } }),
           })),
         };
+      }),
+    ),
+  ),
+  HttpApiBuilder.group(Api, "required", (handlers) =>
+    handlers.handle("operations", ({ payload }) =>
+      Effect.sync(() => {
+        // `data.id` is required: typed as present on every `add`.
+        const ids = payload["atomic:operations"].map((operation) =>
+          operation.op === "add" ? operation.data.id : "other",
+        );
+        created.push(ids);
+        return { "atomic:results": ids.map(() => ({})) };
       }),
     ),
   ),
@@ -272,7 +276,7 @@ describe("a client-generated id on an atomic add that does not support one", () 
   });
 });
 
-describe("a request document whose add declares `data.id` supports client-generated ids", () => {
+describe("`clientId` on Endpoint.operations", () => {
   it("hands the id to the handler, which creates under it", async () => {
     const response = await post("/notes/operations", {
       "atomic:operations": [
@@ -288,5 +292,32 @@ describe("a request document whose add declares `data.id` supports client-genera
       ],
     });
     expect(created).toEqual([["client-1", "server-2"]]);
+  });
+
+  it('requires the id under `clientId: "required"`', async () => {
+    const without = await post("/required/operations", {
+      "atomic:operations": [{ op: "add", data: { type: "notes", attributes: { text: "Hi" } } }],
+    });
+    expect(without.status).toBe(400);
+    expect(without.body).toEqual({
+      errors: [expect.objectContaining({ source: { pointer: "/atomic:operations/0/data/id" } })],
+    });
+    const withId = await post("/required/operations", {
+      "atomic:operations": [
+        { op: "add", data: { type: "notes", id: "n-1", attributes: { text: "Hi" } } },
+      ],
+    });
+    expect(withId.status).toBe(200);
+    expect(created).toEqual([["n-1"]]);
+  });
+
+  it("still refuses an undeclared attribute beside the id", async () => {
+    const response = await post("/notes/operations", {
+      "atomic:operations": [
+        { op: "add", data: { type: "notes", id: "n-1", attributes: { text: "Hi", title: "x" } } },
+      ],
+    });
+    expect(response.status).toBe(400);
+    expect(created).toEqual([]);
   });
 });

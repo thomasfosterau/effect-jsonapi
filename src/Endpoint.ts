@@ -3835,13 +3835,10 @@ export const collectionAction = <
  * `add` operation carrying a `data.id` is answered with 403 Forbidden,
  * `source.pointer` `/atomic:operations/N/data/id`, and the handler never
  * runs, so no operation is performed (§Client-Generated IDs, which the
- * extension's §Processing Errors applies to an operation). To support
- * them, pass a `payload` whose `add` declares an `id` — the default `add`'s
- * fields with one more in `data`, placed ahead of the default operations:
- * `Schema.Struct({ "atomic:operations": Schema.Array(Schema.Union([AddWithId,
- * ...Atomic.Operations(resources).members])).check(Schema.isMinLength(1)) })`
- * — and the handler receives it; answering a duplicate with 409 is then the
- * handler's to do.
+ * extension's §Processing Errors applies to an operation). Pass `clientId:
+ * "optional"` (or `"required"`) to accept them, decoded with each resource's
+ * `Id` schema; answering a duplicate with 409 (`ApiError.DuplicateId`) is
+ * then the handler's to do.
  *
  * @example
  * ```ts
@@ -3892,13 +3889,24 @@ export const operations = <
   const Path extends `/${string}` = "/operations",
   DocMeta extends Schema.Top = typeof AnyMeta,
   const Idem extends Idempotency.Option = false,
-  Payload extends Schema.Top = Atomic.RequestDocument<Resources[number]>,
+  const ClientId extends false | ClientIdPresence = false,
+  Payload extends Schema.Top = Atomic.RequestDocument<Resources[number], ClientId>,
   Success extends Responses = Atomic.ResultDocument<Resources[number], DocMeta>,
 >(
   resources: Resources,
   options?: CommonOptions<Name, Path, Errors> & {
     /** Override the result document's `meta` schema. */
     readonly meta?: DocMeta;
+    /**
+     * Whether an `add` operation accepts a client-generated `data.id`,
+     * decoded with its resource's `Id` schema: `"optional"`, `"required"`, or
+     * `false` (the default), which answers one with 403 Forbidden at
+     * `/atomic:operations/N/data/id`. A duplicate id is the handler's to
+     * answer, with `ApiError.DuplicateId`. Ignored when `payload` is given.
+     *
+     * @since 0.25.0
+     */
+    readonly clientId?: ClientId;
     /**
      * Override the request payload schema. Defaults to
      * `Atomic.RequestDocument(resources)`, whose `add` operations refuse a
@@ -3954,7 +3962,10 @@ export const operations = <
         // SAFETY: `Payload` is inferred from `options.payload` when one is
         // passed, and otherwise defaults to the `Atomic.RequestDocument` built here.
         payload: asMediaType(
-          (options?.payload ?? Atomic.RequestDocument(resources)) as Payload,
+          (options?.payload ??
+            Atomic.RequestDocument(resources, {
+              ...definedMember("clientId", options?.clientId),
+            })) as Payload,
           options?.payloadMediaType ?? MEDIA_TYPE,
         ),
         // SAFETY: `Success` is inferred from `options.success` when one is
