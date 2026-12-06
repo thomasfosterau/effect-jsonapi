@@ -45,6 +45,10 @@
       "types": "./dist/skeleton.d.ts",
       "default": "./dist/skeleton.js"
     },
+    "./Annotations": {
+      "types": "./dist/Annotations.d.ts",
+      "default": "./dist/Annotations.js"
+    },
     "./ApiError": {
       "types": "./dist/ApiError.d.ts",
       "default": "./dist/ApiError.js"

@@ -7,15 +7,19 @@
  * it gets {@link defaults}. Provide {@link layer} beneath `Middleware.layer`
  * (or `Middleware.layerWith`) to change a policy for every endpoint the
  * middleware serves, and pass the same option to `Middleware.layerWith` to
- * override it there. Resolution order: middleware option, then
+ * override it there. Resolution order: the endpoint's {@link Override}
+ * annotation, then the group's, then the middleware option, then
  * `JsonApiConfig`, then {@link defaults}.
  *
  * Two presets name a whole policy: {@link strict}, today's behaviour and the
  * default, and {@link lenient}, for an api migrating to JSON:API. Pass either
  * to {@link layer}, or spread one and override a member.
  *
- * Every member here is read when the middleware layer is **built**, so a
- * policy is fixed for the api's lifetime. Policies that shape a schema
+ * A group or an endpoint can override any member with the {@link Override}
+ * annotation, the way `HttpApi.ParseOptions` sets a codec policy:
+ * `group.annotate(JsonApiConfig.Override, { checkLinkage: false })`. The
+ * middleware reads it on each request, and the endpoint's beats the group's,
+ * which beats the layer's. Policies that shape a schema
  * (the undeclared-member error cap, page bounds, include depth, idempotency)
  * are fixed when the resource or endpoint is defined, before any layer
  * exists, and stay options of `Resource.make` and the `Endpoint`
@@ -25,6 +29,7 @@
  */
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 /**
  * What the content-negotiation middleware answers to an `Accept` header that
@@ -296,3 +301,64 @@ export const JsonApiConfig: Context.Reference<Policy> = Context.Reference<Policy
  */
 export const layer = (options?: Options): Layer.Layer<never> =>
   Layer.succeed(JsonApiConfig, make(options));
+
+/**
+ * A group's or an endpoint's own policy, as an annotation the middleware
+ * reads on each request: any subset of {@link Policy}, each member given
+ * replacing the one the middleware layer resolved. An endpoint's annotation
+ * beats its group's. Set it the way `HttpApi.ParseOptions` is set, with
+ * `annotate`; an api-wide policy is {@link layer}'s, since `HttpApiMiddleware`
+ * sees the group and the endpoint, not the api (an api added with
+ * `HttpApi.addHttpApi` passes its annotations to its groups).
+ *
+ * `allowedQueryParameters` entries are checked on the first request that
+ * reads them: an entry `Middleware.InvalidAllowedQueryParameter` would refuse
+ * fails that request with a defect.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { Context, Schema } from "effect"
+ * import { Endpoint, Group, JsonApiConfig, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ *
+ * // Serve `Accept: application/json` on this group, and skip the linkage
+ * // check on one endpoint of it.
+ * const articles = Group.make(
+ *   Article,
+ *   Endpoint.get(Article).annotate(JsonApiConfig.Override, { checkLinkage: false }),
+ *   Endpoint.list(Article)
+ * ).annotate(JsonApiConfig.Override, { acceptWithoutJsonApi: "serve" })
+ *
+ * strictEqual(
+ *   Context.getOrUndefined(articles.annotations, JsonApiConfig.Override)?.acceptWithoutJsonApi,
+ *   "serve"
+ * )
+ * ```
+ *
+ * @since 0.27.0
+ * @category annotations
+ */
+export class Override extends Context.Service<Override, Options>()(
+  "effect-jsonapi/JsonApiConfig/Override",
+) {}
+
+/**
+ * The policy a request is served with: `policy`, the one a middleware layer
+ * resolved, with the group's {@link Override} and then the endpoint's laid
+ * over it. For a middleware of your own, pass the `group` and `endpoint`
+ * `HttpApiMiddleware` hands it.
+ *
+ * @since 0.27.0
+ * @category combinators
+ */
+export const resolve = <P extends Options>(
+  policy: P,
+  group: { readonly annotations: Context.Context<never> },
+  endpoint: { readonly annotations: Context.Context<never> },
+): P => {
+  const own = (annotations: Context.Context<never>): Options =>
+    Option.getOrElse(Context.getOption(annotations, Override), () => ({}));
+  return { ...policy, ...own(group.annotations), ...own(endpoint.annotations) };
+};

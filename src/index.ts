@@ -21,6 +21,14 @@
 export * as ApiError from "./ApiError.js";
 
 /**
+ * The endpoint annotation keys the package reads (`Annotations.Operation`,
+ * `Annotations.LinkRoute`, …), for hand-built endpoints.
+ *
+ * @since 0.27.0
+ */
+export * as Annotations from "./Annotations.js";
+
+/**
  * The {@link https://jsonapi.org/ext/atomic/ atomic operations extension}.
  *
  * @since 0.1.0

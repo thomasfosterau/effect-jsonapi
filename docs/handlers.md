@@ -220,6 +220,18 @@ An option passed to `Middleware.layerWith` (or `contentNegotiationLayer` / `sche
 
 `acceptWithoutJsonApi: "serve"` answers an `Accept` that names no JSON:API media type and no wildcard (`application/json`, `text/html`) with the JSON:API document, as RFC 9110 lets a server do with its only representation. An `Accept` that does name the JSON:API media type is still held to §5: if every instance carries a disallowed parameter, the answer is 406.
 
+A group or an endpoint can set its own policy with the `JsonApiConfig.Override` annotation, as `HttpApi.ParseOptions` is set. The middleware reads it on each request; the endpoint's beats the group's, which beats the layer's:
+
+```ts
+const articles = Group.make(
+  Article,
+  Endpoint.get(Article).annotate(JsonApiConfig.Override, { allowedQueryParameters: ["_", "lang"] }),
+  Endpoint.list(Article),
+).annotate(JsonApiConfig.Override, { acceptWithoutJsonApi: "serve" });
+```
+
+The keys of the endpoint metadata the package reads are in `Annotations` (`Annotations.Operation`, `Annotations.LinkRoute`, `Annotations.Extensions`, …): annotate a hand-built `HttpApiEndpoint` with them to have `ResourceService.layer` dispatch it, `Handlers.links` link it, or the middleware negotiate its extensions.
+
 Policies that shape a schema, such as `maxUndeclaredMemberErrors` or page bounds, are fixed when the resource or endpoint is defined, before any layer exists, so they stay options of `Resource.make` and the `Endpoint` constructors.
 
 ### When the host already negotiated
