@@ -405,6 +405,21 @@ const issues = Group.resource(Issue, {
 
 Defaults emit all five CRUD operations and every relationship's endpoints with `include` / `fields` / `sort` enabled; `page` and `filter` stay opt-in (their semantics are application-defined), as do compound relationship documents (`relationshipInclude`) and their sparse fieldsets (`relationshipFields`), and `errors` is applied to every generated endpoint. Every default is overridable, globally or per endpoint / relationship — see `Endpoint.ResourceOptions`.
 
+The write options of the constructors carry over per generated endpoint. `create` takes `clientId` ([Client-generated ids](#client-generated-ids)), and each relationship takes an `update`, `add` and `remove` config with the options `updateRelationship` / `addRelationship` / `removeRelationship` take: `success`, `status`, `payloadMediaType`, `idempotency`, and on `update` / `add` the `include` / `fields` of a [compound write](#compound-documents-from-a-write). The generated endpoints' types follow each option.
+
+```ts
+Group.resource(Article, {
+  endpoints: { create: { clientId: "optional" } },
+  relationships: {
+    author: { update: { success: HttpApiSchema.NoContent } }, // PATCH answers 204
+    tags: {
+      add: { success: Document.MetaDocument(Schema.Struct({ count: Schema.Int })) },
+      remove: { idempotency: true },
+    },
+  },
+});
+```
+
 For finer control — adding a heterogeneous `search`, dropping or replacing an individual endpoint — `Endpoint.resource` returns the same endpoints as a plain tuple to spread into `Group.make`:
 
 ```ts
