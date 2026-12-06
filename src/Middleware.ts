@@ -88,7 +88,6 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
-import * as Filter from "effect/Filter";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
@@ -1196,6 +1195,10 @@ export class ContentNegotiation extends HttpApiMiddleware.Service<ContentNegotia
  * handler's response is left a server error, and so is an encoded document
  * that breaks full linkage (see {@link SchemaErrorsLive}).
  *
+ * The decode and encode failures are caught through Effect's own seam,
+ * `HttpApiMiddleware.layerSchemaErrorTransform`, the one
+ * `HttpApiMiddleware.layerProblemDetails` builds on for RFC 9457.
+ *
  * @since 0.1.0
  * @category services
  */
@@ -1589,17 +1592,25 @@ export const schemaErrorsLayer = (options?: SchemaErrorsOptions): Layer.Layer<Sc
   );
   return Layer.effect(
     SchemaErrors,
-    Effect.map(Effect.service(JsonApiConfig), (config) =>
-      schemaErrorsMiddleware({
-        allowedQueryParameters: Option.getOrElse(explicit, () => allowedBaseNames(config)),
-        unknownQueryParameters: options?.unknownQueryParameters ?? config.unknownQueryParameters,
-        checkLinkage: options?.checkLinkage ?? config.checkLinkage,
-        varyAccept: options?.varyAccept ?? config.varyAccept,
-        sparseFieldsets: options?.sparseFieldsets ?? config.sparseFieldsets,
-        unknownFieldsetMembers: options?.unknownFieldsetMembers ?? config.unknownFieldsetMembers,
-      }),
+    Effect.zipWith(
+      Effect.service(JsonApiConfig),
+      Effect.service(SchemaErrorTransform),
+      (config, transform) =>
+        schemaErrorsMiddleware(
+          {
+            allowedQueryParameters: Option.getOrElse(explicit, () => allowedBaseNames(config)),
+            unknownQueryParameters:
+              options?.unknownQueryParameters ?? config.unknownQueryParameters,
+            checkLinkage: options?.checkLinkage ?? config.checkLinkage,
+            varyAccept: options?.varyAccept ?? config.varyAccept,
+            sparseFieldsets: options?.sparseFieldsets ?? config.sparseFieldsets,
+            unknownFieldsetMembers:
+              options?.unknownFieldsetMembers ?? config.unknownFieldsetMembers,
+          },
+          transform,
+        ),
     ),
-  );
+  ).pipe(Layer.provide(schemaErrorTransformLayer));
 };
 
 // The policies `schemaErrorsLayer` resolved from its options and
@@ -1667,7 +1678,22 @@ const servedPolicy = (layer: SchemaErrorsPolicy) => {
   };
 };
 
-const schemaErrorsMiddleware = (layer: SchemaErrorsPolicy): typeof SchemaErrors.Service => {
+// Effect's schema-error seam: the catch `SchemaErrors` answers decode and
+// encode failures through, built by `HttpApiMiddleware.layerSchemaErrorTransform`.
+class SchemaErrorTransform extends HttpApiMiddleware.Service<SchemaErrorTransform>()(
+  "effect-jsonapi/SchemaErrors/Transform",
+  { error: BadRequest.wire },
+) {}
+
+const schemaErrorTransformLayer = HttpApiMiddleware.layerSchemaErrorTransform(
+  SchemaErrorTransform,
+  (error, { endpoint }) => transformSchemaError(endpoint, error),
+);
+
+const schemaErrorsMiddleware = (
+  layer: SchemaErrorsPolicy,
+  transform: typeof SchemaErrorTransform.Service,
+): typeof SchemaErrors.Service => {
   const served = servedPolicy(layer);
   // Untraced: the middleware's span surface is `Span.schemaError` alone.
   return Effect.fnUntraced(function* (requested, { endpoint, group }) {
@@ -1708,14 +1734,11 @@ const schemaErrorsMiddleware = (layer: SchemaErrorsPolicy): typeof SchemaErrors.
     const sparse = Effect.flatMap(httpEffect, (response) =>
       applySparseFieldsets(response, fields, sparseFieldsets),
     );
-    return yield* Effect.catchFilter(
+    return yield* transform(
       checkLinkage
         ? Effect.flatMap(sparse, (response) => checkWireLinkage(response, fields))
         : sparse,
-      Filter.make((error) =>
-        HttpApiError.HttpApiSchemaError.is(error) ? Result.succeed(error) : Result.fail(error),
-      ),
-      (error) => transformSchemaError(endpoint, error),
+      { endpoint, group },
     );
   });
 };
