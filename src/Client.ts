@@ -1117,12 +1117,15 @@ export type LooseInput<T> = { readonly [K in keyof T]?: T[K] };
  * @since 0.16.0
  * @category utils
  */
-export const stripUndefined = <T extends object>(
+export function stripUndefined<T extends object>(
   input: T,
-): { readonly [K in keyof T]: Exclude<T[K], undefined> } =>
-  R.fromEntries(R.toEntries(input).filter(([, value]) => value !== undefined)) as {
-    readonly [K in keyof T]: Exclude<T[K], undefined>;
-  };
+): { readonly [K in keyof T]: Exclude<T[K], undefined> };
+// Erased over the input's keys; the overload names them.
+export function stripUndefined(
+  input: R.ReadonlyRecord<string, unknown>,
+): R.ReadonlyRecord<string, unknown> {
+  return R.fromEntries(R.toEntries(input).filter(([, value]) => value !== undefined));
+}
 
 /**
  * A decoder for a loose call-site input: strips `undefined` members, then
@@ -1194,6 +1197,8 @@ export interface LinkedResource {
   readonly relationships?: R.ReadonlyRecord<string, unknown>;
 }
 
+const isRef = Schema.is(Schema.Struct({ type: Schema.String, id: Schema.String }));
+
 /** The refs one relationship key carries: `[]` for absent, `null` or empty linkage. */
 const refsOf = (
   resource: LinkedResource,
@@ -1203,10 +1208,7 @@ const refsOf = (
   if (!P.isObject(linkage)) return [];
   const data = linkage["data"];
   if (!P.isObjectOrArray(data)) return [];
-  return (Array.isArray(data) ? data : [data]) as ReadonlyArray<{
-    readonly type: string;
-    readonly id: string;
-  }>;
+  return Arr.filter(Arr.ensure<unknown>(data), isRef);
 };
 
 const lookup = (
@@ -1276,21 +1278,25 @@ export type PathTarget<Res extends Any, Path> = Path extends `${infer Head}.${in
  * @since 0.16.0
  * @category accessors
  */
-export const related = <Res extends Any, const K extends RelationshipName<Res>>(
+export function related<Res extends Any, const K extends RelationshipName<Res>>(
   resource: Res,
   data: LinkedResource,
   key: K,
   index: IncludedIndex,
-): Related<Res, K> => {
+): Related<Res, K>;
+// Erased: the values in the index are the target's decoded resources, and the
+// definition says which type each key resolves to, as `Related` does.
+export function related(
+  resource: Any,
+  data: LinkedResource,
+  key: string,
+  index: IncludedIndex,
+): ReadonlyArray<IncludedResource> | Option.Option<IncludedResource> {
   const resolved = data === undefined ? [] : lookup(refsOf(data, key), index);
-  // The values in the index are the target's decoded resources; the
-  // definition says which type each key resolves to.
-  return (
-    Option.exists(R.get(relationships(resource), key), Relationship.isToOne)
-      ? Arr.head(resolved)
-      : resolved
-  ) as Related<Res, K>;
-};
+  return Option.exists(R.get(relationships(resource), key), Relationship.isToOne)
+    ? Arr.head(resolved)
+    : resolved;
+}
 
 /**
  * Resolves a dotted include path — the two-hop `authors.contributor` shape,
@@ -1302,12 +1308,20 @@ export const related = <Res extends Any, const K extends RelationshipName<Res>>(
  * @since 0.16.0
  * @category accessors
  */
-export const walk = <Res extends Any, const P extends IncludePathsTo<Res, 3>>(
-  _resource: Res,
+export function walk<Res extends Any, const P extends IncludePathsTo<Res, 3>>(
+  resource: Res,
   data: LinkedResource,
   path: P,
   index: IncludedIndex,
-): ReadonlyArray<PathTarget<Res, P>["Type"]> => {
+): ReadonlyArray<PathTarget<Res, P>["Type"]>;
+// Erased: each hop resolves through the index to the decoded resources the
+// path's last segment targets, as `PathTarget` names.
+export function walk(
+  _resource: Any,
+  data: LinkedResource,
+  path: string,
+  index: IncludedIndex,
+): ReadonlyArray<LinkedResource> {
   const roots: ReadonlyArray<LinkedResource> = data === undefined ? [] : [data];
   const level = Arr.reduce(path.split("."), roots, (parents, segment) => {
     const seen = MutableHashSet.empty<string>();
@@ -1320,8 +1334,8 @@ export const walk = <Res extends Any, const P extends IncludePathsTo<Res, 3>>(
       }),
     );
   });
-  return level as ReadonlyArray<PathTarget<Res, P>["Type"]>;
-};
+  return level;
+}
 
 /**
  * What {@link hydrate} returns for a document over resource `Res`: the index of
