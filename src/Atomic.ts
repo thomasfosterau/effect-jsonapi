@@ -169,8 +169,10 @@ export interface ResourceRef<Res extends Any> extends Schema.Union<
  * @since 0.1.0
  * @category constructors
  */
-export const ResourceRef = <Res extends Any>(resource: Res): ResourceRef<Res> =>
-  Schema.Union([
+export function ResourceRef<Res extends Any>(resource: Res): ResourceRef<Res>;
+// Erased: the union is the two ref structs `ResourceRef` spells.
+export function ResourceRef(resource: Any): Schema.Top {
+  return Schema.Union([
     Schema.Struct({
       type: Schema.tag(resource.type),
       id: resource.Id,
@@ -183,7 +185,8 @@ export const ResourceRef = <Res extends Any>(resource: Res): ResourceRef<Res> =>
       meta: Schema.optionalKey(AnyMeta),
       relationship: Schema.optionalKey(Schema.Never),
     }),
-  ]) as ResourceRef<Res>;
+  ]);
+}
 
 /**
  * A ref to one of a resource's relationships — the target of relationship
@@ -226,10 +229,13 @@ export type RelationshipTag<Res extends Any, K extends string> =
  * @since 0.1.0
  * @category constructors
  */
-export const RelationshipRef = <Res extends Any, const K extends RelationshipName<Res>>(
+export function RelationshipRef<Res extends Any, const K extends RelationshipName<Res>>(
   resource: Res,
   relationship: K,
-): RelationshipRef<Res, K> => {
+): RelationshipRef<Res, K>;
+// Erased: the union is the two ref structs `RelationshipRef` spells, its tag
+// decoding to `relationship` and encoding to its wire name.
+export function RelationshipRef(resource: Any, relationship: string): Schema.Top {
   const wire = memberNames(resource)[relationship];
   const tag =
     wire === undefined
@@ -239,13 +245,11 @@ export const RelationshipRef = <Res extends Any, const K extends RelationshipNam
           () => wire,
           () => ({}),
         );
-  // SAFETY: `tag` decodes to `relationship` and encodes to its wire name,
-  // which is what `RelationshipTag` types.
   return Schema.Union([
     Schema.Struct({ type: Schema.tag(resource.type), id: resource.Id, relationship: tag }),
     Schema.Struct({ type: Schema.tag(resource.type), lid: Schema.String, relationship: tag }),
-  ]) as never;
-};
+  ]);
+}
 
 // ---------------------------------------------------------------------------
 // Relationship linkage inside operations (refs may be lid-based)
@@ -484,13 +488,16 @@ export interface OperationOptions<ClientId extends false | ClientIdPresence = fa
  * @since 0.1.0
  * @category schemas
  */
-export const AddOperation = <
+export function AddOperation<
   Res extends Any,
   const ClientId extends false | ClientIdPresence = false,
->(
-  resource: Res,
-  options?: OperationOptions<ClientId>,
-): AddOperation<Res, ClientId> => {
+>(resource: Res, options?: OperationOptions<ClientId>): AddOperation<Res, ClientId>;
+// Erased: the struct has exactly the fields `AddDataFields` names for its
+// `ClientId`.
+export function AddOperation(
+  resource: Any,
+  options?: OperationOptions<false | ClientIdPresence>,
+): Schema.Top {
   const cap = maxUndeclaredMemberErrorsOf("AddOperation", resource);
   const { required, struct } = addRelationshipMembers(resource, cap);
   const fields = {
@@ -506,8 +513,6 @@ export const AddOperation = <
     relationships: required ? struct : Schema.optionalKey(struct),
   };
   const clientId = options?.clientId ?? false;
-  // SAFETY: the struct built here has exactly the fields `AddDataFields`
-  // names for this `ClientId`.
   return Schema.Struct({
     op: Schema.tag("add"),
     data:
@@ -521,8 +526,8 @@ export const AddOperation = <
             id: clientId === "required" ? resource.Id : Schema.optionalKey(resource.Id),
           }),
     meta: Schema.optionalKey(AnyMeta),
-  }) as never;
-};
+  });
+}
 
 /**
  * An `update` operation: updates a resource. The target is named by the
@@ -565,7 +570,9 @@ export interface UpdateOperation<Res extends Any> extends Schema.Struct<{
  * @since 0.1.0
  * @category schemas
  */
-export const UpdateOperation = <Res extends Any>(resource: Res): UpdateOperation<Res> => {
+export function UpdateOperation<Res extends Any>(resource: Res): UpdateOperation<Res>;
+// Erased: the struct is the one `UpdateOperation` spells.
+export function UpdateOperation(resource: Any): Schema.Top {
   const cap = maxUndeclaredMemberErrorsOf("UpdateOperation", resource);
   return Schema.Struct({
     op: Schema.tag("update"),
@@ -580,8 +587,8 @@ export const UpdateOperation = <Res extends Any>(resource: Res): UpdateOperation
       relationships: Schema.optionalKey(updateRelationshipFields(resource, cap)),
     }),
     meta: Schema.optionalKey(AnyMeta),
-  }) as UpdateOperation<Res>;
-};
+  });
+}
 
 /**
  * A `remove` operation: deletes the resource targeted by `ref`.
@@ -751,6 +758,14 @@ export interface ResourceOperations<
   };
 }
 
+// `operationsFor`'s result with its resource erased.
+interface ErasedOperations {
+  readonly add: Schema.Top;
+  readonly update: Schema.Top;
+  readonly remove: Schema.Top;
+  readonly relationships: R.ReadonlyRecord<string, R.ReadonlyRecord<string, Schema.Top>>;
+}
+
 /**
  * Derives the full set of operations for a resource: resource-level
  * add / update / remove plus the operations of each of its relationships.
@@ -786,16 +801,18 @@ export interface ResourceOperations<
  * @since 0.1.0
  * @category constructors
  */
-export const operationsFor = <
+export function operationsFor<
   Res extends Any,
   const ClientId extends false | ClientIdPresence = false,
->(
-  resource: Res,
-  options?: OperationOptions<ClientId>,
-): ResourceOperations<Res, ClientId> => {
+>(resource: Res, options?: OperationOptions<ClientId>): ResourceOperations<Res, ClientId>;
+// Erased over the relationship keys and operations, which the overload names.
+export function operationsFor(
+  resource: Any,
+  options?: OperationOptions<false | ClientIdPresence>,
+): ErasedOperations {
   const relationships: Record<string, Record<string, Schema.Top>> = {};
   Arr.forEach(R.toEntries(resource.relationships), ([key, descriptor]) => {
-    const ref = RelationshipRef(resource, key as RelationshipName<Res>);
+    const ref = RelationshipRef(resource, key);
     if (Relationship.isToOne(descriptor)) {
       relationships[key] = {
         update: Schema.Struct({
@@ -826,8 +843,8 @@ export const operationsFor = <
     update: UpdateOperation(resource),
     remove: RemoveOperation(resource),
     relationships,
-  } as ResourceOperations<Res, ClientId>;
-};
+  };
+}
 
 // ---------------------------------------------------------------------------
 // The operation union and the request document
@@ -1090,7 +1107,7 @@ export interface ResultDocument<
  * @since 0.1.0
  * @category schemas
  */
-export const ResultDocument = <
+export function ResultDocument<
   const Resources extends ReadonlyArray<Any>,
   M extends Schema.Top = typeof AnyMeta,
 >(
@@ -1098,13 +1115,19 @@ export const ResultDocument = <
   options?: {
     readonly meta?: M;
   },
-): ResultDocument<Resources[number], M> =>
-  Schema.Struct({
+): ResultDocument<Resources[number], M>;
+// Erased: the struct is the one `ResultDocument` spells.
+export function ResultDocument(
+  resources: ReadonlyArray<Any>,
+  options?: { readonly meta?: Schema.Top },
+): Schema.Top {
+  return Schema.Struct({
     "atomic:results": Schema.Array(Result(resources)),
     links: Schema.optionalKey(TopLevelLinks),
-    meta: Schema.optionalKey((options?.meta ?? AnyMeta) as M),
+    meta: Schema.optionalKey(options?.meta ?? AnyMeta),
     jsonapi: Schema.optionalKey(JsonApiObject),
   });
+}
 
 // ---------------------------------------------------------------------------
 // Operation value constructors (client side)
@@ -1112,6 +1135,17 @@ export const ResultDocument = <
 
 const targetRef = (type: string, target: string | { readonly lid: string }): RefValue =>
   P.isString(target) ? { type, id: target } : { type, lid: target.lid };
+
+// An operation value with its resource erased, which the constructors'
+// overloads type per resource.
+interface OperationValue {
+  readonly op: "add" | "update" | "remove";
+  readonly data?: unknown;
+  readonly ref?: R.ReadonlyRecord<string, unknown>;
+  readonly meta?: MetaValue;
+}
+
+type OperationData = R.ReadonlyRecord<string, unknown>;
 
 /**
  * Builds an `add` operation value: creates a resource.
@@ -1149,16 +1183,23 @@ const targetRef = (type: string, target: string | { readonly lid: string }): Ref
  * @since 0.1.0
  * @category constructors
  */
-export const add = <Res extends Any>(
+export function add<Res extends Any>(
   resource: Res,
   data: Omit<AddOperation<Res>["Type"]["data"], "type">,
   options?: { readonly meta?: MetaValue },
-): AddOperation<Res>["Type"] =>
-  ({
+): AddOperation<Res>["Type"];
+// Erased: the value carries exactly the members its operation type names.
+export function add(
+  resource: Any,
+  data: OperationData,
+  options?: { readonly meta?: MetaValue },
+): OperationValue {
+  return {
     op: "add",
     data: { type: resource.type, ...data },
     ...definedMember("meta", options?.meta),
-  }) as AddOperation<Res>["Type"];
+  };
+}
 
 /**
  * Builds an `update` operation value: updates a resource (partial attributes).
@@ -1195,16 +1236,23 @@ export const add = <Res extends Any>(
  * @since 0.1.0
  * @category constructors
  */
-export const update = <Res extends Any>(
+export function update<Res extends Any>(
   resource: Res,
   data: Omit<UpdateOperation<Res>["Type"]["data"], "type">,
   options?: { readonly meta?: MetaValue },
-): UpdateOperation<Res>["Type"] =>
-  ({
+): UpdateOperation<Res>["Type"];
+// Erased: the value carries exactly the members its operation type names.
+export function update(
+  resource: Any,
+  data: OperationData,
+  options?: { readonly meta?: MetaValue },
+): OperationValue {
+  return {
     op: "update",
     data: { type: resource.type, ...data },
     ...definedMember("meta", options?.meta),
-  }) as UpdateOperation<Res>["Type"];
+  };
+}
 
 /**
  * Builds a `remove` operation value: deletes a resource by id — or by lid, for
@@ -1240,16 +1288,23 @@ export const update = <Res extends Any>(
  * @since 0.1.0
  * @category constructors
  */
-export const remove = <Res extends Any>(
+export function remove<Res extends Any>(
   resource: Res,
   target: string | { readonly lid: string },
   options?: { readonly meta?: MetaValue },
-): RemoveOperation<Res>["Type"] =>
-  ({
+): RemoveOperation<Res>["Type"];
+// Erased: the value carries exactly the members its operation type names.
+export function remove(
+  resource: Any,
+  target: string | { readonly lid: string },
+  options?: { readonly meta?: MetaValue },
+): OperationValue {
+  return {
     op: "remove",
     ref: targetRef(resource.type, target),
     ...definedMember("meta", options?.meta),
-  }) as RemoveOperation<Res>["Type"];
+  };
+}
 
 /**
  * The ref values accepted for a target resource: its typed identifier or a
@@ -1328,19 +1383,28 @@ export type UpdateRelationshipValue<Res extends Any, K extends RelationshipName<
  * @since 0.1.0
  * @category constructors
  */
-export const updateRelationship = <Res extends Any, const K extends RelationshipName<Res>>(
+export function updateRelationship<Res extends Any, const K extends RelationshipName<Res>>(
   resource: Res,
   target: string | { readonly lid: string },
   relationship: K,
   data: RelationshipDataValue<Res, K>,
   options?: { readonly meta?: MetaValue },
-): UpdateRelationshipValue<Res, K> =>
-  ({
+): UpdateRelationshipValue<Res, K>;
+// Erased: the value carries exactly the members its operation type names.
+export function updateRelationship<Data>(
+  resource: Any,
+  target: string | { readonly lid: string },
+  relationship: string,
+  data: Data,
+  options?: { readonly meta?: MetaValue },
+): OperationValue {
+  return {
     op: "update",
     ref: { ...targetRef(resource.type, target), relationship },
     data,
     ...definedMember("meta", options?.meta),
-  }) as UpdateRelationshipValue<Res, K>;
+  };
+}
 
 /**
  * The target resource of a to-many relationship key.
@@ -1661,9 +1725,6 @@ export const operationPointer = (index: number): string => `/atomic:operations/$
 // Operation discrimination (handler side)
 // ---------------------------------------------------------------------------
 
-const isOperationValue = (value: unknown): value is { readonly op: string } =>
-  P.isObject(value) && P.isString(value["op"]);
-
 /**
  * Type guard: does this operation target a relationship (rather than a
  * resource)? Relationship operations are the ones whose `ref` carries a
@@ -1711,8 +1772,7 @@ const isOperationValue = (value: unknown): value is { readonly op: string } =>
 export const isRelationshipOperation = <Op extends { readonly op: string }>(
   operation: Op,
 ): operation is Extract<Op, { readonly ref: { readonly relationship: string } }> => {
-  const ref = (operation as { readonly ref?: unknown }).ref;
-  return P.isObjectOrArray(ref) && "relationship" in ref;
+  return P.hasProperty(operation, "ref") && P.hasProperty(operation.ref, "relationship");
 };
 
 /**
@@ -1741,9 +1801,8 @@ export type TargetsResource<Op, Res extends Any> = Extract<Op, ResourceOperation
 
 const targetsResourceImpl = (operation: { readonly op: string }, resource: Any): boolean => {
   if (isRelationshipOperation(operation)) return false;
-  const data = (operation as { readonly data?: unknown }).data;
-  if (data !== undefined && P.isObjectOrArray(data) && !Array.isArray(data)) {
-    return (data as { readonly type?: unknown }).type === resource.type;
+  if (P.hasProperty(operation, "data") && P.isObject(operation.data)) {
+    return P.hasProperty(operation.data, "type") && operation.data.type === resource.type;
   }
   return (
     P.hasProperty(operation, "ref") &&
@@ -1808,12 +1867,14 @@ export function targetsResource<Op extends { readonly op: string }, Res extends 
   operation: Op,
   resource: Res,
 ): operation is TargetsResource<Op, Res>;
-export function targetsResource(...args: ReadonlyArray<unknown>) {
-  return isOperationValue(args[0])
+export function targetsResource(
+  ...args: readonly [resource: Any] | readonly [operation: { readonly op: string }, resource: Any]
+) {
+  return args.length === 2
     ? // data-first: (operation, resource)
-      targetsResourceImpl(args[0], args[1] as Any)
+      targetsResourceImpl(args[0], args[1])
     : // data-last: (resource) => (operation) => ...
-      (operation: { readonly op: string }) => targetsResourceImpl(operation, args[0] as Any);
+      (operation: { readonly op: string }) => targetsResourceImpl(operation, args[0]);
 }
 
 /**
@@ -1917,11 +1978,14 @@ export function targetsRelationship<
   Res extends Any,
   const K extends RelationshipName<Res>,
 >(operation: Op, resource: Res, relationship: K): operation is TargetsRelationship<Op, Res, K>;
-export function targetsRelationship(...args: ReadonlyArray<unknown>) {
-  return isOperationValue(args[0])
+export function targetsRelationship(
+  ...args:
+    | readonly [resource: Any, relationship: string]
+    | readonly [operation: { readonly op: string }, resource: Any, relationship: string]
+) {
+  return args.length === 3
     ? // data-first: (operation, resource, relationship)
-      targetsRelationshipImpl(args[0], args[1] as Any, args[2] as string)
+      targetsRelationshipImpl(args[0], args[1], args[2])
     : // data-last: (resource, relationship) => (operation) => ...
-      (operation: { readonly op: string }) =>
-        targetsRelationshipImpl(operation, args[0] as Any, args[1] as string);
+      (operation: { readonly op: string }) => targetsRelationshipImpl(operation, args[0], args[1]);
 }
