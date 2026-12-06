@@ -48,7 +48,7 @@ assertType<number>(decoded.limit);
 assertType<number>(decoded.offset);
 assertType<Option.Option<string>>(Option.fromUndefinedOr(decoded.q));
 assertType<Option.Option<ReadonlyArray<string>>>(Option.fromUndefinedOr(decoded.include));
-// @ts-expect-error — `sort` is the flat input's, decoded, not a string
+// rejects: `sort` is the flat input's, decoded, not a string
 assertType<string>(decoded.sort);
 
 // A handler config typed by the family's list query: the `list` op receives
@@ -62,7 +62,7 @@ assertType<Registry.Family>({
     ops: {
       list: (input) => {
         assertType<Option.Option<string>>(Option.fromUndefinedOr(input.q));
-        // @ts-expect-error — the input is the flat list type; `nope` is not a member
+        // rejects: the input is the flat list type; `nope` is not a member
         assertType<unknown>(input.nope);
         return Effect.succeed({ items: [], totalCount: 0 });
       },
@@ -77,7 +77,7 @@ ResourceHandlers.readOnly({
   listQuery,
   linkBase: Effect.succeed("https://example.test"),
   ops: {
-    // @ts-expect-error — `listQuery` decodes no `owner`; the op's input is not the family's
+    // rejects: `listQuery` decodes no `owner`; the op's input is not the family's
     list: (input: { readonly owner: string }) => Effect.succeed({ items: [], totalCount: 0 }),
     get: (id: PersonId) => Effect.succeed(Person.make({ id, attributes: { name: "Ada" } })),
   },
@@ -87,7 +87,7 @@ ResourceHandlers.readOnly({
 const readOnly = Group.flatReadOnly({ resource: Person, list: ListPeople });
 declare const readOnlyDecoded: typeof readOnly.listQuery.Type;
 assertType<Option.Option<string>>(Option.fromUndefinedOr(readOnlyDecoded.q));
-// @ts-expect-error — a filter must name a field of the list input
+// rejects: a filter must name a field of the list input
 Group.flatReadOnly({ resource: Person, list: ListPeople, filters: ["nope"] });
 
 // ── HandlersFor success-channel checking ────────────────────────────
@@ -99,7 +99,7 @@ assertType<{ readonly type: "people"; readonly id: string }>(document.data);
 // Every handler name the group declares is required, and nothing else.
 type Names = Registry.EndpointNames<G>;
 assertType<ReadonlyArray<Names>>(["list", "get", "create", "update", "delete"]);
-// @ts-expect-error — not an endpoint of the group
+// rejects: not an endpoint of the group
 assertType<Names>("restore");
 
 // A handler whose success matches the endpoint's document type-checks…
@@ -120,20 +120,20 @@ assertType<Registry.FamilyFor<G>>({
   group: "people",
   handlers: {
     ...okFamily.handlers,
-    // @ts-expect-error — `data` must be a `people` resource, not a bare string
+    // rejects: `data` must be a `people` resource, not a bare string
     get: () => Effect.succeed({ data: "nope" }),
   },
 });
 
 // …nor one that names the wrong group or drops an endpoint.
 assertType<Registry.FamilyFor<G>>({
-  // @ts-expect-error — the group identifier is the resource type
+  // rejects: the group identifier is the resource type
   group: "persons",
   handlers: okFamily.handlers,
 });
 assertType<Registry.FamilyFor<G>>({
   group: "people",
-  // @ts-expect-error — `delete` is missing
+  // rejects: `delete` is missing
   handlers: {
     list: okFamily.handlers.list,
     get: okFamily.handlers.get,
@@ -204,7 +204,7 @@ const hiding = Group.flat({
 type H = typeof hiding.group;
 declare const hiddenCreated: Registry.EndpointSuccess<H, "create">;
 assertType<"people">(hiddenCreated.data.type);
-// @ts-expect-error — the success may carry no attributes; narrow on `"attributes" in data` first
+// rejects: the success may carry no attributes; narrow on `"attributes" in data` first
 assertType<string>(hiddenCreated.data.attributes.name);
 // …while `get` keeps the full document: a hidden resource is still a 404 there.
 declare const hiddenGot: Registry.EndpointSuccess<H, "get">;
@@ -213,7 +213,7 @@ assertType<string>(hiddenGot.data.attributes.name);
 // A handler set answering hidden writes satisfies the group that declares them…
 assertType<Registry.FamilyFor<H>>({ group: "people", handlers: hidingHandlers });
 // …and not one that doesn't, whose writes would fail to encode the identifier document.
-// @ts-expect-error — `create` / `update` may answer a document `G` does not declare
+// rejects: `create` / `update` may answer a document `G` does not declare
 assertType<Registry.FamilyFor<G>>({ group: "people", handlers: hidingHandlers });
 
 // A write result's `version` is `unknown`: an operation answering a `version`
@@ -232,6 +232,6 @@ ResourceHandlers.make({
   listQuery,
   linkBase: Effect.succeed("https://example.test"),
   ops: hidingOps,
-  // @ts-expect-error — the committed document names the resource's type
+  // rejects: the committed document names the resource's type
   hiddenWrite: { type: "persons", when: () => true },
 });

@@ -170,16 +170,6 @@ export default defineConfig({
         files: ["**/*.types.ts"],
         rules: {
           "eslint/no-unused-vars": "off",
-          "effect/avoid-ts-ignore": "off",
-        },
-      },
-      // effect's `HttpApiEndpoint` constructors guard `error` with a deferred,
-      // unexported conditional type (`ErrorNoStream`) no generic error list
-      // can satisfy, so each call carries an expect-error directive.
-      {
-        files: ["src/Endpoint.ts"],
-        rules: {
-          "effect/avoid-ts-ignore": "off",
         },
       },
       // Run in bare Node, outside any Effect runtime.
@@ -189,6 +179,7 @@ export default defineConfig({
           "test/fixtures/**",
           "test/entry-points.test.ts",
           "test/declaration-emit.test.ts",
+          "test/typecheck.ts",
         ],
         rules: {
           "effect/avoid-node-imports": "off",
@@ -251,8 +242,9 @@ export default defineConfig({
         ],
         cache: false,
       },
+      // `tsc`, holding the type-level tests to their `// rejects` markers.
       typecheck: {
-        command: "tsc -p tsconfig.json",
+        command: "node test/typecheck.ts tsconfig.json",
         cache: {
           input: cacheInputs,
           output: [],
@@ -260,7 +252,7 @@ export default defineConfig({
       },
       // test/emitted/ against the built declarations consumers see.
       "typecheck:dist": {
-        command: "tsc -p tsconfig.dist.json",
+        command: "node test/typecheck.ts tsconfig.dist.json",
         dependsOn: ["build"],
         cache: {
           input: [...cacheInputs, "dist/**"],

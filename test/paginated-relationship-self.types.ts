@@ -4,10 +4,10 @@
  * exactly as before the option existed; `false`, the value has no `self`
  * member; anything else is rejected.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every binding is exported so an
- * unused-local error can never stand in for the assertion an
- * `@ts-expect-error` expects.
+ * unused-local error can never stand in for the assertion a
+ * `// rejects` expects.
  */
 import * as Schema from "effect/Schema";
 import { Handlers, Relationship, Resource } from "@thomasfosterau/effect-jsonapi";
@@ -27,7 +27,7 @@ const Person = Resource.make("people", {
 const byDefault = Handlers.paginatedRelationship("people", "9", "articles");
 const defaultSelf: string = byDefault.links.self;
 // An explicit `undefined` is not "omitted": leave the key out instead.
-// @ts-expect-error `self` takes a string or `false`, not `undefined`
+// rejects: `self` takes a string or `false`, not `undefined`
 export const explicitUndefined = Handlers.paginatedRelationship("people", "9", "articles", {
   self: undefined,
 });
@@ -44,14 +44,14 @@ const customSelf: string = custom.links.self;
 // ---------------------------------------------------------------------------
 
 const optedOut = Handlers.paginatedRelationship("people", "9", "articles", { self: false });
-// @ts-expect-error -- `self: false` leaves `self` out of the value's `links`
+// rejects: `self: false` leaves `self` out of the value's `links`
 const optedOutSelf: string = optedOut.links.self;
 const optedOutRelated: string = optedOut.links.related;
 
 // A `self` only known at runtime gives the union of both shapes.
 const maybe = (declared: boolean): string | false => (declared ? "/custom" : false);
 const either = Handlers.paginatedRelationship("people", "9", "articles", { self: maybe(true) });
-// @ts-expect-error -- the value might carry no `self`
+// rejects: the value might carry no `self`
 const eitherSelf: string = either.links.self;
 const eitherRelated: string = either.links.related;
 
@@ -59,9 +59,9 @@ const eitherRelated: string = either.links.related;
 // Only a string, `false` or `undefined` is accepted
 // ---------------------------------------------------------------------------
 
-// @ts-expect-error -- `true` is not an option: omit `self` for the default link
+// rejects: `true` is not an option: omit `self` for the default link
 const selfTrue = Handlers.paginatedRelationship("people", "9", "articles", { self: true });
-// @ts-expect-error -- `self` is a path string, not a number
+// rejects: `self` is a path string, not a number
 const selfNumber = Handlers.paginatedRelationship("people", "9", "articles", { self: 1 });
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
  * native optional), and a later drift in either fails here.
  *
  * The members that were `?: T | undefined` are now the wire's own `?: T` (as
- * `Schema.optionalKey` decodes them), which the `@ts-expect-error` cases pin:
+ * `Schema.optionalKey` decodes them), which the `// rejects` cases pin:
  * a decoded document still assigns, an explicit `undefined` does not.
  *
  * Type-checked by `tsconfig.json`; never executed.
@@ -153,10 +153,10 @@ export const relationshipObjectData =
 // `RelationshipObject` / `ResourceLike` members are native optionals: an
 // absent member is left out, not forwarded as `undefined`.
 export const relationshipObject: Assemble.RelationshipObject = { data: null };
-// @ts-expect-error -- an explicit `undefined` is not a wire value
+// rejects: an explicit `undefined` is not a wire value
 export const relationshipObjectUndefined: Assemble.RelationshipObject = { meta: undefined };
 export const resourceLike: Assemble.ResourceLike = { type: "t", id: "1", attributes: {} };
-// @ts-expect-error -- an explicit `undefined` is not a wire value
+// rejects: an explicit `undefined` is not a wire value
 export const resourceLikeUndefined: Assemble.ResourceLike = {
   type: "t",
   id: "1",
@@ -190,6 +190,6 @@ const HydrateDocument = Schema.Struct({
 export const hydrateDocument =
   assertTrue<Types.Equals<Parameters<typeof Client.hydrate>[1], typeof HydrateDocument.Type>>();
 
-// @ts-expect-error -- an explicit `undefined` is not a wire value
+// rejects: an explicit `undefined` is not a wire value
 export const documentMembersUndefined: Client.DocumentMembers = { meta: undefined };
 export const totalCountOfNothing = Client.readTotalCount();

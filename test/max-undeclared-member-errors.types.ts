@@ -8,11 +8,11 @@
  *     carries it optionally, so a hand-rolled `Any` need not supply it. A
  *     `Resource.family` reads its base's (`undefined` with no base).
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with the negative control that
  * shows the error is the option's and not the call's. Every binding is
- * exported so an unused-local error can never stand in for the assertion an
- * `@ts-expect-error` expects.
+ * exported so an unused-local error can never stand in for the assertion a
+ * `// rejects` expects.
  */
 import * as Schema from "effect/Schema";
 import { Resource } from "@thomasfosterau/effect-jsonapi";
@@ -37,18 +37,18 @@ export const Open = Resource.make("open", {
 // An explicit `undefined` is refused: a caller forwarding its own optional
 // option leaves the key out when it is absent.
 export const forwarded = (cap?: number) =>
-  // @ts-expect-error -- `maxUndeclaredMemberErrors` takes a number, not `undefined`
+  // rejects: `maxUndeclaredMemberErrors` takes a number, not `undefined`
   Resource.make("forwarded", { attributes, maxUndeclaredMemberErrors: cap });
 
-// @ts-expect-error -- the cap is a number, not a numeric string
+// rejects: the cap is a number, not a numeric string
 export const stringCap = Resource.make("strings", { attributes, maxUndeclaredMemberErrors: "12" });
 
 export const Extended = Resource.extend(Capped, "extended", { maxUndeclaredMemberErrors: 4 });
 export const extendForwarded = (cap?: number) =>
-  // @ts-expect-error -- as on `make`: no explicit `undefined`
+  // rejects: as on `make`: no explicit `undefined`
   Resource.extend(Capped, "extended", { maxUndeclaredMemberErrors: cap });
 export const extendString = Resource.extend(Capped, "extended", {
-  // @ts-expect-error -- `extend` takes the same option, with the same type
+  // rejects: `extend` takes the same option, with the same type
   maxUndeclaredMemberErrors: true,
 });
 
@@ -60,7 +60,7 @@ export const resolved: Equals<typeof Capped.maxUndeclaredMemberErrors, number> =
 export const inherited: Equals<typeof Extended.maxUndeclaredMemberErrors, number> = true;
 // Optional on `Any`, and a number when present.
 export const onAny: Equals<Required<Resource.Any>["maxUndeclaredMemberErrors"], number> = true;
-// @ts-expect-error -- a definition's cap is resolved: never `undefined`
+// rejects: a definition's cap is resolved: never `undefined`
 export const neverUndefined: typeof Capped.maxUndeclaredMemberErrors = undefined;
 export const Family = Resource.family(Capped, [Extended]);
 export const onFamily: Equals<typeof Family.maxUndeclaredMemberErrors, number> = true;

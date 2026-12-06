@@ -7,11 +7,11 @@
  *     *response* — is not a request part: `schemaError` and
  *     `schemaErrorDocument` refuse it, and a request body is `"Payload"`.
  *
- * This file is type-checked by the `typecheck` task; the `@ts-expect-error`
+ * This file is type-checked by the `typecheck` task; the `// rejects`
  * annotations are the assertions, each paired with the negative control that
  * shows the error is the part's and not the call's. Every binding is exported
- * so an unused-local error can never stand in for the assertion an
- * `@ts-expect-error` expects.
+ * so an unused-local error can never stand in for the assertion a
+ * `// rejects` expects.
  */
 import * as Schema from "effect/Schema";
 import { Middleware } from "@thomasfosterau/effect-jsonapi";
@@ -31,7 +31,7 @@ declare const issue: Schema.SchemaError;
 export const payloadError = Middleware.schemaError("Payload");
 export const payloadDocument = Middleware.schemaErrorDocument("Payload", issue);
 
-// @ts-expect-error -- `"Body"` names HttpApi's response encoding, not a request part
+// rejects: `"Body"` names HttpApi's response encoding, not a request part
 export const bodyError = Middleware.schemaError("Body");
-// @ts-expect-error -- `"Body"` names HttpApi's response encoding, not a request part
+// rejects: `"Body"` names HttpApi's response encoding, not a request part
 export const bodyDocument = Middleware.schemaErrorDocument("Body", issue);

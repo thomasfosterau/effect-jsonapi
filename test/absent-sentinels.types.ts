@@ -14,7 +14,7 @@
  *   compile error at the call, never silently read as a given value. Omit the
  *   key (or the type argument), or pass `never` as the type argument.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with a positive control.
  */
 import * as Schema from "effect/Schema";
@@ -72,9 +72,9 @@ export const pagedListQuery: Types.Equals<QueryOf<typeof pagedList>, PagedSearch
 const grammarList = Endpoint.list(Article, { filter: true });
 export const grammarListQuery: Types.Equals<QueryKeys<typeof grammarList>, "filter"> = true;
 
-// @ts-expect-error an explicit `undefined` page is no longer "absent": omit the key
+// rejects: an explicit `undefined` page is no longer "absent": omit the key
 export const undefinedPage = Endpoint.list(Article, { page: undefined });
-// @ts-expect-error likewise `filter`
+// rejects: likewise `filter`
 export const undefinedFilter = Endpoint.list(Article, { filter: undefined });
 
 // ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ const bareLinkage = Endpoint.getRelationship(Article, "comments");
 export const bareLinkageQuery: Types.Equals<QueryKeys<typeof bareLinkage>, never> = true;
 const pagedLinkage = Endpoint.getRelationship(Article, "comments", { page: Query.Page.Offset });
 export const pagedLinkageQuery: Types.Equals<QueryOf<typeof pagedLinkage>, Paged> = true;
-// @ts-expect-error an explicit `undefined` page is no longer "absent": omit the key
+// rejects: an explicit `undefined` page is no longer "absent": omit the key
 export const undefinedLinkagePage = Endpoint.getRelationship(Article, "comments", {
   page: undefined,
 });
@@ -166,7 +166,7 @@ export const perEndpointLinkage: Types.Equals<
   Paged
 > = true;
 
-// @ts-expect-error an explicit `undefined` page is no longer "absent": omit the key
+// rejects: an explicit `undefined` page is no longer "absent": omit the key
 export const undefinedGroupPage = Group.resource(Article, { page: undefined });
 
 // The published type-level aliases take `never` for an absent page / filter
@@ -202,7 +202,7 @@ export type UndefinedPage = Endpoint.ResourceEndpoints<
   true,
   true,
   true,
-  // @ts-expect-error …and no longer `undefined`
+  // rejects: …and no longer `undefined`
   undefined,
   never,
   ArticleMeta
@@ -235,7 +235,7 @@ export const surfacedFlatIncluded: Types.Equals<
   IncludedOf<(typeof surfacedFlat)["endpoints"]["get"]>["type"],
   "comments"
 > = true;
-// @ts-expect-error an explicit `undefined` surface is no longer "absent": omit the key
+// rejects: an explicit `undefined` surface is no longer "absent": omit the key
 export const undefinedSurface = Group.flatReadOnly({
   resource: Article,
   list: ListArticles,
@@ -261,7 +261,7 @@ export const givenSelf: Types.Equals<
   typeof pathSelf,
   { readonly links: { readonly self: string; readonly related: string } }
 > = true;
-// @ts-expect-error `undefined` is no longer a `self` type argument: omit it
+// rejects: `undefined` is no longer a `self` type argument: omit it
 export const undefinedSelf = Handlers.paginatedRelationship<undefined>("people", "9", "articles");
 
 // ---------------------------------------------------------------------------
@@ -270,9 +270,9 @@ export const undefinedSelf = Handlers.paginatedRelationship<undefined>("people",
 
 export const offHeaders: Types.Equals<Idempotency.HeadersFor<false>, never> = true;
 export const absentHeaders: Types.Equals<Idempotency.HeadersFor<never>, never> = true;
-// @ts-expect-error `undefined` is no longer the "off" option: pass `false` or `never`
+// rejects: `undefined` is no longer the "off" option: pass `false` or `never`
 export type UndefinedHeaders = Idempotency.HeadersFor<undefined>;
-// @ts-expect-error likewise for `Applied`
+// rejects: likewise for `Applied`
 export type UndefinedApplied = Idempotency.Applied<typeof bareList, undefined>;
 
 // ---------------------------------------------------------------------------
@@ -286,7 +286,7 @@ export const everyPathType: Types.Equals<
 > = true;
 const shallow = Query.Include(Article, { paths: ["author"] });
 export const shallowType: Types.Equals<(typeof shallow)["Type"], ReadonlyArray<"author">> = true;
-// @ts-expect-error `undefined` is no longer an `options` type argument: omit it
+// rejects: `undefined` is no longer an `options` type argument: omit it
 export const undefinedInclude = Query.Include<typeof Article, undefined>(Article);
 
 // ---------------------------------------------------------------------------
@@ -303,7 +303,7 @@ const cleared = Resource.attribute(Schema.String, { clearable: true });
 export const nullableDefaultsClearable: Types.Equals<ClearableOf<typeof nullable>, true> = true;
 export const plainDefaultsNotClearable: Types.Equals<ClearableOf<typeof plain>, false> = true;
 export const givenClearable: Types.Equals<ClearableOf<typeof cleared>, true> = true;
-// @ts-expect-error an explicit `undefined` clearable is no longer "absent": omit the key
+// rejects: an explicit `undefined` clearable is no longer "absent": omit the key
 export const undefinedClearable = Resource.attribute(Schema.String, { clearable: undefined });
 
 // ---------------------------------------------------------------------------
@@ -325,7 +325,7 @@ export const absentCustom: Types.Equals<
   Resource.ExtendedId<Id<"nodes">, "editors", false>,
   Id<"editors">
 > = true;
-// @ts-expect-error `undefined` is no longer the absent `Custom` argument: omit it or pass `never`
+// rejects: `undefined` is no longer the absent `Custom` argument: omit it or pass `never`
 export type UndefinedCustom = Resource.ExtendedId<Id<"nodes">, "editors", false, undefined>;
 
 // ---------------------------------------------------------------------------
@@ -349,5 +349,5 @@ export const namedPolymorphicParams: Types.Equals<
   HttpApiEndpoint.Params<typeof namedNode>["Type"],
   { readonly id: typeof Editor.Id.Type | typeof Owner.Id.Type }
 > = true;
-// @ts-expect-error `undefined` is no longer the absent `Base` argument: omit it
+// rejects: `undefined` is no longer the absent `Base` argument: omit it
 export type UndefinedBase = Resource.Family<"named", readonly [typeof Editor], undefined>;

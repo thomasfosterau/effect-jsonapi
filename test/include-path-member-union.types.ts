@@ -11,8 +11,8 @@
  * member does not declare reaches nothing for that member, and still reaches
  * the target of every member that does declare it.
  *
- * This file is type-checked by `tsconfig.json`; the `Pin` tuples and the
- * `@ts-expect-error` annotations are the assertions. The runtime counterpart —
+ * This file is type-checked by `test/typecheck.ts`; the `Pin` tuples and the
+ * `// rejects` annotations are the assertions. The runtime counterpart —
  * the server neither admits nor sends a target reached only through a member's
  * `paginated` relationship — is the paginated-member cases of
  * `src/Endpoint.included.test.ts`, on fixtures of their own.
@@ -69,7 +69,7 @@ export const firstHop: [
 
 // Positive control for the negative one below.
 export const person: Resource.IncludedFor<Members, ["author"]> = Person;
-// @ts-expect-error -- `revisions` is reached only through Draft's paginated `author`
+// rejects: `revisions` is reached only through Draft's paginated `author`
 export const revision: Resource.IncludedFor<Members, ["author"]> = Revision;
 
 // ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ export const secondHop: [
 ] = [true, true, true];
 
 export const writer: Resource.IncludedFor<Hop2Members, ["author.employer"]> = Writer;
-// @ts-expect-error -- `archives` is reached only through Writer's paginated `employer`
+// rejects: `archives` is reached only through Writer's paginated `employer`
 export const archive: Resource.IncludedFor<Hop2Members, ["author.employer"]> = Archive;
 
 // ---------------------------------------------------------------------------
@@ -144,7 +144,7 @@ export const pastPaginatedHop: Pin<
 
 // Positive control for the negative one below.
 export const badge: Resource.IncludedFor<ReviewedMembers, ["author.reviewer"]> = Badge;
-// @ts-expect-error -- `reviewers` is reached only past Draft's paginated `author`
+// rejects: `reviewers` is reached only past Draft's paginated `author`
 export const reviewer: Resource.IncludedFor<ReviewedMembers, ["author.reviewer"]> = Reviewer;
 
 // ---------------------------------------------------------------------------
@@ -204,7 +204,7 @@ export const wideAllowList: [
 
 // Positive control for the negative one below.
 export const wideAuthor: Resource.IncludedFor<typeof Story, ReadonlyArray<string>> = Person;
-// @ts-expect-error -- `revisions` is reached only through the paginated `history`
+// rejects: `revisions` is reached only through the paginated `history`
 export const wideHistory: Resource.IncludedFor<typeof Story, ReadonlyArray<string>> = Revision;
 
 // ---------------------------------------------------------------------------
@@ -221,5 +221,5 @@ type NarrowedType = NonNullable<ReturnType<typeof narrowAuthor>["included"]>[num
 
 export const narrowed: Pin<NarrowedType, "people"> = true;
 // A branch on a type the server never sends no longer type-checks.
-// @ts-expect-error -- `revisions` is never in `included`: Draft's `author` is paginated
+// rejects: `revisions` is never in `included`: Draft's `author` is paginated
 export const neverSent: NarrowedType = "revisions";

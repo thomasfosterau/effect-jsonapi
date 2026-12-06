@@ -8,9 +8,9 @@
  * `.jsonapi` back off a built document never needs a cast, in either
  * direction.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every binding is exported so an unused-local
- * error can never stand in for the assertion an `@ts-expect-error` expects.
+ * error can never stand in for the assertion a `// rejects` expects.
  */
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -30,7 +30,7 @@ export const dataWithJsonapiVersion: Option.Option<string> = Option.fromUndefine
 );
 
 export const dataWithoutJsonapi = Handlers.data(article);
-// @ts-expect-error -- no `jsonapi` option was passed, so the return type has no `jsonapi` member
+// rejects: no `jsonapi` option was passed, so the return type has no `jsonapi` member
 export const dataMissingJsonapi = dataWithoutJsonapi.jsonapi;
 
 // ---------------------------------------------------------------------------
@@ -43,7 +43,7 @@ export const collectionWithJsonapiVersion: Option.Option<string> = Option.fromUn
 );
 
 export const collectionWithoutJsonapi = Handlers.collection([article]);
-// @ts-expect-error -- no `jsonapi` option was passed, so the return type has no `jsonapi` member
+// rejects: no `jsonapi` option was passed, so the return type has no `jsonapi` member
 export const collectionMissingJsonapi = collectionWithoutJsonapi.jsonapi;
 
 // ---------------------------------------------------------------------------
@@ -59,5 +59,5 @@ export const linkageWithJsonapiVersion: Option.Option<string> = Option.fromUndef
 );
 
 export const linkageWithoutJsonapi = Handlers.linkage({ type: "people", id: "9" });
-// @ts-expect-error -- no `jsonapi` option was passed, so the return type has no `jsonapi` member
+// rejects: no `jsonapi` option was passed, so the return type has no `jsonapi` member
 export const linkageMissingJsonapi = linkageWithoutJsonapi.jsonapi;

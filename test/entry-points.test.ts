@@ -138,6 +138,7 @@ const HTTP_TIER = [
   "internal/conformance/write.ts",
   "internal/declaredQuery.ts",
   "internal/define.ts",
+  "internal/endpoint.ts",
   "internal/erasedService.ts",
   "internal/errorMeta.ts",
   "internal/extensions.ts",

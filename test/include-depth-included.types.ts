@@ -14,7 +14,7 @@
  * endpoint that overrides `success` can declare it; the last sections pin it
  * to every endpoint's default here, a widened `include: boolean` included.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with a positive control.
  */
 import * as Schema from "effect/Schema";
@@ -123,7 +123,7 @@ assertType<
 // An allow-list reaches exactly its paths, beside the direct targets.
 export const allowList = Endpoint.get(Article, { include: { paths: ["comments"] } });
 assertType<Equals<IncludedOf<typeof allowList>, typeof Comment.Type>>(true);
-// @ts-expect-error -- `people` is on no path the allow-list legalises
+// rejects: `people` is on no path the allow-list legalises
 assertType<SuccessOf<typeof allowList>>(deepDocument);
 // Positive control: the direct target alone fits.
 assertType<SuccessOf<typeof allowList>>(shallowDocument);
@@ -236,11 +236,11 @@ assertType<SuccessOf<typeof plainEntryCollection>>(
   Handlers.collection([post], { included: [person] }),
 );
 assertType<SuccessOf<typeof plainEntryCollection>>(
-  // @ts-expect-error -- `revisions` is only behind `drafts.author`, a paginated relationship
+  // rejects: `revisions` is only behind `drafts.author`, a paginated relationship
   Handlers.collection([post], { included: [revision] }),
 );
 assertType<SuccessOf<typeof entryCollection>>(
-  // @ts-expect-error -- not under `include: true` either
+  // rejects: not under `include: true` either
   Handlers.collection([post], { included: [person, revision] }),
 );
 // Positive control: the include walk's `people` and `companies` fit.
@@ -305,7 +305,7 @@ assertType<Equals<HttpApiEndpoint.Success<typeof off>, HttpApiEndpoint.Success<t
   true,
 );
 assertType<Equals<IncludedOf<typeof plain>, typeof Comment.Type>>(true);
-// @ts-expect-error -- `people` is not a direct target, and no include path is on
+// rejects: `people` is not a direct target, and no include path is on
 assertType<SuccessOf<typeof plain>>(deepDocument);
 // Positive control: the direct target alone fits.
 assertType<SuccessOf<typeof plain>>(shallowDocument);
@@ -329,7 +329,7 @@ export const plainSearch = Endpoint.collection([Article, Person], {
 });
 // `Article.history` is paginated, so its `Revision` is not admitted.
 assertType<Equals<IncludedOf<typeof plainSearch>, typeof Comment.Type | typeof Company.Type>>(true);
-// @ts-expect-error -- `revisions` is reached only through a paginated relationship
+// rejects: `revisions` is reached only through a paginated relationship
 assertType<IncludedOf<typeof plainSearch>>(revision);
 
 export const plainNode = Endpoint.polymorphic(AnyNode);
@@ -424,17 +424,17 @@ export const forwardMembers = <const I extends Query.IncludeOption<typeof Articl
 // `included` in src/Include.ts before reordering them.
 const declared = Include.included({ comments: Include.nested(Comment, { author: Person }) });
 assertType<Equals<(typeof declared)["Type"], typeof Comment.Type | typeof Person.Type>>(true);
-// @ts-expect-error -- a resource without an `include` option is no declaration
+// rejects: a resource without an `include` option is no declaration
 Include.included(Article);
 // Positive control: with the option, it is the resource form.
 Include.included(Article, { include: false });
-// @ts-expect-error -- a declaration takes no `include` option
+// rejects: a declaration takes no `include` option
 Include.included({ comments: Comment }, { include: true });
-// @ts-expect-error -- an include path `Article` does not have
+// rejects: an include path `Article` does not have
 Include.included(Article, { include: { paths: ["author"] } });
-// @ts-expect-error -- another resource's surface
+// rejects: another resource's surface
 Include.included(Comment, { include: articleSurface });
-// @ts-expect-error -- a surface over none of the members
+// rejects: a surface over none of the members
 Include.included([Comment, Person], { include: articleSurface });
 
 // The members form under a declared surface: the surface's own union, which
@@ -464,7 +464,7 @@ export const surfaceSearch = Endpoint.collection([Article, Person], {
 assertType<Equals<(typeof surfaceSearchUnion)["Type"], IncludedOf<typeof surfaceSearch>>>(true);
 assertType<Equals<IncludedOf<typeof surfaceSearch>, IncludedOf<typeof plainSearch>>>(false);
 const company = Company.make({ id: Company.Id.make("2"), attributes: { name: "Acme" } });
-// @ts-expect-error -- `companies` is a direct target the surface never names
+// rejects: `companies` is a direct target the surface never names
 assertType<IncludedOf<typeof surfaceSearch>>(company);
 // Positive control: the members' direct targets admit it without a surface.
 assertType<IncludedOf<typeof plainSearch>>(company);
@@ -576,15 +576,15 @@ export const offSparseRevisions = Endpoint.collection([Article, Revision], {
   fields: true,
 });
 assertType<SuccessOf<typeof offSparseNode>>(
-  // @ts-expect-error -- `people` is not a direct target, and no include path is on
+  // rejects: `people` is not a direct target, and no include path is on
   Handlers.data(author, { included: [comment, sparsePerson] }),
 );
 assertType<SuccessOf<typeof offSparseList>>(
-  // @ts-expect-error -- as above
+  // rejects: as above
   Handlers.collection([article], { included: [comment, sparsePerson] }),
 );
 assertType<SuccessOf<typeof offSparseRevisions>>(
-  // @ts-expect-error -- as above
+  // rejects: as above
   Handlers.collection([article], { included: [comment, sparsePerson] }),
 );
 // The `fields[TYPE]` keys a widened `include` declares are what either value

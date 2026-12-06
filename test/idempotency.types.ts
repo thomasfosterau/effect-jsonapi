@@ -7,7 +7,7 @@
  * an api carrying an idempotent endpoint cannot be built without a store. An
  * endpoint that does not opt in must be unchanged.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions.
  */
 import * as Option from "effect/Option";
@@ -39,13 +39,13 @@ declare const plainRequest: PlainRequest;
 export const optionalKey: Option.Option<string> = Option.fromUndefinedOr(
   optionalRequest.headers["idempotency-key"],
 );
-// @ts-expect-error — and it is genuinely optional, so it is not a bare string
+// rejects: and it is genuinely optional, so it is not a bare string
 export const notRequired: string = optionalRequest.headers["idempotency-key"];
 
 // …`"required"` makes it mandatory.
 export const requiredKey: string = requiredRequest.headers["idempotency-key"];
 
-// @ts-expect-error — an endpoint that does not opt in declares no headers at all
+// rejects: an endpoint that does not opt in declares no headers at all
 export const noHeaders = plainRequest.headers;
 
 // ---------------------------------------------------------------------------
@@ -57,7 +57,7 @@ declare const middleware: Idempotency.Middleware;
 export const carriesMiddleware: (typeof optional)["~Middleware"] = middleware;
 export const requiredCarriesMiddleware: (typeof required)["~Middleware"] = middleware;
 
-// @ts-expect-error — an endpoint that does not opt in carries no store requirement
+// rejects: an endpoint that does not opt in carries no store requirement
 export const plainCarriesNone: (typeof plain)["~Middleware"] = middleware;
 
 // ---------------------------------------------------------------------------

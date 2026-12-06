@@ -13,7 +13,7 @@
  * with the relationship record spelled out; the attribute record is hoisted to
  * a `const` and referenced with `typeof`, so no attribute schema is restated.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Every negative assertion is paired with a
  * positive control, so an assertion cannot pass because the whole expression
  * broke.
@@ -83,22 +83,22 @@ const Comment: Comment = Resource.make("comments", {
 // ---------------------------------------------------------------------------
 
 // If `Article` were `any`, every one of these would pass vacuously; the
-// `@ts-expect-error` lines below are what prove they didn't.
+// `// rejects` lines below are what prove they didn't.
 assertType<"articles">(Article.type);
 assertType<"comments">(Comment.type);
 
-// @ts-expect-error -- the type tag is the literal "articles", not any string
+// rejects: the type tag is the literal "articles", not any string
 assertType<"people">(Article.type);
-// @ts-expect-error -- ...and `any` would make this pass
+// rejects: ...and `any` would make this pass
 assertType<number>(Comment.type);
 
 // Attributes are the declared schemas, on both sides of the cycle.
 assertType<string>(Article.fields.attributes.fields.title.Type);
 assertType<string>(Comment.fields.attributes.fields.body.Type);
 
-// @ts-expect-error -- `body` is a Comment attribute, not an Article one
+// rejects: `body` is a Comment attribute, not an Article one
 const noBodyOnArticle = Article.fields.attributes.fields.body;
-// @ts-expect-error -- `title` is an Article attribute, not a Comment one
+// rejects: `title` is an Article attribute, not a Comment one
 const noTitleOnComment = Comment.fields.attributes.fields.title;
 
 // Ids stay branded per resource type, across the cycle.
@@ -106,7 +106,7 @@ const articleId = Article.Id.make("1");
 const commentId = Comment.Id.make("2");
 assertType<string>(articleId);
 assertType<typeof articleId>(articleId);
-// @ts-expect-error -- an articles id is not a comments id
+// rejects: an articles id is not a comments id
 assertType<typeof commentId>(articleId);
 
 // ---------------------------------------------------------------------------
@@ -119,14 +119,14 @@ const backAround = Article.relationships.comments
   .relationships.article.ref()
   .relationships.comments.ref();
 assertType<"comments">(backAround.type);
-// @ts-expect-error -- three hops lands on comments, not articles
+// rejects: three hops lands on comments, not articles
 assertType<"articles">(backAround.type);
 
 // Self-edges resolve too.
 assertType<"articles">(Article.relationships.editor.ref().type);
 assertType<"comments">(Comment.relationships.parent.ref().type);
 
-// @ts-expect-error -- `author` is not a declared relationship of Article
+// rejects: `author` is not a declared relationship of Article
 const noAuthorOnArticle = Article.relationships.author;
 
 // ---------------------------------------------------------------------------
@@ -141,24 +141,24 @@ const path3: ArticlePaths = "comments.article";
 const path4: ArticlePaths = "comments.parent";
 const path5: ArticlePaths = "editor.comments";
 
-// @ts-expect-error -- `revisions` is paginated, so it is not includable
+// rejects: `revisions` is paginated, so it is not includable
 const badPath1: ArticlePaths = "revisions";
-// @ts-expect-error -- `author` is not a relationship of Article
+// rejects: `author` is not a relationship of Article
 const badPath2: ArticlePaths = "author";
-// @ts-expect-error -- `title` is an attribute, not a relationship
+// rejects: `title` is an attribute, not a relationship
 const badPath3: ArticlePaths = "comments.title";
 
 // The union terminates: depth is bounded by the derivation, not by the graph.
 type CommentPaths = Resource.IncludePathsTo<Comment, 3>;
 const deep: CommentPaths = "article.comments.article";
-// @ts-expect-error -- four hops exceeds the declared depth
+// rejects: four hops exceeds the declared depth
 const tooDeep: CommentPaths = "article.comments.article.comments";
 
 // Resolving a dotted path yields the resources it hoists, intermediates included.
 type Resolved = Resource.ResolveIncludePath<Article, "comments.article">;
 assertType<Resolved>(Comment);
 assertType<Resolved>(Article);
-// @ts-expect-error -- the path hoists comments and articles, nothing else
+// rejects: the path hoists comments and articles, nothing else
 assertType<Resolved>(Schema.String);
 
 // ---------------------------------------------------------------------------
@@ -173,7 +173,7 @@ const included1: ArticleIncluded = {
   id: Comment.Id.make("1"),
   attributes: { body: "hi" },
 };
-// @ts-expect-error -- an unrelated resource type is not in the union
+// rejects: an unrelated resource type is not in the union
 const badIncluded: ArticleIncluded = { type: "people", id: "1", attributes: {} };
 
 // ---------------------------------------------------------------------------
@@ -190,7 +190,7 @@ const createComment: typeof Comment.createPayload.Type = {
 };
 
 const badCreateComment: typeof Comment.createPayload.Type = {
-  // @ts-expect-error -- `article` is a required `one`, so it cannot be omitted
+  // rejects: `article` is a required `one`, so it cannot be omitted
   data: { type: "comments", attributes: { body: "first" }, relationships: {} },
 };
 
@@ -202,7 +202,7 @@ const badUpdateArticle: typeof Article.updatePayload.Type = {
   data: {
     type: "articles",
     id: Article.Id.make("1"),
-    // @ts-expect-error -- `revisions` is paginated, so it is not writable here
+    // rejects: `revisions` is paginated, so it is not writable here
     relationships: { revisions: { links: { related: "/x" } } },
   },
 };
@@ -220,7 +220,7 @@ const articleRef = Resource.Ref(Article);
 assertType<"articles">(articleDocument.fields.data.type);
 assertType<"comments">(commentDocument.fields.data.type);
 
-// @ts-expect-error -- the document's primary data is Article, not Comment
+// rejects: the document's primary data is Article, not Comment
 assertType<"comments">(articleDocument.fields.data.type);
 
 // Query schemas derive their include whitelist from the cyclic graph.
@@ -254,7 +254,7 @@ const articleGroup = Group.resource(Article);
 // `string` — the failure mode an interface-annotated definition used to hit.
 assertType<"/articles/:id">(getArticle.path);
 assertType<"/comments/:id">(getComment.path);
-// @ts-expect-error -- the path is derived from the resource's own type tag
+// rejects: the path is derived from the resource's own type tag
 assertType<"/comments/:id">(getArticle.path);
 
 // Atomic operations derive across the cycle too.
@@ -272,17 +272,17 @@ assertType<"add">(addComment.op);
 // failure this file exists to pin. `Loop` has no annotation and `Knot` refers
 // back to it, so `Loop` is "referenced directly or indirectly in its own
 // initializer".
-// @ts-expect-error -- TS7022: implicitly has type 'any'
+// rejects: TS7022: implicitly has type 'any'
 const Loop = Resource.make("loops", {
   attributes: { name: Schema.String },
-  // @ts-expect-error -- TS7024: thunk implicitly has return type 'any'
+  // rejects: TS7024: thunk implicitly has return type 'any'
   relationships: { knot: Relationship.one(() => Knot) },
 });
 
-// @ts-expect-error -- TS7022: the other half of the same cycle
+// rejects: TS7022: the other half of the same cycle
 const Knot = Resource.make("knots", {
   attributes: { name: Schema.String },
-  // @ts-expect-error -- TS7024: thunk implicitly has return type 'any'
+  // rejects: TS7024: thunk implicitly has return type 'any'
   relationships: { loop: Relationship.one(() => Loop) },
 });
 
@@ -353,13 +353,13 @@ const Post: Post = Resource.make("posts", {
 
 const firstDirection = Option.map(Feed.relationships.posts.order, (terms) => terms[0].direction);
 assertType<Option.Option<"desc">>(firstDirection);
-// @ts-expect-error -- the declared order is read back as its literal tuple
+// rejects: the declared order is read back as its literal tuple
 assertType<Option.Option<"asc">>(firstDirection);
 
 // An order-less `paginated` in a cycle keeps the constructor's `Option<never>`
 // (`Option.none()`)…
 assertType<Option.Option<never>>(Article.relationships.revisions.order);
-// @ts-expect-error -- …and not a declared one
+// rejects: …and not a declared one
 assertType<Option.Option<never>>(Feed.relationships.posts.order);
 
 // The wide `Paginated<Any>` still matches an ordered and an order-less descriptor.
@@ -369,7 +369,7 @@ assertType<Option.Option<Relationship.Order<Resource.Any>>>(wideOrdered.order);
 assertType<Option.Option<Relationship.Order<Resource.Any>>>(wideUnordered.order);
 
 type FeedPaths = Resource.IncludePath<Feed>;
-// @ts-expect-error -- a paginated relationship is never includable, order or not
+// rejects: a paginated relationship is never includable, order or not
 const badFeedPath: FeedPaths = "posts";
 const feedEndpoint = Endpoint.related(Feed, "posts");
 
@@ -436,7 +436,7 @@ assertType<"nodes">(
 
 type NodePaths = Resource.IncludePath<Node>;
 const longPath: NodePaths = "edges.graph";
-// @ts-expect-error -- `history` is paginated, so it is not includable
+// rejects: `history` is paginated, so it is not includable
 const badLongPath: NodePaths = "edges.history";
 
 // `extend` and `family` both take a resource definition apart into its type
@@ -446,7 +446,7 @@ const AnyNode = Resource.family("elements", [Node, Edge]);
 
 assertType<"taggedNodes">(TaggedNode.type);
 assertType<"elements">(AnyNode.type);
-// @ts-expect-error -- `extend` carries the new type tag, not the base's
+// rejects: `extend` carries the new type tag, not the base's
 assertType<"nodes">(TaggedNode.type);
 
 // The inherited relationship still points into the cycle.

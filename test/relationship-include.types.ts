@@ -11,7 +11,7 @@
  * same option on the endpoints `Endpoint.resource` / `Group.resource`
  * generate.
  *
- * This file is type-checked by `tsconfig.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, each paired with a positive control.
  */
 import * as Schema from "effect/Schema";
@@ -117,7 +117,7 @@ const tooDeep = Handlers.linkage(trackIds, {
     Label.make({ id: Label.Id.make("2"), attributes: { title: "Acme", founded: 1999 } }),
   ],
 });
-// @ts-expect-error -- `labels` is not in the endpoint's `included` union
+// rejects: `labels` is not in the endpoint's `included` union
 assertType<SuccessOf<typeof tracks>>(tooDeep);
 
 // `depth` counts from the parent: 3 reaches `tracks.artist.label`.
@@ -135,13 +135,13 @@ assertType<Equals<IncludedOf<typeof allowList>, typeof Track.Type>>(true);
 
 // An include path outside the relationship is rejected — another
 // relationship's path…
-// @ts-expect-error -- `curator` is the parent's path, but not rooted at `tracks`
+// rejects: `curator` is the parent's path, but not rooted at `tracks`
 Endpoint.getRelationship(Playlist, "tracks", { include: { paths: ["curator"] } });
 // …a path rooted at the target rather than the parent…
-// @ts-expect-error -- paths are the parent's: `artist` is not one
+// rejects: paths are the parent's: `artist` is not one
 Endpoint.getRelationship(Playlist, "tracks", { include: { paths: ["artist"] } });
 // …and a path no resource has.
-// @ts-expect-error -- `tracks.curator` is no path of the graph
+// rejects: `tracks.curator` is no path of the graph
 Endpoint.getRelationship(Playlist, "tracks", { include: { paths: ["tracks.curator"] } });
 // Positive control: a rooted path is accepted.
 Endpoint.getRelationship(Playlist, "tracks", { include: { paths: ["tracks.artist"] } });
@@ -156,10 +156,10 @@ assertType<Equals<IncludeOf<typeof surfaced>, ReadonlyArray<"tracks" | "tracks.a
 assertType<Equals<IncludedOf<typeof surfaced>, typeof Track.Type | typeof Artist.Type>>(true);
 
 const offRelationship = Include.make(Playlist, { tracks: Track, curator: Artist });
-// @ts-expect-error -- the surface declares `curator`, which is not rooted at `tracks`
+// rejects: the surface declares `curator`, which is not rooted at `tracks`
 Endpoint.getRelationship(Playlist, "tracks", { include: offRelationship });
 const overTrack = Include.make(Track, { artist: Artist });
-// @ts-expect-error -- a surface over another resource
+// rejects: a surface over another resource
 Endpoint.getRelationship(Playlist, "tracks", { include: overTrack });
 
 // ---------------------------------------------------------------------------
@@ -191,7 +191,7 @@ assertType<SuccessOf<typeof plays>>(
   Handlers.linkage([Play.ref(play.id)], { included: [play, track] }),
 );
 // `artists` is three hops from the parent: on no depth-2 path.
-// @ts-expect-error -- `artists` is not in the endpoint's `included` union
+// rejects: `artists` is not in the endpoint's `included` union
 assertType<SuccessOf<typeof plays>>(Handlers.linkage([Play.ref(play.id)], { included: [artist] }));
 // …but `{ depth }`, counted from the parent as for a `many`, reaches it.
 export const deepPlays = Endpoint.getRelationship(Playlist, "plays", { include: { depth: 3 } });
@@ -214,10 +214,10 @@ assertType<Equals<IncludeOf<typeof listedPlays>, ReadonlyArray<"plays.track.arti
 assertType<
   Equals<IncludedOf<typeof listedPlays>, typeof Play.Type | typeof Track.Type | typeof Artist.Type>
 >(true);
-// @ts-expect-error -- `tracks` is the parent's path, but not rooted at `plays`
+// rejects: `tracks` is the parent's path, but not rooted at `plays`
 Endpoint.getRelationship(Playlist, "plays", { include: { paths: ["tracks"] } });
 // The parent's other include paths still never cross `plays`.
-// @ts-expect-error -- `plays` is no include path of the parent's own read
+// rejects: `plays` is no include path of the parent's own read
 Endpoint.get(Playlist, { include: { paths: ["plays"] } });
 
 // ---------------------------------------------------------------------------
@@ -286,7 +286,7 @@ const tooDeepResource = Handlers.linkage(trackIds, {
     Label.make({ id: Label.Id.make("2"), attributes: { title: "Acme", founded: 1999 } }),
   ],
 });
-// @ts-expect-error -- `labels` is not in the endpoint's `included` union
+// rejects: `labels` is not in the endpoint's `included` union
 assertType<SuccessOf<AllTracks>>(tooDeepResource);
 // A `paginated` relationship's paths are rooted at it, as a `many`'s are.
 assertType<Equals<IncludeOf<AllPlays>, ReadonlyArray<"plays" | "plays.track">>>(true);
@@ -303,9 +303,9 @@ assertType<
 
 // An allow-list or a surface names one relationship's paths: per-relationship
 // only.
-// @ts-expect-error -- `paths` belongs on a relationship's own config
+// rejects: `paths` belongs on a relationship's own config
 Endpoint.resource(Playlist, { relationshipInclude: { paths: ["tracks"] } });
-// @ts-expect-error -- a surface belongs on a relationship's own config
+// rejects: a surface belongs on a relationship's own config
 Endpoint.resource(Playlist, { relationshipInclude: surface });
 
 // ---------------------------------------------------------------------------
@@ -335,7 +335,7 @@ Endpoint.resource(Playlist, {
   relationships: { plays: { relationshipInclude: { paths: ["plays.track"] } } },
 });
 Endpoint.resource(Playlist, {
-  // @ts-expect-error -- `tracks` is not rooted at `plays`
+  // rejects: `tracks` is not rooted at `plays`
   relationships: { plays: { relationshipInclude: { paths: ["tracks"] } } },
 });
 
@@ -351,11 +351,11 @@ assertType<HasInclude<Named<typeof surfacedResource, "curatorRelationship">>>(fa
 
 // The paths are checked against the relationship they configure.
 Endpoint.resource(Playlist, {
-  // @ts-expect-error -- `curator` is the parent's path, but not rooted at `tracks`
+  // rejects: `curator` is the parent's path, but not rooted at `tracks`
   relationships: { tracks: { relationshipInclude: { paths: ["curator"] } } },
 });
 Endpoint.resource(Playlist, {
-  // @ts-expect-error -- the surface declares `curator`, which is not rooted at `tracks`
+  // rejects: the surface declares `curator`, which is not rooted at `tracks`
   relationships: { tracks: { relationshipInclude: offRelationship } },
 });
 // Positive control: a rooted path is accepted.
@@ -400,11 +400,11 @@ assertType<
   Equals<Endpoint.RelationshipFieldsetTypes<typeof Playlist, "tracks", true>, "tracks" | "artists">
 >(true);
 assertType<FieldsOf<typeof sparseTracks>>({ tracks: ["title"], artists: ["stageName"] });
-// @ts-expect-error -- `playlists` is the parent's type: no resource object of this document
+// rejects: `playlists` is the parent's type: no resource object of this document
 assertType<FieldsOf<typeof sparseTracks>>({ playlists: ["name"] });
 // A relationship is a field too: `tracks`' `artist` may be named.
 assertType<FieldsOf<typeof sparseTracks>>({ tracks: ["title", "artist"] });
-// @ts-expect-error -- `label` is neither an attribute nor a relationship of `tracks`
+// rejects: `label` is neither an attribute nor a relationship of `tracks`
 assertType<FieldsOf<typeof sparseTracks>>({ tracks: ["label"] });
 
 // The `included` members admit any subset of their attributes; the primary
@@ -422,7 +422,7 @@ const projected = Handlers.linkage(trackIds, {
   onResource: Handlers.project(requested),
 });
 assertType<SuccessOf<typeof sparseTracks>>(projected);
-// @ts-expect-error -- `tracks` declares no `fields`: its members' attributes are required
+// rejects: `tracks` declares no `fields`: its members' attributes are required
 assertType<SuccessOf<typeof tracks>>(projected);
 
 // `depth` and to-one relationships follow the include paths.
@@ -446,7 +446,7 @@ assertType<
   Equals<Endpoint.RelationshipFieldsetTypes<typeof Playlist, "plays", true>, "plays" | "tracks">
 >(true);
 assertType<FieldsOf<typeof sparsePlays>>({ plays: ["seconds"], tracks: ["title"] });
-// @ts-expect-error -- `playlists` is the parent's type: no resource object of this document
+// rejects: `playlists` is the parent's type: no resource object of this document
 assertType<FieldsOf<typeof sparsePlays>>({ playlists: ["name"] });
 type SparsePlay = Extract<IncludedOf<typeof sparsePlays>, { readonly type: "plays" }>;
 assertType<
@@ -497,7 +497,7 @@ assertType<"fields" extends keyof typeof noneListed.Type ? true : false>(false);
 const includeOnly = Endpoint.resource(Playlist, { relationshipInclude: true, fields: true });
 type IncludeOnlyTracks = Named<typeof includeOnly, "tracksRelationship">;
 assertType<HasFields<IncludeOnlyTracks>>(false);
-// @ts-expect-error -- `relationshipFields` is off: the members' attributes are required
+// rejects: `relationshipFields` is off: the members' attributes are required
 assertType<SuccessOf<IncludeOnlyTracks>>(projected);
 assertType<HasFields<Named<typeof includeOnly, "tracks">>>(true);
 
@@ -517,7 +517,7 @@ type SparseResourceTrack = Extract<IncludedOf<SparseResourceTracks>, { readonly 
 assertType<
   Equals<SparseResourceTrack["attributes"], { readonly title?: string; readonly seconds?: number }>
 >(true);
-// @ts-expect-error -- `playlists` is the parent's type: no resource object of this document
+// rejects: `playlists` is the parent's type: no resource object of this document
 assertType<FieldsOf<SparseResourceTracks>>({ playlists: ["name"] });
 // A `paginated` relationship's paths are rooted at it, as a `many`'s are,
 // so it declares the types they reach.
@@ -551,7 +551,7 @@ assertType<HasFields<Named<typeof fieldsWithoutInclude, "tracksRelationship">>>(
 assertType<HasIncluded<Named<typeof fieldsWithoutInclude, "tracksRelationship">>>(false);
 
 // The option is a boolean.
-// @ts-expect-error -- `relationshipFields` takes no allow-list
+// rejects: `relationshipFields` takes no allow-list
 Endpoint.resource(Playlist, { relationshipFields: ["tracks"] });
 
 // `Group.resource` threads it through.
@@ -593,5 +593,5 @@ assertType<Equals<IncludeOf<typeof updateCurator>, ReadonlyArray<"curator" | "cu
   true,
 );
 assertType<Equals<IncludedOf<typeof updateCurator>, typeof Artist.Type | typeof Label.Type>>(true);
-// @ts-expect-error `include` is rooted at the relationship: a sibling's path is not one
+// rejects: `include` is rooted at the relationship: a sibling's path is not one
 Endpoint.updateRelationship(Playlist, "curator", { include: { paths: ["tracks"] } });

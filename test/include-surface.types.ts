@@ -21,12 +21,12 @@
  * and the runtime throws; `src/Include.test.ts` pins the runtime half, and the
  * `Chain7` assertions below pin this one, so the two agree.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions, and every one of them is paired with a
  * negative control — an otherwise-identical line that must *not* error — so a
  * derivation that broke down to `any` or `never` could not pass. Every binding
- * is exported so an unused-local error can never stand in for the error an
- * `@ts-expect-error` expects.
+ * is exported so an unused-local error can never stand in for the error a
+ * `// rejects` expects.
  */
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
@@ -84,26 +84,26 @@ export const declared = Include.make(Article, {
 });
 
 // A key the resource has no relationship for.
-// @ts-expect-error -- "editor" is not a relationship of Article
+// rejects: "editor" is not a relationship of Article
 export const unknownKey = Include.make(Article, { editor: Person });
 // negative control: the same shape with a real relationship key
 export const knownKey = Include.make(Article, { author: Person });
 
 // A paginated relationship is not includable at all.
-// @ts-expect-error -- `revisions` is paginated, so it is never inlined
+// rejects: `revisions` is paginated, so it is never inlined
 export const paginatedKey = Include.make(Article, { revisions: Revision });
 // negative control: a `many` relationship on the same resource is includable
 export const manyKey = Include.make(Article, { comments: Comment });
 
 // A key declared against the wrong resource.
-// @ts-expect-error -- `author` targets Person, not Tag
+// rejects: `author` targets Person, not Tag
 export const wrongTarget = Include.make(Article, { author: Tag });
 // negative control: the right target
 export const rightTarget = Include.make(Article, { author: Person });
 
 // `nested` checks its children against *its own* target, not the root's.
 export const nestedWrong = Include.make(Article, {
-  // @ts-expect-error -- `company` is a relationship of Person, not of Comment
+  // rejects: `company` is a relationship of Person, not of Comment
   comments: Include.nested(Comment, { company: Company }),
 });
 // negative control: the same nesting one hop further along, where it is legal
@@ -119,25 +119,25 @@ export type Spec = (typeof declared)["spec"];
 export type Paths = Include.Paths<Spec>;
 
 // Exactly the declared set — not a subset, not the graph's own paths.
-// (Each expectation is named first so that the `@ts-expect-error` the negative
+// (Each expectation is named first so that the `// rejects` the negative
 // controls need sits on the same line as the assertion it annotates.)
 type PathsExact = Equals<Paths, "author" | "comments" | "comments.author">;
 type PathsTopLevelOnly = Equals<Paths, "author" | "comments">;
 type PathsPlusGraph = Equals<Paths, "author" | "comments" | "comments.author" | "tags">;
 
 assertType<PathsExact>(true);
-// @ts-expect-error -- negative control: it is not merely the top-level keys
+// rejects: negative control: it is not merely the top-level keys
 assertType<PathsTopLevelOnly>(true);
-// @ts-expect-error -- negative control: `tags` is in the graph but not declared
+// rejects: negative control: `tags` is in the graph but not declared
 assertType<PathsPlusGraph>(true);
 
 export const path1: Paths = "author";
 export const path2: Paths = "comments.author";
-// @ts-expect-error -- `tags` is a relationship of Article, but this surface doesn't serve it
+// rejects: `tags` is a relationship of Article, but this surface doesn't serve it
 export const pathUndeclared: Paths = "tags";
-// @ts-expect-error -- the whole dotted path is matched: a legal head segment doesn't admit a deep path
+// rejects: the whole dotted path is matched: a legal head segment doesn't admit a deep path
 export const pathDeepUnderLegalHead: Paths = "comments.editor";
-// @ts-expect-error -- likewise below a leaf key
+// rejects: likewise below a leaf key
 export const pathBelowLeaf: Paths = "author.company";
 
 // `surface.paths` is that whitelist, not `ReadonlyArray<string>`.
@@ -145,7 +145,7 @@ type SurfacePathsExact = Equals<(typeof declared)["paths"], ReadonlyArray<Paths>
 type SurfacePathsWidened = Equals<(typeof declared)["paths"], ReadonlyArray<string>>;
 
 assertType<SurfacePathsExact>(true);
-// @ts-expect-error -- negative control: it has not been widened to bare strings
+// rejects: negative control: it has not been widened to bare strings
 assertType<SurfacePathsWidened>(true);
 
 // ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ export type Deep = Include.Paths<(typeof nestedComments)["spec"]>;
 assertType<Flat extends Deep ? true : false>(true);
 assertType<Equals<Flat, "comments">>(true);
 assertType<Equals<Deep, "comments" | "comments.author">>(true);
-// @ts-expect-error -- negative control: nesting did not *replace* the bare key
+// rejects: negative control: nesting did not *replace* the bare key
 assertType<Equals<Deep, "comments.author">>(true);
 
 // ---------------------------------------------------------------------------
@@ -178,9 +178,9 @@ type MembersLeavesOnly = Equals<Members, typeof Person>;
 type MembersPlusGraph = Equals<Members, typeof Person | typeof Comment | typeof Tag>;
 
 assertType<MembersExact>(true);
-// @ts-expect-error -- negative control: not just the leaves
+// rejects: negative control: not just the leaves
 assertType<MembersLeavesOnly>(true);
-// @ts-expect-error -- negative control: `Tag` is reachable in the graph, but undeclared
+// rejects: negative control: `Tag` is reachable in the graph, but undeclared
 assertType<MembersPlusGraph>(true);
 
 // Two keys at the same resource contribute one member, not two.
@@ -201,7 +201,7 @@ type ThreeDeepExact = Equals<ThreeDeepMembers, typeof Comment | typeof Person | 
 type ThreeDeepLeafOnly = Equals<ThreeDeepMembers, typeof Company>;
 
 assertType<ThreeDeepExact>(true);
-// @ts-expect-error -- negative control: the intermediate hops are not dropped
+// rejects: negative control: the intermediate hops are not dropped
 assertType<ThreeDeepLeafOnly>(true);
 
 // ---------------------------------------------------------------------------
@@ -216,12 +216,12 @@ type ParameterIsWhitelist = Equals<QueryInclude, Paths>;
 type ParameterIsGraph = Equals<QueryInclude, Resource.IncludePath<typeof Article>>;
 
 assertType<ParameterIsWhitelist>(true);
-// @ts-expect-error -- negative control: not the graph's depth-2 derivation
+// rejects: negative control: not the graph's depth-2 derivation
 assertType<ParameterIsGraph>(true);
 
 // A resource that declares no surface advertises no parameter.
 export const noInclude = Query.schema(Article, { fields: true });
-// @ts-expect-error -- there is no `include` key on a query that doesn't serve a walk
+// rejects: there is no `include` key on a query that doesn't serve a walk
 export type NoInclude = (typeof noInclude.Type)["include"];
 // negative control: `fields` *is* on that query
 export type HasFields = (typeof noInclude.Type)["fields"];
@@ -237,7 +237,7 @@ type AllowListExact = Equals<AllowListInclude, "author" | "tags">;
 type AllowListWidened = Equals<AllowListInclude, Resource.IncludePath<typeof Article>>;
 
 assertType<AllowListExact>(true);
-// @ts-expect-error -- negative control: the allow-list is not widened back to the graph
+// rejects: negative control: the allow-list is not widened back to the graph
 assertType<AllowListWidened>(true);
 
 // ---------------------------------------------------------------------------
@@ -272,7 +272,7 @@ type GetIncludedPlusGraph = Equals<
 >;
 
 assertType<GetIncludedExact>(true);
-// @ts-expect-error -- negative control: `Tag` is in the graph's default union, not this one
+// rejects: negative control: `Tag` is in the graph's default union, not this one
 assertType<GetIncludedPlusGraph>(true);
 
 // `get` and `list` cannot disagree: both project from the same declaration.
@@ -297,7 +297,7 @@ type GraphIncludedDirectOnly = Equals<
 >;
 
 assertType<GraphIncludedExact>(true);
-// @ts-expect-error -- negative control: `include: true` reaches past the direct targets
+// rejects: negative control: `include: true` reaches past the direct targets
 assertType<GraphIncludedDirectOnly>(true);
 
 // A `related` endpoint takes a surface over its *target*.
@@ -310,13 +310,13 @@ type RelatedExact = Equals<RelatedIncluded, typeof Person.Type | typeof Company.
 type RelatedTargetGraphOnly = Equals<RelatedIncluded, typeof Person.Type>;
 
 assertType<RelatedExact>(true);
-// @ts-expect-error -- negative control: Comment's own graph would not reach Company
+// rejects: negative control: Comment's own graph would not reach Company
 assertType<RelatedTargetGraphOnly>(true);
 
 // A surface over another resource is not this endpoint's `include` option —
 // not even when it is structurally an allow-list of legal-looking paths.
 export const personSurface = Include.make(Person, { company: Company });
-// @ts-expect-error -- `personSurface` is Person's surface: "company" is not an Article path
+// rejects: `personSurface` is Person's surface: "company" is not an Article path
 export const mismatched = Endpoint.get(Article, { include: personSurface });
 // negative control: Article's own surface is accepted
 export const matched = Endpoint.get(Article, { include: declared });
@@ -373,9 +373,9 @@ type Chain7Untruncated = Equals<Chain7Paths, SevenHops>;
 type Chain7Collapsed = Equals<Chain7Paths, never>;
 
 assertType<Chain7Truncated>(true);
-// @ts-expect-error -- negative control: the 7th hop really is absent
+// rejects: negative control: the 7th hop really is absent
 assertType<Chain7Untruncated>(true);
-// @ts-expect-error -- negative control: truncation drops paths, it doesn't collapse the derivation
+// rejects: negative control: truncation drops paths, it doesn't collapse the derivation
 assertType<Chain7Collapsed>(true);
 
 // ---------------------------------------------------------------------------
@@ -448,7 +448,7 @@ type CyclicPathsExact = Equals<
 type CyclicPathsTruncated = Equals<CyclicPaths, "comments" | "comments.article">;
 
 assertType<CyclicPathsExact>(true);
-// @ts-expect-error -- negative control: the cycle is walked to the declared depth, not cut short
+// rejects: negative control: the cycle is walked to the declared depth, not cut short
 assertType<CyclicPathsTruncated>(true);
 
 // The union terminates, and is the two resources in the cycle — once each.
@@ -457,11 +457,11 @@ type CyclicMembersExact = Equals<CyclicMembers, CyclicComment | CyclicArticle>;
 type CyclicMembersOneSided = Equals<CyclicMembers, CyclicComment>;
 
 assertType<CyclicMembersExact>(true);
-// @ts-expect-error -- negative control: both sides of the cycle are members
+// rejects: negative control: both sides of the cycle are members
 assertType<CyclicMembersOneSided>(true);
 
 // The graph checks still hold across the cycle.
-// @ts-expect-error -- `revisions` is paginated, cycle or no cycle
+// rejects: `revisions` is paginated, cycle or no cycle
 export const cyclicPaginated = Include.make(CyclicArticle, { revisions: CyclicArticle });
 // negative control: the non-paginated self-reference on the same resource
 export const cyclicSelfEdge = Include.make(CyclicArticle, { editor: CyclicArticle });

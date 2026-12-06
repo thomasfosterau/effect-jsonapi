@@ -1,7 +1,7 @@
 /**
  * The JSON:API v1.1 rules the constructors enforce at compile time, beside
- * the wire-level ones in `compliance.test.ts`. Every `@ts-expect-error` is an
- * assertion: an unused one is itself a compile error.
+ * the wire-level ones in `compliance.test.ts`. Every `// rejects` is an
+ * assertion: one whose line compiles fails the type gate.
  */
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,23 +35,23 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 // every error body is an error document.
 export const declaredError = Endpoint.get(Article, { errors: [ArticleNotFound] });
 const PlainError = Schema.Struct({ message: Schema.String });
-// @ts-expect-error -- a plain schema is no JSON:API error
+// rejects: a plain schema is no JSON:API error
 export const plainError = Endpoint.get(Article, { errors: [PlainError] });
 
 // A success document holds `data` and never `errors`; an error document the reverse.
-// @ts-expect-error -- no `errors` member beside `data`
+// rejects: no `errors` member beside `data`
 export const errorsBesideData = Document.DataDocument(Article).fields.errors;
-// @ts-expect-error -- no `data` member beside `errors`
+// rejects: no `data` member beside `errors`
 export const dataBesideErrors = Document.ErrorDocument().fields.data;
 
 // Ids are branded per type, so one type's id is never another's.
-// @ts-expect-error -- a person's id is not an article's
+// rejects: a person's id is not an article's
 export const crossedId: typeof Article.Id.Type = Person.Id.make("9");
 
 // POST and DELETE on a relationship are constructible only for to-many.
-// @ts-expect-error -- `author` is to-one
+// rejects: `author` is to-one
 export const addToOne = Endpoint.addRelationship(Article, "author");
-// @ts-expect-error -- `author` is to-one
+// rejects: `author` is to-one
 export const removeToOne = Endpoint.removeRelationship(Article, "author");
 
 // The protocol middleware is attached to every endpoint, so its handlers

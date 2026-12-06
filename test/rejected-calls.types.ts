@@ -7,13 +7,13 @@
  *
  * These assertions used to sit beside their runtime cases in the colocated
  * `src/*.test.ts` files. They live here because a type-level test is a
- * `test/*.types.ts` file: it is type-checked by `tsconfig.json` and never run,
- * and `@ts-expect-error` is its assertion mechanism. Where a runtime case
+ * `test/*.types.ts` file: it is type-checked by `test/typecheck.ts` and never run,
+ * and `// rejects` is its assertion mechanism. Where a runtime case
  * also checks that the same call throws, it stays in the test file and passes
  * the ill-typed argument through an explicit cast.
  *
- * Every `@ts-expect-error` annotation below is an assertion: an unused one is
- * itself a compile error.
+ * Every `// rejects` annotation below is an assertion: one whose line
+ * compiles fails the type gate.
  */
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -57,29 +57,29 @@ const Article = Resource.make("articles", {
 // Atomic: operation constructors
 // ---------------------------------------------------------------------------
 
-// @ts-expect-error -- "publisher" is not a relationship of Article
+// rejects: "publisher" is not a relationship of Article
 export const atomicUnknownRelationship = Atomic.updateRelationship(Article, "1", "publisher", null);
 
-// @ts-expect-error -- "author" is a to-one relationship; to-many constructors take to-many keys
+// rejects: "author" is a to-one relationship; to-many constructors take to-many keys
 export const atomicToOneAsToMany = Atomic.addToRelationship(Article, "1", "author", []);
 
-// @ts-expect-error -- Comment.author is required, so it can't be set to null
+// rejects: Comment.author is required, so it can't be set to null
 export const atomicClearRequired = Atomic.updateRelationship(Comment, "5", "author", null);
 
-// @ts-expect-error -- an `add` operation's data needs the resource's attributes
+// rejects: an `add` operation's data needs the resource's attributes
 export const atomicMissingAttributes = Atomic.add(Article, {});
 
 // ---------------------------------------------------------------------------
 // Endpoint: relationship endpoints
 // ---------------------------------------------------------------------------
 
-// @ts-expect-error -- `author` is to-one; the spec defines POST only for to-many
+// rejects: `author` is to-one; the spec defines POST only for to-many
 export const addToOne = Endpoint.addRelationship(Article, "author");
-// @ts-expect-error -- `author` is to-one; the spec defines DELETE only for to-many
+// rejects: `author` is to-one; the spec defines DELETE only for to-many
 export const removeToOne = Endpoint.removeRelationship(Article, "author");
-// @ts-expect-error -- `publisher` is not a relationship of Article
+// rejects: `publisher` is not a relationship of Article
 export const relatedUnknown = Endpoint.related(Article, "publisher");
-// @ts-expect-error -- `publisher` is not a relationship of Article
+// rejects: `publisher` is not a relationship of Article
 export const getRelationshipUnknown = Endpoint.getRelationship(Article, "publisher");
 
 // ---------------------------------------------------------------------------
@@ -102,17 +102,17 @@ const Edge = Resource.make("edges", {
 });
 type ToData = NonNullable<NonNullable<(typeof Edge.Type)["relationships"]>["to"]["data"]>;
 
-// @ts-expect-error the family name is not a member linkage type
+// rejects: the family name is not a member linkage type
 export const familyNameAsLinkage: ToData = { type: "nodes", id: "1" };
 
 // ---------------------------------------------------------------------------
 // Filter: operators, literal codecs and typed trees
 // ---------------------------------------------------------------------------
 
-// @ts-expect-error a typo is a compile error
+// rejects: a typo is a compile error
 export const opTypo = Filter.Op.eqq;
 
-// @ts-expect-error an operator outside the core is a compile error
+// rejects: an operator outside the core is a compile error
 export const outsideCore = Filter.able(["between"]);
 
 const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
@@ -127,24 +127,24 @@ const PointFromString = Schema.String.pipe(
 );
 // A thunk, so the binding is not itself an exported schema constant.
 export const foreignLiteral = () =>
-  // @ts-expect-error a literal codec for another type does not fit the schema
+  // rejects: a literal codec for another type does not fit the schema
   Schema.String.pipe(Filter.able(["eq"], { literal: PointFromString }));
 
 type Fields = { readonly age: number; readonly status: "open" | "done" };
-// @ts-expect-error an undeclared field is not a node of the tree
+// rejects: an undeclared field is not a node of the tree
 export const undeclaredField: Filter.Ast<Fields> = Filter.eq("title", "x");
-// @ts-expect-error a literal of the wrong type is not a node of the tree
+// rejects: a literal of the wrong type is not a node of the tree
 export const wrongLiteral: Filter.Ast<Fields> = Filter.eq("age", "18");
-// @ts-expect-error a Text node names only a field declaring a text operator
+// rejects: a Text node names only a field declaring a text operator
 export const undeclaredText: Filter.Ast<Fields> = Filter.contains("status", "o");
 export const declaredText: Filter.Ast<Fields, "status"> = Filter.contains("status", "o");
 
 // A thunk, so the binding is not itself an exported schema constant.
 export const textOnNumber = () =>
-  // @ts-expect-error a text operator needs a string attribute
+  // rejects: a text operator needs a string attribute
   Schema.Finite.pipe(Filter.able(["contains"]));
 export const textOnNumberSugar = () =>
-  // @ts-expect-error the `filter` sugar refuses it too
+  // rejects: the `filter` sugar refuses it too
   Resource.attribute(Schema.Finite, { filter: ["eq", "startsWith"] });
 export const textOnString = () => Schema.String.pipe(Filter.able(["eq", "endsWith"]));
 
@@ -165,9 +165,9 @@ const Product = Resource.make("products", {
     maker: Relationship.optional(() => Supplier),
   },
 });
-// @ts-expect-error an undeclared attribute is not a filterable key
+// rejects: an undeclared attribute is not a filterable key
 export type FilterOnPlainAttribute = Resource.FilterOperators<typeof Product, "name">;
-// @ts-expect-error an undeclared relationship is not a filterable key
+// rejects: an undeclared relationship is not a filterable key
 export type FilterOnPlainRelationship = Resource.FilterOperators<typeof Product, "maker">;
 
 const Status = Schema.Literals(["a", "b"]);
@@ -178,16 +178,16 @@ const Narrow = Schema.String.pipe(
     encode: SchemaGetter.transform((a: "a") => a),
   }),
 );
-// @ts-expect-error a codec narrower than the attribute does not fit (pipeable form)
+// rejects: a codec narrower than the attribute does not fit (pipeable form)
 export const narrowPiped = Status.pipe(Filter.able(["eq"], { literal: Narrow }));
-// @ts-expect-error a codec narrower than the attribute does not fit (sugar)
+// rejects: a codec narrower than the attribute does not fit (sugar)
 export const narrowSugar = Resource.attribute(Status, { filter: ["eq"], filterLiteral: Narrow });
-// @ts-expect-error a codec narrower than the attribute does not fit (read-only sugar)
+// rejects: a codec narrower than the attribute does not fit (read-only sugar)
 export const narrowReadOnly = Resource.readOnlyAttribute(Status, {
   filter: ["eq"],
   filterLiteral: Narrow,
 });
-// @ts-expect-error a codec for another type does not fit (sugar)
+// rejects: a codec for another type does not fit (sugar)
 export const foreignSugar = Resource.attribute(Schema.Finite, {
   filter: ["eq"],
   filterLiteral: Wide,
@@ -195,14 +195,14 @@ export const foreignSugar = Resource.attribute(Schema.Finite, {
 
 const filterDeclared = Schema.Finite.pipe(Filter.able(["eq"]));
 const sortDeclared = Schema.Finite.pipe(Sort.able());
-// @ts-expect-error a schema already Filter.able cannot take the `filter` sugar
+// rejects: a schema already Filter.able cannot take the `filter` sugar
 export const refiltered = Resource.attribute(filterDeclared, { filter: ["gt"] });
-// @ts-expect-error a schema already Sort.able cannot take the `sort` sugar
+// rejects: a schema already Sort.able cannot take the `sort` sugar
 export const resorted = Resource.attribute(sortDeclared, { sort: true });
-// @ts-expect-error nor can readOnlyAttribute
+// rejects: nor can readOnlyAttribute
 export const refilteredReadOnly = Resource.readOnlyAttribute(filterDeclared, { filter: true });
 
-// @ts-expect-error -- a non-literal boolean cannot decide the resource-object type
+// rejects: a non-literal boolean cannot decide the resource-object type
 export const nonLiteralResource = Resource.attribute(Schema.String, { resource: Boolean(0) });
 
 // ---------------------------------------------------------------------------
@@ -213,11 +213,11 @@ const Revision = Resource.make("revisions", {
   attributes: { note: Schema.NonEmptyString, createdAt: Schema.DateFromString },
 });
 export const orderByForeignField = Relationship.paginated(() => Revision, {
-  // @ts-expect-error -- "note" is Revision's, but "title" is not
+  // rejects: "note" is Revision's, but "title" is not
   order: [{ field: "title", direction: "asc" }],
 });
 export const orderSideways = Relationship.paginated(() => Revision, {
-  // @ts-expect-error -- "sideways" is not a direction
+  // rejects: "sideways" is not a direction
   order: [{ field: "id", direction: "sideways" }],
 });
 
@@ -234,11 +234,11 @@ const canonical = Query.canonical(
     filter: { author: Schema.String, q: Schema.String },
   }),
 );
-// @ts-expect-error — `limit` is a number once decoded
+// rejects: `limit` is a number once decoded
 export const stringLimit = canonical({ page: { limit: "10" } });
-// @ts-expect-error — not a legal include path
+// rejects: not a legal include path
 export const illegalInclude = canonical({ include: ["publisher"] });
-// @ts-expect-error — `filter` is the escape-hatch struct, not a tree
+// rejects: `filter` is the escape-hatch struct, not a tree
 export const treeFilter = canonical({ filter: { status: "open" } });
 
 // ---------------------------------------------------------------------------
@@ -253,16 +253,16 @@ const BrandedAdmin = Resource.extend(Account, "branded-admins", { id: AdminId })
 const SuperAdminId = Schema.String.pipe(Schema.brand("SuperAdminId"));
 const SuperAdmin = Resource.extend(BrandedAdmin, "superadmins", { id: SuperAdminId });
 
-// @ts-expect-error a default-extended admin id is not assignable to an account id
+// rejects: a default-extended admin id is not assignable to an account id
 export const adminAsAccount: typeof Account.Id.Type = Admin.Id.make("1");
-// @ts-expect-error an account id lacks the managers brand
+// rejects: an account id lacks the managers brand
 export const accountAsManager: typeof Manager.Id.Type = Account.Id.make("2");
-// @ts-expect-error a consumer-branded admin id is not an account id
+// rejects: a consumer-branded admin id is not an account id
 export const brandedAsAccount: typeof Account.Id.Type = BrandedAdmin.Id.make("1");
-// @ts-expect-error SuperAdminId is not AdminId
+// rejects: SuperAdminId is not AdminId
 export const superAsAdmin: typeof BrandedAdmin.Id.Type = SuperAdmin.Id.make("7");
 export const contradictory = Resource.extend(Account, "contradictory", {
   id: AdminId,
-  // @ts-expect-error `id` and `inheritId: true` are contradictory
+  // rejects: `id` and `inheritId: true` are contradictory
   inheritId: true,
 });

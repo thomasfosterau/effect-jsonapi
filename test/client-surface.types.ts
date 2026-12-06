@@ -3,7 +3,7 @@
  * shape, the negotiation transform keeps the underlying client's error and
  * service channels, and the best-effort error decode stays optional.
  *
- * This file is type-checked by `tsconfig.test.json`; the `@ts-expect-error`
+ * This file is type-checked by `test/typecheck.ts`; the `// rejects`
  * annotations are the assertions. Each is paired with a negative control — the
  * same expression in its legal form — so an annotation cannot pass merely
  * because the surrounding code is broken.
@@ -42,23 +42,23 @@ const calls = Effect.fn("calls")(function* () {
   yield* client.articles.get({ params: { id: Article.Id.make("1") }, query: {} });
   yield* client.articles.delete({ params: { id: Article.Id.make("1") } });
 
-  // @ts-expect-error -- `list` was never declared on this api
+  // rejects: `list` was never declared on this api
   yield* client.articles.list({ query: {} });
 
-  // @ts-expect-error -- the group is `articles`, not `posts`
+  // rejects: the group is `articles`, not `posts`
   yield* client.posts.get({ params: { id: "1" }, query: {} });
 
-  // @ts-expect-error -- `id` is a branded Article id, not any string
+  // rejects: `id` is a branded Article id, not any string
   yield* client.articles.delete({ params: { id: "1" } });
 });
 
 // control: the client needs the `HttpClient` service…
 assertType<Effect.Effect<unknown, never, HttpClient.HttpClient>>(Client.make(Api));
 // …and cannot be built without it. The language-service plugin reports the
-// same fact as its own `missingEffectContext` diagnostic, which no
-// `@ts-expect-error` covers, so it is switched off for this one assertion.
+// same fact as its own `missingEffectContext` diagnostic, which would satisfy
+// the marker alone, so it is switched off for this one assertion.
 // @effect-diagnostics missingEffectContext:off
-// @ts-expect-error -- the requirement is not `never`
+// rejects: the requirement is not `never`
 assertType<Effect.Effect<unknown>>(Client.make(Api));
 // @effect-diagnostics missingEffectContext:error
 
@@ -74,7 +74,7 @@ assertType<HttpClient.HttpClient.With<"boom">>(
   Client.transformWith({ extensions: ["urn:ext"] })(custom),
 );
 
-// @ts-expect-error -- the transform does not discharge the client's errors
+// rejects: the transform does not discharge the client's errors
 assertType<HttpClient.HttpClient.With<never>>(Client.transform(custom));
 
 // ---------------------------------------------------------------------------
@@ -83,7 +83,7 @@ assertType<HttpClient.HttpClient.With<never>>(Client.transform(custom));
 
 // control
 assertType<Option.Option<Client.ErrorDocument>>(Client.decodeErrorDocument("{}"));
-// @ts-expect-error -- a body may not be an error document at all
+// rejects: a body may not be an error document at all
 assertType<Client.ErrorDocument>(Client.decodeErrorDocument("{}"));
 
 // control: the cause-based decode never fails and needs nothing
@@ -93,12 +93,12 @@ assertType<Effect.Effect<Option.Option<Client.ErrorDocument>>>(
 
 // control
 Client.errorMessage({ errors: [{ status: "404", detail: "gone" }] });
-// @ts-expect-error -- a data document is not an error document
+// rejects: a data document is not an error document
 Client.errorMessage({ data: { type: "articles", id: "1" } });
 
 // control
 Client.isMutatingMethod("DELETE");
-// @ts-expect-error -- a method is a string
+// rejects: a method is a string
 Client.isMutatingMethod(1);
 
 export { calls, custom };
@@ -108,12 +108,12 @@ export { calls, custom };
 // ---------------------------------------------------------------------------
 
 export const forward = (maybeBaseUrl?: string) => [
-  // @ts-expect-error — an absent `baseUrl` is left out, never set to `undefined`
+  // rejects: an absent `baseUrl` is left out, never set to `undefined`
   Client.make(Api, { baseUrl: maybeBaseUrl }),
   // Negative control: the key left out when there is no value.
   Client.make(Api, maybeBaseUrl === undefined ? {} : { baseUrl: maybeBaseUrl }),
 ];
 
-// @ts-expect-error — likewise a page cursor option
+// rejects: likewise a page cursor option
 Client.readPageCursor("?page[limit]=5", { defaultLimit: undefined });
 Client.readPageCursor("?page[limit]=5", { defaultLimit: 5 });
