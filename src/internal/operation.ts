@@ -23,3 +23,32 @@ export type Kind =
 
 /** @internal */
 export class Operation extends Context.Service<Operation, Kind>()("effect-jsonapi/Operation") {}
+
+/**
+ * The atomic operation a write endpoint corresponds to, as an endpoint
+ * annotation `Group.operations` reads. Absent on an endpoint built with
+ * `atomic: false`.
+ *
+ * @internal
+ */
+export type AtomicKind =
+  | {
+      readonly op: "add";
+      readonly resource: import("../Resource.js").Any;
+      readonly clientId: false | "optional" | "required";
+    }
+  | { readonly op: "update" | "remove"; readonly resource: import("../Resource.js").Any }
+  | {
+      readonly op: "update" | "add" | "remove";
+      readonly resource: import("../Resource.js").Any;
+      readonly relationship: string;
+    };
+
+/** @internal */
+export class AtomicOperation extends Context.Service<
+  AtomicOperation,
+  AtomicKind & {
+    /** The errors the endpoint declares, as its `error` option gave them. */
+    readonly errors: ReadonlyArray<import("effect/Schema").Top>;
+  }
+>()("effect-jsonapi/AtomicOperation") {}
