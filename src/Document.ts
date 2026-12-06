@@ -527,8 +527,8 @@ export const parsePointer = (value: string): Option.Option<PointerMember> => {
   const indexed = after.length === 3 && /^\d+$/.test(after[0]);
   const index = indexed ? Option.some(Number(after[0])) : Option.none<number>();
   const rest = indexed ? after.slice(1) : after;
-  if (rest.length !== 2) return Option.none();
-  const [kind, name] = rest as [string, string];
+  if (!P.isTupleOf(rest, 2)) return Option.none();
+  const [kind, name] = rest;
   if (name === "") return Option.none();
   const member = (_tag: PointerMember["_tag"]): PointerMember =>
     Option.match(index, {
@@ -617,18 +617,16 @@ export const ErrorObjectWithCodes = <const Codes extends ReadonlyArray<string>>(
 // The top-level members every data and linkage document carries beside
 // `data` and `included`: `links`, `meta` (at the caller's schema, `AnyMeta`
 // by default) and `jsonapi`.
-const topLevelMembers = <M extends Schema.Top>(meta?: M) => ({
+const topLevelMembers = (meta: Schema.Top = AnyMeta) => ({
   links: Schema.optionalKey(TopLevelLinks),
-  // SAFETY: `M` defaults to `typeof AnyMeta`, the schema used when none is passed.
-  meta: Schema.optionalKey((meta ?? AnyMeta) as M),
+  meta: Schema.optionalKey(meta),
   jsonapi: Schema.optionalKey(JsonApiObject),
 });
 
 // The `included` member of a data document: an optional array of `Included`,
 // `Schema.Never` (no member admitted) by default.
-const includedMember = <Included extends Schema.Top>(included?: Included) => ({
-  // SAFETY: `Included` defaults to `typeof Schema.Never`, the schema used when none is passed.
-  included: Schema.optionalKey(Schema.Array((included ?? Schema.Never) as Included)),
+const includedMember = (included: Schema.Top = Schema.Never) => ({
+  included: Schema.optionalKey(Schema.Array(included)),
 });
 
 /**
@@ -700,7 +698,7 @@ export interface DataDocument<
  * @since 0.1.0
  * @category constructors
  */
-export const DataDocument = <
+export function DataDocument<
   Res extends Schema.Top,
   Included extends Schema.Top = typeof Schema.Never,
   M extends Schema.Top = typeof AnyMeta,
@@ -710,12 +708,19 @@ export const DataDocument = <
     readonly included?: Included;
     readonly meta?: M;
   },
-): DataDocument<Res, Included, M> =>
-  Schema.Struct({
+): DataDocument<Res, Included, M>;
+// Erased: the struct is the one `DataDocument` spells, its `included` and
+// `meta` defaulting to `Schema.Never` and `AnyMeta` as the type parameters do.
+export function DataDocument(
+  data: Schema.Top,
+  options?: { readonly included?: Schema.Top; readonly meta?: Schema.Top },
+): Schema.Top {
+  return Schema.Struct({
     data,
     ...includedMember(options?.included),
     ...topLevelMembers(options?.meta),
   });
+}
 
 /**
  * The top-level members {@link extend} can set on a document schema: the
@@ -765,16 +770,23 @@ type ExtendedFields<Fields extends Schema.Struct.Fields, Members> =
  * @since 0.23.0
  * @category constructors
  */
-export const extend = <Fields extends Schema.Struct.Fields, const Members extends TopLevelMembers>(
+export function extend<Fields extends Schema.Struct.Fields, const Members extends TopLevelMembers>(
   document: Schema.Struct<Fields>,
   members: Members,
-): Schema.Struct<ExtendedFields<Fields, Members>> =>
-  document.mapFields((fields) => {
+): Schema.Struct<ExtendedFields<Fields, Members>>;
+// Erased: the struct is `document`'s fields with the given members replaced,
+// as `ExtendedFields` spells.
+export function extend(
+  document: Schema.Struct<Schema.Struct.Fields>,
+  members: TopLevelMembers,
+): Schema.Struct<Schema.Struct.Fields> {
+  return document.mapFields((fields) => {
     const set: Types.Mutable<Schema.Struct.Fields> = {};
     if (members.meta !== undefined) set.meta = Schema.optionalKey(members.meta);
     if (members.links !== undefined) set.links = Schema.optionalKey(members.links);
     return { ...fields, ...set };
-  }) as never;
+  });
+}
 
 /**
  * The decoded *value* type of a single-resource data document for `Res` — the
@@ -833,7 +845,7 @@ export interface CollectionDocument<
  * @since 0.1.0
  * @category constructors
  */
-export const CollectionDocument = <
+export function CollectionDocument<
   Res extends Schema.Top,
   Included extends Schema.Top = typeof Schema.Never,
   M extends Schema.Top = typeof AnyMeta,
@@ -843,12 +855,19 @@ export const CollectionDocument = <
     readonly included?: Included;
     readonly meta?: M;
   },
-): CollectionDocument<Res, Included, M> =>
-  Schema.Struct({
+): CollectionDocument<Res, Included, M>;
+// Erased: the struct is the one `CollectionDocument` spells, its `included`
+// and `meta` defaulting as the type parameters do.
+export function CollectionDocument(
+  resource: Schema.Top,
+  options?: { readonly included?: Schema.Top; readonly meta?: Schema.Top },
+): Schema.Top {
+  return Schema.Struct({
     data: Schema.Array(resource),
     ...includedMember(options?.included),
     ...topLevelMembers(options?.meta),
   });
+}
 
 /**
  * A relationship-linkage document: the top-level document served by
@@ -986,15 +1005,19 @@ export interface ErrorDocument<E extends Schema.Top = typeof ErrorObject> extend
  * @since 0.1.0
  * @category constructors
  */
-export const ErrorDocument = <E extends Schema.Top = typeof ErrorObject>(
+export function ErrorDocument<E extends Schema.Top = typeof ErrorObject>(
   error?: E,
-): ErrorDocument<E> =>
-  Schema.Struct({
-    errors: Schema.Array((error ?? ErrorObject) as E).check(Schema.isMinLength(1)),
+): ErrorDocument<E>;
+// Erased: the struct is the one `ErrorDocument` spells, its error object
+// defaulting to `ErrorObject` as `E` does.
+export function ErrorDocument(error: Schema.Top = ErrorObject): Schema.Top {
+  return Schema.Struct({
+    errors: Schema.Array(error).check(Schema.isMinLength(1)),
     links: Schema.optionalKey(TopLevelLinks),
     meta: Schema.optionalKey(AnyMeta),
     jsonapi: Schema.optionalKey(JsonApiObject),
   });
+}
 
 /**
  * A meta-only document.
@@ -1014,12 +1037,16 @@ export interface MetaDocument<M extends Schema.Top = typeof AnyMeta> extends Sch
  * @since 0.1.0
  * @category constructors
  */
-export const MetaDocument = <M extends Schema.Top = typeof AnyMeta>(meta?: M): MetaDocument<M> =>
-  Schema.Struct({
-    meta: (meta ?? AnyMeta) as M,
+export function MetaDocument<M extends Schema.Top = typeof AnyMeta>(meta?: M): MetaDocument<M>;
+// Erased: the struct is the one `MetaDocument` spells, its `meta` defaulting
+// to `AnyMeta` as `M` does.
+export function MetaDocument(meta: Schema.Top = AnyMeta): Schema.Top {
+  return Schema.Struct({
+    meta,
     links: Schema.optionalKey(TopLevelLinks),
     jsonapi: Schema.optionalKey(JsonApiObject),
   });
+}
 
 /**
  * The full top-level document union: exactly one of data / errors / meta.
@@ -1172,12 +1199,12 @@ export interface WireOptions<TM extends Schema.Top = never> {
 const isStructLike = (
   schema: Schema.Top,
 ): schema is Schema.Top & { readonly fields: { readonly [key: string]: Schema.Top } } =>
-  P.isObjectOrArray((schema as { readonly fields?: unknown }).fields);
+  P.hasProperty(schema, "fields") && P.isObjectOrArray(schema.fields);
 
 const isUnionLike = (
   schema: Schema.Top,
 ): schema is Schema.Top & { readonly members: ReadonlyArray<Schema.Top> } =>
-  Array.isArray((schema as { readonly members?: unknown }).members);
+  P.hasProperty(schema, "members") && Array.isArray(schema.members);
 
 /** The `_tag` of a schema's AST node. */
 const astTag = (schema: Schema.Top): string => schema.ast._tag;
@@ -1188,9 +1215,7 @@ const astTag = (schema: Schema.Top): string => schema.ast._tag;
  * the only marker that distinguishes `optionalKey(Link)` from the `Link`
  * union it wraps (both report `_tag: "Union"`).
  */
-const isOptionalField = (schema: Schema.Top): boolean =>
-  (schema as { readonly ast?: { readonly context?: { readonly isOptional?: boolean } } }).ast
-    ?.context?.isOptional === true;
+const isOptionalField = (schema: Schema.Top): boolean => schema.ast.context?.isOptional === true;
 
 /**
  * Splits a struct field into its inner schema and the re-wrapper that
@@ -1205,7 +1230,7 @@ const splitOptionality = (
 ): readonly [Schema.Top, (rebuilt: Schema.Top) => Schema.Top] => {
   const identity = (rebuilt: Schema.Top): Schema.Top => rebuilt;
   if (!isOptionalField(schema)) return [schema, identity];
-  const inner = (schema as { readonly schema?: unknown }).schema;
+  const inner = P.hasProperty(schema, "schema") ? schema.schema : undefined;
   if (!Schema.isSchema(inner)) return [schema, identity];
   if (isUnionLike(inner) && inner.members.some((m) => astTag(m) === "Undefined")) {
     const concrete = inner.members.find((m) => astTag(m) !== "Undefined");

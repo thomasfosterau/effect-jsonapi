@@ -606,6 +606,13 @@ export interface paginated<
  */
 export type Descriptor = One<Any> | Optional<Any> | Many<Any> | Paginated<Any>;
 
+// A descriptor as the constructors build it, without the type-level `~target`.
+type BuiltDescriptor = Descriptor extends infer D
+  ? D extends Descriptor
+    ? Omit<D, "~target">
+    : never
+  : never;
+
 /**
  * A record of relationship descriptors, as written in a resource definition.
  *
@@ -775,7 +782,7 @@ const storageKey = <K extends StorageKey>(
 // defaults to `false`.
 // The cast on each constructor's result is for the descriptors' phantom
 // `~target` member, which is type-level only and has no runtime counterpart.
-export const one = <
+export function one<
   Res extends Any,
   const F extends FilterDeclaration = false,
   const K extends StorageKey = never,
@@ -784,8 +791,11 @@ export const one = <
 >(
   ref: () => Res,
   options?: ToOneOptions<F, K, M, T>,
-): One<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline> =>
-  ({
+): One<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function one(ref: () => Any, options?: ToOneOptions): BuiltDescriptor {
+  return {
     kind: "one",
     ref,
     filter: options?.filter ?? false,
@@ -793,7 +803,8 @@ export const one = <
     key: storageKey("Relationship.one", Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
     ...inline,
-  }) as One<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+  };
+}
 
 /**
  * Declares an optional (nullable) to-one relationship: `data` is a resource
@@ -822,7 +833,7 @@ export const one = <
  * @since 0.1.0
  * @category constructors
  */
-export const optional = <
+export function optional<
   Res extends Any,
   const F extends FilterDeclaration = false,
   const K extends StorageKey = never,
@@ -831,8 +842,11 @@ export const optional = <
 >(
   ref: () => Res,
   options?: ToOneOptions<F, K, M, T>,
-): Optional<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline> =>
-  ({
+): Optional<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function optional(ref: () => Any, options?: ToOneOptions): BuiltDescriptor {
+  return {
     kind: "optional",
     ref,
     filter: options?.filter ?? false,
@@ -840,7 +854,8 @@ export const optional = <
     key: storageKey("Relationship.optional", Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
     ...inline,
-  }) as Optional<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+  };
+}
 
 /**
  * Declares a to-many relationship with inline linkage: `data` is an array of
@@ -864,15 +879,15 @@ export const optional = <
  * @since 0.1.0
  * @category constructors
  */
-export const many = <Res extends Any, M extends Schema.Top = typeof AnyMeta>(
+export function many<Res extends Any, M extends Schema.Top = typeof AnyMeta>(
   ref: () => Res,
   options?: MetaOptions<M>,
-): Many<Res, NoInfer<M>, Inline> =>
-  ({ kind: "many", ref, meta: options?.meta ?? AnyMeta, ...inline }) as Many<
-    Res,
-    NoInfer<M>,
-    Inline
-  >;
+): Many<Res, NoInfer<M>, Inline>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function many(ref: () => Any, options?: MetaOptions): BuiltDescriptor {
+  return { kind: "many", ref, meta: options?.meta ?? AnyMeta, ...inline };
+}
 
 /**
  * Declares an unbounded to-many relationship with no inline linkage: the
@@ -924,14 +939,20 @@ export const many = <Res extends Any, M extends Schema.Top = typeof AnyMeta>(
 // `NoInfer` keeps `O` from being inferred off the *contextual* return type (the
 // `Relationships` record of a `Resource.make` call widens it); it is inferred
 // from `options.order` alone, and defaults to `never` — no declared order.
-export const paginated = <
+export function paginated<
   Res extends Any,
   const O extends Order<Res> = never,
   M extends Schema.Top = typeof AnyMeta,
 >(
   ref: () => Res,
   options?: { readonly order?: O } & MetaOptions<M>,
-): Paginated<Res, NoInfer<O>, NoInfer<M>> => {
+): Paginated<Res, NoInfer<O>, NoInfer<M>>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function paginated(
+  ref: () => Any,
+  options?: { readonly order?: Order<Any> } & MetaOptions,
+): BuiltDescriptor {
   const order = options?.order;
   if (order !== undefined) {
     if (Arr.isReadonlyArrayEmpty(order)) {
@@ -952,11 +973,11 @@ export const paginated = <
   return {
     kind: "paginated",
     ref,
-    order: order === undefined ? Option.none<O>() : Option.some(order),
+    order: Option.fromUndefinedOr(order),
     meta: options?.meta ?? AnyMeta,
     ...linksOnly,
-  } as Paginated<Res, NoInfer<O>, NoInfer<M>>;
-};
+  };
+}
 
 /**
  * The policy options {@link toOne} and {@link toMany} take; each defaults to
@@ -1126,7 +1147,7 @@ const policyOf = (
  * @since 0.23.0
  * @category constructors
  */
-export const toOne = <
+export function toOne<
   Res extends Any,
   const N extends boolean = false,
   const F extends FilterDeclaration = false,
@@ -1147,21 +1168,23 @@ export const toOne = <
   NoInfer<M>,
   NoInfer<T>,
   Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, false>
-> => {
-  const kind = options?.nullable === true ? "optional" : "one";
+>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function toOne(ref: () => Any, options?: ToOneCoreOptions): BuiltDescriptor {
   const constructor = "Relationship.toOne";
-  // SAFETY: `kind` follows `nullable` as `ToOneDescriptor` does, and the
-  // phantom `~target` has no runtime counterpart.
-  return {
-    kind,
+  const descriptor = {
     ref,
     filter: options?.filter ?? false,
     traverse: options?.traverse ?? false,
     key: storageKey(constructor, Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
     ...policyOf(constructor, options),
-  } as never;
-};
+  };
+  return options?.nullable === true
+    ? { kind: "optional", ...descriptor }
+    : { kind: "one", ...descriptor };
+}
 
 /**
  * Declares a to-many relationship with an explicit {@link Policy}: the core
@@ -1210,7 +1233,7 @@ export const toOne = <
  * @since 0.23.0
  * @category constructors
  */
-export const toMany = <
+export function toMany<
   Res extends Any,
   M extends Schema.Top = typeof AnyMeta,
   const L extends Linkage = "always",
@@ -1220,13 +1243,17 @@ export const toMany = <
 >(
   ref: () => Res,
   options?: ToManyCoreOptions<M, L, I, W, PL>,
-): Many<Res, NoInfer<M>, Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, NoInfer<PL>>> =>
-  ({
+): Many<Res, NoInfer<M>, Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, NoInfer<PL>>>;
+// Erased: the descriptor is the one its kind spells; the phantom `~target`
+// has no runtime counterpart.
+export function toMany(ref: () => Any, options?: ToManyCoreOptions): BuiltDescriptor {
+  return {
     kind: "many",
     ref,
     meta: options?.meta ?? AnyMeta,
     ...policyOf("Relationship.toMany", options),
-  }) as Many<Res, NoInfer<M>, Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, NoInfer<PL>>>;
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Predicates
@@ -1498,8 +1525,11 @@ export type MetaOf<D extends Descriptor> = D["meta"];
  * @since 0.1.0
  * @category constructors
  */
-export const schemaFor = <D extends Descriptor>(descriptor: D): SchemaFor<D> => {
-  if (descriptor.linkage === "never") return makePaginatedSchema(descriptor) as SchemaFor<D>;
+export function schemaFor<D extends Descriptor>(descriptor: D): SchemaFor<D>;
+// Erased: the schema is the one `SchemaFor` selects by the descriptor's
+// linkage.
+export function schemaFor(descriptor: Descriptor): Schema.Top {
+  if (descriptor.linkage === "never") return makePaginatedSchema(descriptor);
   const data = dataSchema(descriptor);
   return Schema.Struct({
     data: descriptor.linkage === "always" ? data : Schema.optionalKey(data),
@@ -1507,8 +1537,8 @@ export const schemaFor = <D extends Descriptor>(descriptor: D): SchemaFor<D> => 
       descriptor.paginationLinks ? RelationshipPaginationLinks : RelationshipLinks,
     ),
     meta: Schema.optionalKey(metaOf(descriptor)),
-  }) as SchemaFor<D>;
-};
+  });
+}
 
 /**
  * Creates the schema a create or update payload reads a relationship with
@@ -1517,12 +1547,15 @@ export const schemaFor = <D extends Descriptor>(descriptor: D): SchemaFor<D> => 
  * @since 0.23.0
  * @category constructors
  */
-export const writeSchemaFor = <D extends Descriptor>(descriptor: D): WriteSchemaFor<D> =>
-  Schema.Struct({
+export function writeSchemaFor<D extends Descriptor>(descriptor: D): WriteSchemaFor<D>;
+// Erased: the struct is the one `WriteSchemaFor` spells.
+export function writeSchemaFor(descriptor: Descriptor): Schema.Top {
+  return Schema.Struct({
     data: dataSchema(descriptor),
     links: Schema.optionalKey(RelationshipLinks),
     meta: Schema.optionalKey(metaOf(descriptor)),
-  }) as WriteSchemaFor<D>;
+  });
+}
 
 /**
  * Maps a record of relationship descriptors to their wire schemas.
@@ -1540,10 +1573,13 @@ export type RelationshipSchemas<Rels extends Relationships> = {
  * @since 0.1.0
  * @category constructors
  */
-export const makeRelationshipSchemas = <Rels extends Relationships>(
+export function makeRelationshipSchemas<Rels extends Relationships>(
   rels: Rels,
-): RelationshipSchemas<Rels> =>
-  R.map(rels, (descriptor) => schemaFor(descriptor)) as RelationshipSchemas<Rels>;
+): RelationshipSchemas<Rels>;
+// Erased over the relationship keys, which the overload maps.
+export function makeRelationshipSchemas(rels: Relationships): R.ReadonlyRecord<string, Schema.Top> {
+  return R.map(rels, (descriptor) => schemaFor(descriptor));
+}
 
 /**
  * Whether a resource object may leave a relationship out of its
@@ -1574,11 +1610,14 @@ export type RelationshipFields<Rels extends Relationships> = {
  * @since 0.23.0
  * @category constructors
  */
-export const makeRelationshipFields = <Rels extends Relationships>(
+export function makeRelationshipFields<Rels extends Relationships>(
   rels: Rels,
-): RelationshipFields<Rels> =>
-  R.map(rels, (descriptor) =>
+): RelationshipFields<Rels>;
+// Erased over the relationship keys, which the overload maps.
+export function makeRelationshipFields(rels: Relationships): R.ReadonlyRecord<string, Schema.Top> {
+  return R.map(rels, (descriptor) =>
     descriptor.linkage === "always" || descriptor.linkage === "never"
       ? schemaFor(descriptor)
       : Schema.optionalKey(schemaFor(descriptor)),
-  ) as RelationshipFields<Rels>;
+  );
+}
