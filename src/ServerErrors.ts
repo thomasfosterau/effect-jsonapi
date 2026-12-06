@@ -13,11 +13,11 @@
  *
  * ## The pieces
  *
- * - The **catalogue** — {@link NotFound}, {@link Unauthorized},
- *   {@link Forbidden}, {@link Redirect}, {@link HttpError},
- *   {@link ValidationFailure} — is the vocabulary an operation fails with.
- *   Each tag carries a stable shape so the boundary maps it to a specific
- *   HTTP status without sniffing.
+ * - The **catalogue** — `ApiError`'s status classes (`ApiError.NotFound`,
+ *   `ApiError.Unauthorized`, `ApiError.Forbidden`, …), plus {@link Redirect},
+ *   {@link HttpError} and {@link ValidationFailure} here — is the vocabulary
+ *   an operation fails with. Each tag carries a stable shape so the boundary
+ *   maps it to a specific HTTP status without sniffing.
  * - {@link JsonapiError} is the **carrier**: a tagged failure holding a
  *   pre-materialised error-object array plus the HTTP status the boundary
  *   should use. A handler may raise one directly for a one-off.
@@ -53,6 +53,7 @@ import { definedMember } from "./internal/members.js";
  * The requested resource does not exist or is not visible to the caller.
  * Answered as `404 not-found`.
  *
+ * @deprecated Use `ApiError.NotFound`, which carries a `detail` in place of `resource` and `id`. `fromTaggedError` maps both.
  * @since 0.16.0
  * @category errors
  */
@@ -68,6 +69,7 @@ export class NotFound extends Schema.TaggedError<NotFound, { readonly brand: uni
  * No authenticated session was found on the request. Answered as
  * `401 auth.unauthorised`.
  *
+ * @deprecated Use `ApiError.Unauthorized`, with `detail` in place of `message`. `fromTaggedError` maps both.
  * @since 0.16.0
  * @category errors
  */
@@ -82,6 +84,7 @@ export class Unauthorized extends Schema.TaggedError<
  * An authenticated session exists but lacks the required privilege. Answered
  * as `403 auth.forbidden`.
  *
+ * @deprecated Use `ApiError.Forbidden`, with `detail` in place of `message`. `fromTaggedError` maps both.
  * @since 0.16.0
  * @category errors
  */
@@ -410,13 +413,11 @@ const apiErrorToJsonapi = (
  * import { Option } from "effect"
  * import { ApiError, ServerErrors } from "@thomasfosterau/effect-jsonapi"
  *
- * const notFound = ServerErrors.fromTaggedError(
- *   new ServerErrors.NotFound({ resource: "people", id: "abc" })
- * )
- * console.log(Option.map(notFound, (e) => [e.status, e.errors[0]?.detail]))
- * // → { _id: "Option", _tag: "Some", value: [404, "people abc not found"] }
- *
  * // an `ApiError.make` class renders through its own wire schema
+ * const notFound = ServerErrors.fromTaggedError(new ApiError.NotFound({ detail: "people abc" }))
+ * console.log(Option.map(notFound, (e) => [e.status, e.errors[0]?.detail]))
+ * // → { _id: "Option", _tag: "Some", value: [404, "people abc"] }
+ *
  * const conflict = ServerErrors.fromTaggedError(new ApiError.Conflict({ detail: "id mismatch" }))
  * console.log(Option.map(conflict, (e) => e.errors[0]?.code))
  * // → { _id: "Option", _tag: "Some", value: "conflict" }
@@ -604,9 +605,9 @@ export interface RespondOptions {
  * @example
  * ```ts
  * import { Effect } from "effect"
- * import { ServerErrors } from "@thomasfosterau/effect-jsonapi"
+ * import { ApiError, ServerErrors } from "@thomasfosterau/effect-jsonapi"
  *
- * const handler = Effect.fail(new ServerErrors.NotFound({ resource: "people", id: "abc" }))
+ * const handler = Effect.fail(new ApiError.NotFound({ detail: "people abc" }))
  * const response = Effect.runSync(ServerErrors.respond(handler))
  * // the failure became a 404 JSON:API error response
  * console.log(typeof response === "object" && "status" in response ? response.status : response)

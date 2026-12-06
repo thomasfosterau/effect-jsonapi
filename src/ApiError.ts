@@ -576,7 +576,9 @@ export const toDocument = (error: Any): typeof WireDocument.Type => {
 };
 
 // ---------------------------------------------------------------------------
-// Standard errors — the responses every JSON:API endpoint must support
+// The status catalogue: one class per `HttpApiError` status, same names and
+// statuses, rendered as JSON:API error documents. `Standard` below lists the
+// ones every JSON:API endpoint declares.
 // ---------------------------------------------------------------------------
 
 /**
@@ -594,6 +596,20 @@ export class BadRequest extends make<BadRequest>()("BadRequest", {
 }) {}
 
 /**
+ * 401 Unauthorized: the request carries no valid credentials.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class Unauthorized extends make<Unauthorized>()("Unauthorized", {
+  status: 401,
+  code: "unauthorized",
+  title: "Unauthorized",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
  * 403 Forbidden: the client is not allowed to perform this operation.
  *
  * @since 0.1.0
@@ -603,6 +619,47 @@ export class Forbidden extends make<Forbidden>()("Forbidden", {
   status: 403,
   code: "forbidden",
   title: "Forbidden",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 404 Not Found: the requested resource does not exist, or the client may not
+ * know it does.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { ApiError } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const [error] = ApiError.toDocument(new ApiError.NotFound({ detail: "No article a1" })).errors
+ * strictEqual(error?.status, "404")
+ * strictEqual(error?.detail, "No article a1")
+ * ```
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class NotFound extends make<NotFound>()("NotFound", {
+  status: 404,
+  code: "not_found",
+  title: "Not Found",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 405 Method Not Allowed: the resource does not support the request method.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class MethodNotAllowed extends make<MethodNotAllowed>()("MethodNotAllowed", {
+  status: 405,
+  code: "method_not_allowed",
+  title: "Method Not Allowed",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
 }) {}
 
 /**
@@ -616,6 +673,22 @@ export class NotAcceptable extends make<NotAcceptable>()("NotAcceptable", {
   status: 406,
   code: "not_acceptable",
   title: "Not Acceptable",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 408 Request Timeout: the server gave up waiting for the request.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class RequestTimeout extends make<RequestTimeout>()("RequestTimeout", {
+  status: 408,
+  code: "request_timeout",
+  title: "Request Timeout",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
 }) {}
 
 /**
@@ -661,6 +734,20 @@ export class DuplicateId extends make<DuplicateId>()("DuplicateId", {
 }) {}
 
 /**
+ * 410 Gone: the resource existed but has been removed for good.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class Gone extends make<Gone>()("Gone", {
+  status: 410,
+  code: "gone",
+  title: "Gone",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
  * 415 Unsupported Media Type: JSON:API §5 content negotiation — the request
  * `Content-Type` is the JSON:API media type with media type parameters.
  *
@@ -671,6 +758,64 @@ export class UnsupportedMediaType extends make<UnsupportedMediaType>()("Unsuppor
   status: 415,
   code: "unsupported_media_type",
   title: "Unsupported Media Type",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 422 Unprocessable Entity: the request is well formed but its content cannot be processed.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class UnprocessableEntity extends make<UnprocessableEntity>()("UnprocessableEntity", {
+  status: 422,
+  code: "unprocessable_entity",
+  title: "Unprocessable Entity",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 500 Internal Server Error: the server failed while handling the request.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class InternalServerError extends make<InternalServerError>()("InternalServerError", {
+  status: 500,
+  code: "internal_server_error",
+  title: "Internal Server Error",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 501 Not Implemented: the server does not support this operation.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class NotImplemented extends make<NotImplemented>()("NotImplemented", {
+  status: 501,
+  code: "not_implemented",
+  title: "Not Implemented",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 503 Service Unavailable: the server cannot handle the request right now; retry later.
+ *
+ * @since 0.27.0
+ * @category errors
+ */
+export class ServiceUnavailable extends make<ServiceUnavailable>()("ServiceUnavailable", {
+  status: 503,
+  code: "service_unavailable",
+  title: "Service Unavailable",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => Option.fromUndefinedOr(e.detail),
 }) {}
 
 /**

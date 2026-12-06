@@ -31,7 +31,7 @@ One declaration gives you all of:
 
 - the **HTTP status** and OpenAPI documentation for free, and the same document when an instance reaches the router from a route that never declared it.
 
-`ApiError.BadRequest` (400), `ApiError.NotAcceptable` (406), `ApiError.UnsupportedMediaType` (415), `ApiError.Forbidden` (403) and `ApiError.Conflict` (409) are predefined.
+`ApiError` predefines a class for each `HttpApiError` status, with the same name: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `MethodNotAllowed` (405), `NotAcceptable` (406), `RequestTimeout` (408), `Conflict` (409), `Gone` (410), `UnprocessableEntity` (422), `InternalServerError` (500), `NotImplemented` (501) and `ServiceUnavailable` (503), plus `UnsupportedMediaType` (415). Each takes an optional `detail`.
 
 The rest of the error object is optional too. `id` names this occurrence (a correlation or trace id), `links` carries `type` (the kind of error, the way a profile brands its errors) and `about`, and `meta` reshapes the error object's `meta`, which otherwise holds the fields. Give `fromMeta` when the shaped `meta` no longer holds each field under its own name, so a client can still reconstruct the error:
 
