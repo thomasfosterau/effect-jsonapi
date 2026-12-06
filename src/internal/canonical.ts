@@ -8,7 +8,6 @@
  */
 import * as R from "effect/Record";
 import * as P from "effect/Predicate";
-import type * as Schema from "effect/Schema";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as SchemaAST from "effect/SchemaAST";
@@ -22,7 +21,7 @@ export type Pair = readonly [key: string, value: string];
  * `sort`, `page[*]`, then anything else. The ranks are spaced so a caller
  * can slot a family's pairs into an already-ordered list.
  */
-const rank = (key: string): number =>
+const rank = (key: string): 0 | 1 | 2 | 3 | 4 | 5 =>
   key === "include"
     ? 0
     : key.startsWith("fields[")
@@ -59,14 +58,15 @@ export const declaredKeys = (ast: SchemaAST.AST): ReadonlyArray<string> => {
  *
  * @internal
  */
-export type FlatValue = Option.Option<Schema.Json>;
+export type FlatValue = Option.Option<unknown>;
 
 /**
- * An encoded flat query: each key's JSON value, any of them absent.
+ * An encoded flat query: each key's JSON value, any of them absent. Values
+ * without a flat wire form are omitted, so any record is accepted.
  *
  * @internal
  */
-export type FlatQuery = Readonly<Partial<Record<string, Schema.Json>>>;
+export type FlatQuery = R.ReadonlyRecord<string, unknown>;
 
 // The pairs of one encoded key: a scalar is one pair; an array is one pair
 // per item — the repeated-key spelling `UrlParams.toRecord` decodes back to
@@ -112,18 +112,18 @@ export const orderPairs = (
   flat: FlatQuery,
   declared: ReadonlyArray<string> = [],
 ): ReadonlyArray<Pair> => {
-  const families: Array<Array<Pair>> = [[], [], [], [], [], []];
+  const families: [Array<Pair>, Array<Pair>, Array<Pair>, Array<Pair>, Array<Pair>, Array<Pair>] = [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+  ];
   Arr.forEach(R.toEntries(flat), ([key, value]) => {
     families[rank(key)].push(...pairsOf(key, Option.fromUndefinedOr(value)));
   });
-  const [include, fields, filter, sort, page, other] = families as [
-    Array<Pair>,
-    Array<Pair>,
-    Array<Pair>,
-    Array<Pair>,
-    Array<Pair>,
-    Array<Pair>,
-  ];
+  const [include, fields, filter, sort, page, other] = families;
   const keyOrder = orderOf(byKey);
   const position = (key: string): number => {
     const index = declared.indexOf(key);

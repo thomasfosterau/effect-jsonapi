@@ -560,18 +560,20 @@ export function project<Res extends ResourceValue, const F extends Fields>(
   resource: Res,
   fields?: F,
 ): Projected<Res, F>;
-export function project(...args: ReadonlyArray<unknown>) {
-  // Data-first when a resource leads: its `type` is a string, where a
-  // fieldset's members (a `type` key included) are arrays.
-  const dataFirst =
-    args.length >= 2 || (P.hasProperty(args[0], "type") && P.isString(args[0].type));
-  // SAFETY: the overloads type `args` as `(fields?)` or `(resource, fields?)`,
-  // `fields` a `Fields` when present.
-  const fields = Option.fromUndefinedOr(args[dataFirst ? 1 : 0]) as Option.Option<Fields>;
-  return dataFirst
-    ? projectResource(args[0] as AnyResourceValue, fields)
-    : projecting((resource: AnyResourceValue) => projectResource(resource, fields), fields);
+export function project(
+  ...args: readonly [fields?: Fields] | readonly [resource: AnyResourceValue, fields?: Fields]
+) {
+  const [first, second] = args;
+  if (first !== undefined && isResourceArgument(first))
+    return projectResource(first, Option.fromUndefinedOr(second));
+  const fields = Option.fromUndefinedOr(first);
+  return projecting((resource: AnyResourceValue) => projectResource(resource, fields), fields);
 }
+
+// Data-first when a resource leads: its `type` is a string, where a
+// fieldset's members (a `type` key included) are arrays.
+const isResourceArgument = (value: Fields | AnyResourceValue): value is AnyResourceValue =>
+  P.hasProperty(value, "type") && P.isString(value.type);
 
 // ---------------------------------------------------------------------------
 // withMeta — computed per-resource meta
@@ -645,13 +647,15 @@ export interface WithMetaLambda<M extends MetaValue> extends TransformLambda {
  * @since 0.15.0
  * @category constructors
  */
-export const withMeta = <const M extends MetaValue>(
+export function withMeta<const M extends MetaValue>(
   compute: (resource: AnyResourceValue) => Option.Option<M>,
-): ResourceTransform<WithMetaLambda<M>> =>
-  ((resource: AnyResourceValue) =>
-    stampMeta(resource, Option.getOrUndefined(compute(resource)))) as ResourceTransform<
-    WithMetaLambda<M>
-  >;
+): ResourceTransform<WithMetaLambda<M>>;
+// Erased: stamping `meta` is what `WithMetaLambda` types.
+export function withMeta(
+  compute: (resource: AnyResourceValue) => Option.Option<MetaValue>,
+): (resource: AnyResourceValue) => AnyResourceValue {
+  return (resource) => stampMeta(resource, Option.getOrUndefined(compute(resource)));
+}
 
 // ---------------------------------------------------------------------------
 // compose
@@ -706,7 +710,7 @@ export const compose = <A extends TransformLambda, B extends TransformLambda>(
   second: ResourceTransform<B>,
 ): ResourceTransform<ComposeLambda<A, B>> =>
   projecting(
-    (resource: ResourceValue) => second(first(resource) as ResourceValue),
+    (resource: ResourceValue) => second(transformedResource(first(resource))),
     bothProjections(projectionOf(first), projectionOf(second)),
   );
 
@@ -766,6 +770,23 @@ const memoise = <F extends TransformLambda>(
   }, projectionOf(onResource));
 };
 
+// A transform's result as the resource object the documents place it as.
+// `TransformLambda` leaves its `Out` open, so a transform that drops `type` or
+// `id` is a programming error, reported here rather than as a malformed
+// document.
+const transformedResource = <A>(value: A): ResourceValue => {
+  if (isResourceObject(value)) return value;
+  throw declarationError(
+    "Handlers: an `onResource` transform returned a value without a string `type` and `id`",
+  );
+};
+
+const isResourceObject = <A>(value: A): value is A & ResourceIdentifierValue =>
+  P.hasProperty(value, "type") &&
+  P.hasProperty(value, "id") &&
+  P.isString(value.type) &&
+  P.isString(value.id);
+
 // Applies a transform to every resource of an array, or hands the array back
 // when there is none.
 const mapResources = <F extends TransformLambda>(
@@ -774,7 +795,7 @@ const mapResources = <F extends TransformLambda>(
 ): ReadonlyArray<ResourceValue> =>
   onResource === undefined
     ? resources
-    : resources.map((resource) => onResource(resource) as ResourceValue);
+    : resources.map((resource) => transformedResource(onResource(resource)));
 
 /**
  * Deduplicates included resources by `(type, id)`, applies the per-resource
@@ -1372,7 +1393,7 @@ export const resolveIncluded = <Targets extends IncludeTargets>(
         ? Effect.succeedSome([])
         : Effect.asSome(
             resolve(
-              primary === null ? [] : Array.isArray(primary) ? primary : [primary as ResourceValue],
+              primary === null ? [] : Arr.ensure(primary),
               paths,
               targets,
               options?.concurrency ?? "unbounded",
@@ -1469,6 +1490,12 @@ const buildLinks = (options: {
 // `asLinkage` marks `primary` as a relationship document's identifiers, which
 // `included` is seeded from rather than deduplicated against;
 // `originals` are the resources `primary` was shaped from.
+// The options of the document builders, with their generics erased.
+type DocumentOptions = NonNullable<Parameters<typeof build>[2]> & {
+  readonly related?: string;
+  readonly onResource?: ResourceTransform<TransformLambda>;
+};
+
 const build = (
   data: ResourceValue | ReadonlyArray<ResourceValue> | LinkageValue,
   primary: ReadonlyArray<ResourceValue>,
@@ -1622,7 +1649,7 @@ const build = (
  * @since 0.1.0
  * @category constructors
  */
-export const data = <
+export function data<
   Res extends Schema.NullOr<Schema.Schema<ResourceValue>>["Type"],
   const Included extends ResourceValue = never,
   const M extends MetaValue = never,
@@ -1660,14 +1687,20 @@ export const data = <
      */
     readonly checkLinkage?: boolean;
   },
-): DocumentValue<TransformedData<F, Res>, Transformed<F, Included>, M, J> => {
+): DocumentValue<TransformedData<F, Res>, Transformed<F, Included>, M, J>;
+// Erased: `build` emits each member exactly when its option was passed, as
+// `DocumentValue` types it.
+export function data(
+  resource: Schema.NullOr<Schema.Schema<ResourceValue>>["Type"],
+  options?: DocumentOptions,
+): ReturnType<typeof build> {
   const onResource = options?.onResource === undefined ? undefined : memoise(options.onResource);
   const primary =
     resource === null
       ? null
       : onResource === undefined
         ? resource
-        : (onResource(resource) as ResourceValue);
+        : transformedResource(onResource(resource));
   return build(
     primary,
     primary === null ? [] : [primary],
@@ -1675,8 +1708,8 @@ export const data = <
     onResource,
     false,
     resource === null ? [] : [resource],
-  ) as DocumentValue<TransformedData<F, Res>, Transformed<F, Included>, M, J>;
-};
+  );
+}
 
 /**
  * Builds a collection document value: `{ data: [...], included?, links?, meta?, jsonapi? }`.
@@ -1748,7 +1781,7 @@ export const data = <
  * @since 0.1.0
  * @category constructors
  */
-export const collection = <
+export function collection<
   Res extends ResourceValue,
   const Included extends ResourceValue = never,
   const M extends MetaValue = never,
@@ -1794,16 +1827,17 @@ export const collection = <
      */
     readonly checkLinkage?: boolean;
   },
-): DocumentValue<ReadonlyArray<Transformed<F, Res>>, Transformed<F, Included>, M, J> => {
+): DocumentValue<ReadonlyArray<Transformed<F, Res>>, Transformed<F, Included>, M, J>;
+// Erased: `build` emits each member exactly when its option was passed, as
+// `DocumentValue` types it.
+export function collection(
+  resources: ReadonlyArray<ResourceValue>,
+  options?: DocumentOptions,
+): ReturnType<typeof build> {
   const onResource = options?.onResource === undefined ? undefined : memoise(options.onResource);
   const primary = mapResources(resources, onResource);
-  return build(primary, primary, options, onResource, false, resources) as DocumentValue<
-    ReadonlyArray<Transformed<F, Res>>,
-    Transformed<F, Included>,
-    M,
-    J
-  >;
-};
+  return build(primary, primary, options, onResource, false, resources);
+}
 
 // ---------------------------------------------------------------------------
 // Relationship linkage & links
@@ -2190,7 +2224,7 @@ export function links(api: HttpApi.Top, options?: LinkOptions): ResourceTransfor
  * @since 0.1.0
  * @category constructors
  */
-export const paginatedRelationship = <const Self extends string | false = never>(
+export function paginatedRelationship<const Self extends string | false = never>(
   type: string,
   id: string,
   name: string,
@@ -2221,13 +2255,19 @@ export const paginatedRelationship = <const Self extends string | false = never>
      */
     readonly base?: string;
   },
-): PaginatedRelationshipValue<Self> => {
+): PaginatedRelationshipValue<Self>;
+// Erased: the `self` link is left out exactly for `self: false`, as
+// `PaginatedRelationshipValue` types it.
+export function paginatedRelationship(
+  type: string,
+  id: string,
+  name: string,
+  options?: { readonly self?: string | false; readonly related?: string; readonly base?: string },
+): PaginatedRelationshipValue<string | false> {
   const self = options?.self ?? relationshipLink(type, id, name, options);
   const related = options?.related ?? relatedLink(type, id, name, options);
-  return {
-    links: self === false ? { related } : { self, related },
-  } as PaginatedRelationshipValue<Self>;
-};
+  return self === false ? { links: { related } } : { links: { self, related } };
+}
 
 // The relationship object `paginatedRelationship` builds: no `self` link for
 // `self: false`, the default or given `self` link otherwise — `never` (the
@@ -2296,9 +2336,9 @@ const applyToLinkage = (
 ): LinkageValue =>
   onResource === undefined || data === null
     ? data
-    : Array.isArray(data)
-      ? mapResources(data, onResource)
-      : (onResource(data as ResourceIdentifierValue) as ResourceIdentifierValue);
+    : isIdentifier(data)
+      ? transformedResource(onResource(data))
+      : mapResources(data, onResource);
 
 /**
  * Builds a relationship-linkage document value — what relationship-endpoint
@@ -2399,7 +2439,7 @@ const applyToLinkage = (
  * @since 0.1.0 (`included` and `checkLinkage` since 0.18.0)
  * @category constructors
  */
-export const linkage = <
+export function linkage<
   const Data extends LinkageValue,
   const M extends MetaValue = never,
   const J extends JsonApiObjectValue = never,
@@ -2446,14 +2486,15 @@ export const linkage = <
      */
     readonly onResource?: ResourceTransform<F>;
   },
-): LinkageDocumentValue<TransformedLinkage<F, Data>, M, J, Transformed<F, Included>> => {
+): LinkageDocumentValue<TransformedLinkage<F, Data>, M, J, Transformed<F, Included>>;
+// Erased: `build` emits each member exactly when its option was passed, as
+// `LinkageDocumentValue` types it.
+export function linkage(data: LinkageValue, options?: DocumentOptions): ReturnType<typeof build> {
   const onResource = options?.onResource === undefined ? undefined : memoise(options.onResource);
   const transformed = applyToLinkage(data, onResource);
   // The identifiers are the primary data `included` is seeded from. An
   // `included` member is shaped by its own pass, not the identifiers'
   // memoised one: the two share a `(type, id)` but not a shape.
-  // SAFETY: `build` emits each member exactly when its option was passed, as
-  // `LinkageDocumentValue` types it.
   return build(
     transformed,
     transformed === null ? [] : Arr.ensure(transformed),
@@ -2466,8 +2507,8 @@ export const linkage = <
     },
     options?.onResource,
     true,
-  ) as LinkageDocumentValue<TransformedLinkage<F, Data>, M, J, Transformed<F, Included>>;
-};
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Pagination links

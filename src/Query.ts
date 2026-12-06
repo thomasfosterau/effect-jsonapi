@@ -62,7 +62,7 @@ import * as ApiError from "./ApiError.js";
 import type { Ast, CustomNodes, Dialect, DialectIssue, Node, TextOperator } from "./Filter.js";
 import { Ast as AstSchema, bracket, isDialect, PROFILE_URI } from "./Filter.js";
 import type { AnySurface, SurfaceFor } from "./Include.js";
-import type { FlatQuery, Pair as CanonicalPair } from "./internal/canonical.js";
+import type { Pair as CanonicalPair } from "./internal/canonical.js";
 import { declaredKeys, orderPairs, serialise as serialisePairs } from "./internal/canonical.js";
 import {
   CommaSeparated,
@@ -226,6 +226,9 @@ export type NumberPageFields<O extends NumberPageOptions> = {
 // `withDecodingDefaultKey`. `withDecodingDefaultKey` takes the *encoded*
 // default, so a string-coercing field needs a STRING default and a plain-number
 // field a number default.
+// A page strategy's fields with their options erased.
+type PageFields<Keys extends string> = { readonly [K in Keys]: Schema.Top };
+
 const withPageDefault = (
   leaf: Schema.Top,
   value: Option.Option<number>,
@@ -237,9 +240,11 @@ const withPageDefault = (
       leaf.pipe(Schema.withDecodingDefaultKey(Effect.succeed(fromString ? String(value) : value))),
   });
 
-const offsetPage = <const O extends OffsetPageOptions = Record<never, never>>(
+function offsetPage<const O extends OffsetPageOptions = Record<never, never>>(
   options?: O,
-): OffsetPageFields<O> => {
+): OffsetPageFields<O>;
+// Erased: each leaf is wrapped as `OffsetPageFields` reads from the options.
+function offsetPage(options?: OffsetPageOptions): PageFields<"offset" | "limit"> {
   const { maxLimit, minLimit = 1, defaultLimit, defaultOffset, fromString = true } = options ?? {};
   const base = fromString ? Schema.FiniteFromString : Schema.Finite;
   const offsetLeaf = base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
@@ -254,12 +259,14 @@ const offsetPage = <const O extends OffsetPageOptions = Record<never, never>>(
   return {
     offset: withPageDefault(offsetLeaf, Option.fromUndefinedOr(defaultOffset), fromString),
     limit: withPageDefault(limitLeaf, Option.fromUndefinedOr(defaultLimit), fromString),
-  } as OffsetPageFields<O>;
-};
+  };
+}
 
-const numberPage = <const O extends NumberPageOptions = Record<never, never>>(
+function numberPage<const O extends NumberPageOptions = Record<never, never>>(
   options?: O,
-): NumberPageFields<O> => {
+): NumberPageFields<O>;
+// Erased: each leaf is wrapped as `NumberPageFields` reads from the options.
+function numberPage(options?: NumberPageOptions): PageFields<"number" | "size"> {
   const { maxSize, minSize = 1, defaultSize, defaultNumber, fromString = true } = options ?? {};
   const base = fromString ? Schema.FiniteFromString : Schema.Finite;
   // Page numbers are 1-based.
@@ -275,8 +282,8 @@ const numberPage = <const O extends NumberPageOptions = Record<never, never>>(
   return {
     number: withPageDefault(numberLeaf, Option.fromUndefinedOr(defaultNumber), fromString),
     size: withPageDefault(sizeLeaf, Option.fromUndefinedOr(defaultSize), fromString),
-  } as NumberPageFields<O>;
-};
+  };
+}
 
 /**
  * Common pagination strategies, ready to pass as the `page` query option.
@@ -502,11 +509,10 @@ export const bracketKeys = <
   // mapping, which `BracketedBase` / `BracketedMapping` / `PrefixMapping`
   // mirror at the type level; the implementation signature erases `S`.
   function bracket(schema: Schema.Struct<Schema.Struct.Fields> | AnyBracketedKeys): Schema.Top {
-    const state = (
-      schema as { readonly [BRACKETED]?: BracketedState<Schema.Struct<Schema.Struct.Fields>> }
-    )[BRACKETED];
-    const struct = state?.struct ?? (schema as Schema.Struct<Schema.Struct.Fields>);
-    const mapping = { ...state?.mapping };
+    const state: BracketedState<Schema.Struct<Schema.Struct.Fields>> =
+      BRACKETED in schema ? schema[BRACKETED] : { struct: schema, mapping: {} };
+    const struct = state.struct;
+    const mapping = { ...state.mapping };
     Arr.forEach(keys, (key) => {
       mapping[key] = `${prefix}[${key}]`;
     });
@@ -607,7 +613,7 @@ export function bracketPageKeys(schema: Schema.Struct<Schema.Struct.Fields>): Sc
 // Normalises "one resource or several" to an array (heterogeneous endpoints
 // pass several).
 const toResources = <Res extends Any>(resource: Res | ReadonlyArray<Res>): ReadonlyArray<Res> =>
-  Array.isArray(resource) ? (resource as ReadonlyArray<Res>) : [resource as Res];
+  Arr.ensure(resource);
 
 /**
  * Constrains the `include` paths an endpoint advertises.
@@ -751,12 +757,17 @@ export interface Include<
  * @since 0.1.0
  * @category constructors
  */
-export const Include = <Res extends Any, const O extends IncludeOptions<Res> | AnySurface = never>(
+export function Include<Res extends Any, const O extends IncludeOptions<Res> | AnySurface = never>(
   resource: Res | ReadonlyArray<Res>,
   options?: O,
-): Include<Res, IncludeOptionPaths<Res, O>> => {
+): Include<Res, IncludeOptionPaths<Res, O>>;
+// Erased over the paths, which `IncludeOptionPaths` computes from the options.
+export function Include(
+  resource: Any | ReadonlyArray<Any>,
+  options?: IncludeOptions<Any> | AnySurface,
+): Schema.Top {
   const resources = toResources(resource);
-  const paths = includePathsFor(resources, options) as ReadonlyArray<IncludeOptionPaths<Res, O>>;
+  const paths = includePathsFor(resources, options);
   return repeatable(
     CommaSeparated(
       // The whitelist rides on the literal schema as the `include`
@@ -777,7 +788,7 @@ export const Include = <Res extends Any, const O extends IncludeOptions<Res> | A
       ),
     ),
   );
-};
+}
 
 /**
  * The open `?include=` list: a §7.1 path list with **no** whitelist — the
@@ -940,7 +951,7 @@ export type FlatList<
  * @since 0.16.0
  * @category constructors
  */
-export const flatList = <
+export function flatList<
   S extends FlatListStruct,
   const Filters extends ReadonlyArray<Extract<keyof S["fields"], string>> = readonly [],
   const IncludeField extends boolean = true,
@@ -950,19 +961,23 @@ export const flatList = <
     readonly filters?: Filters;
     readonly include?: IncludeField;
   },
-): FlatList<S, Filters, IncludeField> => {
+): FlatList<S, Filters, IncludeField>;
+// Erased: `bracketKeys` checks each key against a struct type that is generic
+// in the overload, whose `FlatList` restates the result.
+export function flatList(
+  list: FlatListStruct,
+  options?: FlatListOptions<FlatListStruct> & {
+    readonly filters?: ReadonlyArray<string>;
+    readonly include?: boolean;
+  },
+): Schema.Top {
   const filters = options?.filters ?? [];
-  const withInclude =
+  const withInclude: Schema.Struct<Schema.Struct.Fields> =
     options?.include === false
       ? Schema.Struct(list.fields)
       : Schema.Struct({ ...list.fields, ...includeListField });
-  // The cast restates what the type parameters already say: `bracketKeys`
-  // checks each key's membership against a struct type that is generic here.
-  return withInclude.pipe(
-    bracketKeys("page", ["offset", "limit"]),
-    bracketKeys("filter", filters as ReadonlyArray<never>),
-  ) as FlatList<S, Filters, IncludeField>;
-};
+  return withInclude.pipe(bracketKeys("page", ["offset", "limit"]), bracketKeys("filter", filters));
+}
 
 /**
  * One requested `include` path, already split on `.` into its segments — the
@@ -1362,21 +1377,16 @@ export const FilterRest: FilterRestSchema = Schema.Record(FilterKey, FilterWireV
  */
 export type FilterRest = typeof FilterRest.Type;
 
+const isFilterNode = Schema.is(AstSchema);
+
 // One issue per offending key, or a `Composite` of them when several keys fail.
 const filterIssues = (
   ast: SchemaAST.AST,
   input: R.ReadonlyRecord<string, unknown>,
-  issues: ReadonlyArray<SchemaIssue.Issue>,
+  issues: Arr.NonEmptyReadonlyArray<SchemaIssue.Issue>,
   options: SchemaAST.ParseOptions,
 ): SchemaIssue.Issue =>
-  issues.length === 1
-    ? issues[0]
-    : new SchemaIssue.Composite(
-        ast,
-        issues as [SchemaIssue.Issue, ...Array<SchemaIssue.Issue>],
-        input,
-        options,
-      );
+  issues.length === 1 ? issues[0] : new SchemaIssue.Composite(ast, issues, input, options);
 
 // The wire spelling of a member of `resources`, or of a dotted path through
 // their relationships (`Resource.memberNames`, segment by segment), and back.
@@ -1418,7 +1428,7 @@ const decodeFilterRecord = (
 ): Effect.Effect<Node, SchemaIssue.Issue> => {
   const decoded = dialect.decode(input, dialectContext(fields));
   if (Result.isFailure(decoded))
-    return Effect.fail(filterIssues(ast, input, decoded.failure.map(dialectIssue), options));
+    return Effect.fail(filterIssues(ast, input, Arr.map(decoded.failure, dialectIssue), options));
   return Effect.fromResult(
     Result.try({
       try: () =>
@@ -1519,10 +1529,13 @@ const messageOf = (cause: unknown): string => (P.isError(cause) ? cause.message 
  * @since 0.13.0
  * @category constructors
  */
-export const Filter = <Res extends Any>(
+export function Filter<Res extends Any>(
   resource: Res,
   options?: { readonly dialect?: Dialect },
-): Filter<Res> => {
+): Filter<Res>;
+// Erased: the schema decodes to the filter AST over `Res`'s filterable fields,
+// which `Filter` types.
+export function Filter(resource: Any, options?: { readonly dialect?: Dialect }): Schema.Top {
   const dialect = options?.dialect ?? bracket;
   const names = naming([resource]);
   const fields = wireFields(filterable(resource) as FieldCodecs, names.toWire);
@@ -1540,8 +1553,8 @@ export const Filter = <Res extends Any>(
           encodeFilterNode(fields, names, dialect, node, parseOptions),
       }),
     ),
-  ) as Filter<Res>;
-};
+  );
+}
 
 // ---------------------------------------------------------------------------
 // The combined query schema
@@ -1886,7 +1899,8 @@ const addParameters = (
           "that is not one of the specification's families (include, fields, sort, page, filter)",
       );
     }
-    nestedFields[key] = field as Schema.Top;
+    if (!Schema.isSchema(field)) return;
+    nestedFields[key] = field;
     flatFields[key] = Schema.optionalKey(Schema.String);
   });
 
@@ -1931,10 +1945,13 @@ const addParameters = (
  * @since 0.1.0
  * @category constructors
  */
-export const schema = <Res extends Any, const O extends Options<Res>>(
+export function schema<Res extends Any, const O extends Options<Res>>(
   resource: Res | ReadonlyArray<Res>,
   options: O,
-): QuerySchema<Res, O> => {
+): QuerySchema<Res, O>;
+// Erased: `QuerySchema` computes the nested and flat shapes from the options
+// this builds them from.
+export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>): Schema.Top {
   const resources = toResources(resource);
   const nestedFields: Record<string, Schema.Top> = {};
   const flatFields: Record<string, Schema.Top> = {};
@@ -1942,8 +1959,8 @@ export const schema = <Res extends Any, const O extends Options<Res>>(
   const include = options.include;
   // The include paths the endpoint legalises; none while `include` is off.
   let includable: ReadonlyArray<string> = [];
-  if (include === true || P.isObjectOrArray(include)) {
-    const includeOptions = (P.isObjectOrArray(include) ? include : undefined) as never;
+  const includeOptions = P.isBoolean(include) ? undefined : include;
+  if (include === true || includeOptions !== undefined) {
     includable = includePathsFor(resources, includeOptions);
     // The paths are computed once: `Include` takes them as an allow-list,
     // which legalises exactly the same set.
@@ -2036,13 +2053,13 @@ export const schema = <Res extends Any, const O extends Options<Res>>(
 
   addParameters(options, nestedFields, flatFields);
 
+  type Values = R.ReadonlyRecord<string, unknown>;
   const flatStruct = Schema.Struct(flatFields);
-  const flat = Option.isNone(filterFields)
+  const flat: Schema.Codec<Values, Values, unknown, unknown> = Option.isNone(filterFields)
     ? flatStruct
     : Schema.StructWithRest(flatStruct, [FilterRest]);
   const nested = Schema.Struct(nestedFields);
 
-  type Values = R.ReadonlyRecord<string, unknown>;
   // A struct with no fields is effect's `{}`: it accepts any object and hands
   // it on *unchanged*, where a struct with fields drops the keys it doesn't
   // declare. So an endpoint whose query declares nothing would pass every
@@ -2094,8 +2111,13 @@ export const schema = <Res extends Any, const O extends Options<Res>>(
               const { filter, ...others } = nestedValues;
               const flatValues = flatten(others);
               if (filter === undefined) return Effect.succeed(flatValues);
+              if (!isFilterNode(filter)) {
+                return Effect.fail(
+                  new SchemaIssue.InvalidValue({ message: "Expected a filter tree" }, filter),
+                );
+              }
               return Effect.map(
-                encodeFilterNode(fields, filterNames, filterDialect, filter as Node, parseOptions),
+                encodeFilterNode(fields, filterNames, filterDialect, filter, parseOptions),
                 (pairs) => ({
                   ...flatValues,
                   ...pairs,
@@ -2105,10 +2127,10 @@ export const schema = <Res extends Any, const O extends Options<Res>>(
           }),
       }),
     ),
-  ) as QuerySchema<Res, O>;
+  );
   built.set(result, { resources, options });
   return result;
-};
+}
 
 // What each `schema` result was built from, so `extend` can rebuild it with
 // more parameters rather than wrapping its transformation.
@@ -2146,14 +2168,17 @@ const built = new WeakMap<
  * @since 0.23.0
  * @category constructors
  */
-export const extend = <
+export function extend<
   Res extends Any,
   O extends Options<Res>,
   const Parameters extends Schema.Struct.Fields,
 >(
   derived: QuerySchema<Res, O>,
   parameters: Parameters,
-): QuerySchema<Res, O & { readonly parameters: Parameters }> => {
+): QuerySchema<Res, O & { readonly parameters: Parameters }>;
+// Erased: the rebuilt schema is `schema`'s over the same options plus the
+// parameters, which the overload's `QuerySchema` spells.
+export function extend(derived: Schema.Top, parameters: Schema.Struct.Fields): Schema.Top {
   const source = built.get(derived);
   if (source === undefined) {
     throw declarationError(
@@ -2163,8 +2188,8 @@ export const extend = <
   return schema(source.resources, {
     ...source.options,
     parameters: { ...source.options.parameters, ...parameters },
-  }) as never;
-};
+  });
+}
 
 // ---------------------------------------------------------------------------
 // The canonical query string
@@ -2283,7 +2308,7 @@ export const canonicalPairs = <S extends FlatQuerySchema>(
 ): ((decoded: S["Type"]) => ReadonlyArray<Pair>) => {
   const encode = Schema.encodeSync(schema);
   const declared = declaredKeys(schema.ast);
-  return (decoded) => orderPairs(encode(decoded) as FlatQuery, declared);
+  return (decoded) => orderPairs(encode(decoded), declared);
 };
 
 /**
