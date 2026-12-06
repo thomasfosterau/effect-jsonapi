@@ -18,9 +18,10 @@ import * as Schema from "effect/Schema";
 import { HttpApiTest, OpenApi } from "effect/http-api";
 import { ApiError, Atomic, Middleware, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
-import { CommentNotFound, OperationFailed, PersonNotFound, TagNotFound } from "../errors.js";
+import { ArticleNotFound, CommentNotFound, PersonNotFound, TagNotFound } from "../errors.js";
 import {
   ArticlesLive,
+  CommentsLive,
   OperationsLive,
   sampleArticle,
   sampleAuthor,
@@ -32,7 +33,7 @@ import { Article, Comment, Person, Tag } from "../resources.js";
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 const now = (): Date => DateTime.toDateUtc(DateTime.nowUnsafe());
 
-const buildClient = HttpApiTest.groups(Api, ["articles", "operations"]);
+const buildClient = HttpApiTest.groups(Api, ["articles", "comments", "operations"]);
 
 const middleware = Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] });
 
@@ -41,7 +42,7 @@ const jsonText = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
 // What the effects under test read: the group services of the live layers, and
 // the platform services `HttpApiTest` names but a JSON:API never uses.
 const Provided = Layer.mergeAll(
-  Layer.provideMerge(Layer.mergeAll(ArticlesLive, OperationsLive), middleware),
+  Layer.provideMerge(Layer.mergeAll(ArticlesLive, CommentsLive, OperationsLive), middleware),
   Registry.layerPlatform,
 );
 
@@ -364,9 +365,9 @@ layer(Provided, { buildPerTest: true })((it) => {
 
         assert(Exit.isFailure(exit));
         const error = Cause.findErrorOption(exit.cause);
-        assert(Option.isSome(error) && error.value instanceof OperationFailed);
-        // the error identifies the operation that failed
-        expect(error.value.operation).toBe(1);
+        // the article's own 404, as `PATCH /articles/:id` answers it
+        assert(Option.isSome(error) && error.value instanceof ArticleNotFound);
+        expect(error.value.id).toBe("does-not-exist");
 
         // the first operation's article was not committed
         const list = yield* run(
@@ -401,9 +402,8 @@ layer(Provided, { buildPerTest: true })((it) => {
 
         assert(Exit.isFailure(exit));
         const error = Cause.findErrorOption(exit.cause);
-        assert(Option.isSome(error) && error.value instanceof OperationFailed);
-        expect(error.value.reason).toMatch(/never-declared/);
-        expect(error.value.operation).toBe(0);
+        assert(Option.isSome(error) && error.value instanceof ApiError.BadRequest);
+        expect(error.value.detail).toMatch(/Operation 0 .*never-declared/);
       }),
     );
   });
@@ -670,18 +670,66 @@ layer(Provided, { buildPerTest: true })((it) => {
     });
   });
 
-  describe("atomic operations: the wire format", () => {
-    it("error documents point at the failing operation", () => {
-      const encoded = Schema.encodeUnknownSync(OperationFailed.wire)(
-        new OperationFailed({ operation: 1, reason: "article not found" }),
-      ) as typeof ApiError.WireDocument.Type;
-      expect(encoded.errors[0]?.detail).toBe(
-        "Operation at /atomic:operations/1 failed: article not found",
-      );
-      expect(encoded.errors[0]?.status).toBe("422");
-      expect(encoded.errors[0]?.meta).toEqual({ operation: 1, reason: "article not found" });
-    });
+  describe("the REST writes: one operation each, over the same services", () => {
+    it.effect("a comment created over REST is removed by an operation", () =>
+      Effect.gen(function* () {
+        const { removed, after } = yield* run(
+          Effect.gen(function* () {
+            const client = yield* buildClient;
+            const created = yield* client.comments.create({
+              payload: {
+                data: {
+                  type: "comments",
+                  attributes: { body: "Over REST" },
+                  relationships: { author: { data: Person.ref(sampleAuthor.id) } },
+                },
+              },
+            });
+            const removed = yield* client.operations.operations({
+              payload: Atomic.request(Atomic.remove(Comment, created.data.id)),
+            });
+            const after = yield* Effect.exit(
+              client.comments.get({ params: { id: created.data.id }, query: {} }),
+            );
+            return { removed, after };
+          }),
+        );
+        expect(removed["atomic:results"]).toEqual([{}]);
+        assert(Exit.isFailure(after));
+        const error = Cause.findErrorOption(after.cause);
+        assert(Option.isSome(error) && error.value instanceof CommentNotFound);
+      }),
+    );
 
+    it.effect("a REST write linking an unknown author 404s at the payload's pointer", () =>
+      Effect.gen(function* () {
+        const exit = yield* run(
+          Effect.gen(function* () {
+            const client = yield* buildClient;
+            return yield* Effect.exit(
+              client.comments.create({
+                payload: {
+                  data: {
+                    type: "comments",
+                    attributes: { body: "Orphan" },
+                    relationships: {
+                      author: { data: Person.ref(Person.Id.make("does-not-exist")) },
+                    },
+                  },
+                },
+              }),
+            );
+          }),
+        );
+        assert(Exit.isFailure(exit));
+        const error = Cause.findErrorOption(exit.cause);
+        assert(Option.isSome(error) && error.value instanceof PersonNotFound);
+        expect(error.value.pointer).toBe("/data/relationships/author/data");
+      }),
+    );
+  });
+
+  describe("atomic operations: the wire format", () => {
     it("OpenAPI documents the operations endpoint with the extension media type", () => {
       const spec = OpenApi.fromApi(Api);
       expect(spec.paths["/operations"]?.post).toBeDefined();
