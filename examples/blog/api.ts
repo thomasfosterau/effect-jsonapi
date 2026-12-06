@@ -10,7 +10,6 @@ import { Endpoint, Group, Pagination, Query } from "@thomasfosterau/effect-jsona
 import {
   ArticleNotFound,
   CommentNotFound,
-  OperationFailed,
   PersonNotFound,
   TagNotFound,
   TitleTaken,
@@ -72,13 +71,13 @@ export const articles = Group.make(
     filter: { author: Schema.optionalKey(Schema.String) },
     meta: PageMeta,
   }),
-  // POST /articles (payload may carry a client-generated lid; author is required)
+  // POST /articles (author is required)
   Endpoint.create(Article, {
-    error: [TitleTaken],
+    error: [TitleTaken, PersonNotFound, TagNotFound],
   }),
   // PATCH /articles/:id (partial attributes)
   Endpoint.update(Article, {
-    error: [ArticleNotFound],
+    error: [ArticleNotFound, PersonNotFound, TagNotFound],
   }),
   // DELETE /articles/:id → 204
   Endpoint.delete(Article, {
@@ -124,6 +123,17 @@ export const articles = Group.make(
   Endpoint.updateRelationship(Article, "author", {
     error: [ArticleNotFound, PersonNotFound],
   }),
+  // PATCH / POST / DELETE /articles/:id/relationships/tags — replace, add to
+  // and remove from the tags
+  Endpoint.updateRelationship(Article, "tags", {
+    error: [ArticleNotFound, TagNotFound],
+  }),
+  Endpoint.addRelationship(Article, "tags", {
+    error: [ArticleNotFound, TagNotFound],
+  }),
+  Endpoint.removeRelationship(Article, "tags", {
+    error: [ArticleNotFound],
+  }),
   // POST /articles/:id/relationships/comments — attach existing comments
   Endpoint.addRelationship(Article, "comments", {
     error: [ArticleNotFound, CommentNotFound],
@@ -131,6 +141,20 @@ export const articles = Group.make(
   // DELETE /articles/:id/relationships/comments — detach comments → 204
   Endpoint.removeRelationship(Article, "comments", {
     error: [ArticleNotFound],
+  }),
+);
+
+export const comments = Group.make(
+  Comment,
+  // GET /comments/:id
+  Endpoint.get(Comment, { error: [CommentNotFound] }),
+  // POST /comments, PATCH /comments/:id, DELETE /comments/:id
+  Endpoint.create(Comment, { error: [PersonNotFound] }),
+  Endpoint.update(Comment, { error: [CommentNotFound, PersonNotFound] }),
+  Endpoint.delete(Comment, { error: [CommentNotFound] }),
+  // PATCH /comments/:id/relationships/author
+  Endpoint.updateRelationship(Comment, "author", {
+    error: [CommentNotFound, PersonNotFound],
   }),
 );
 
@@ -150,16 +174,13 @@ export const search = Group.make(
 );
 
 /**
- * An atomic operations endpoint (https://jsonapi.org/ext/atomic/): one request
- * carrying an ordered list of operations on articles and comments — including
- * lid-based references between them — processed all-or-nothing.
+ * The atomic operations endpoint (https://jsonapi.org/ext/atomic/): one
+ * request carrying an ordered list of operations on articles and comments,
+ * including lid-based references between them, processed all-or-nothing.
+ * `Group.operations` derives it from the write endpoints above, one
+ * operation for each, with their errors: a new write endpoint is an
+ * operation too, unless it says `atomic: false`.
  */
-export const operations = Group.make(
-  "operations",
-  // POST /operations with an atomic:operations document
-  Endpoint.operations([Article, Comment], {
-    error: [OperationFailed, PersonNotFound, CommentNotFound, TagNotFound],
-  }),
-);
+export const operations = Group.operations([articles, comments]);
 
-export const Api = HttpApi.make("blog").add(articles).add(search).add(operations);
+export const Api = HttpApi.make("blog").add(articles).add(comments).add(search).add(operations);

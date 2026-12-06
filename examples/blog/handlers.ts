@@ -1,15 +1,18 @@
 /**
  * The blog's handlers, backed by an in-memory store.
  *
- * The articles group has no hand-written handlers: `articles` implements a
- * `ResourceService` over the store, and `ResourceService.layer` serves every
- * endpoint of the group from it, resolving `?include=` through the store's
- * loaders, projecting `?fields[TYPE]=`, paging through the `Pages` strategy
- * and stamping `jsonapi: Document.v1_1` on each document. The search and
- * atomic operations groups are vanilla `HttpApiBuilder.group`
- * implementations: they receive fully-decoded, typed requests and return
- * document values (`Handlers.collection`, `Atomic.results`), which are
- * validated against the endpoint's schema on the way out.
+ * The articles and comments groups have no hand-written handlers: each
+ * implements a `ResourceService` over the store, and `ResourceService.layer`
+ * serves every endpoint of the group from it, resolving `?include=` through
+ * the store's loaders, projecting `?fields[TYPE]=`, paging through the
+ * `Pages` strategy and stamping `jsonapi: Document.v1_1` on each document.
+ * The atomic operations endpoint is served from the same two services by
+ * `ResourceService.operationsLayer`: every write is implemented once, and
+ * each REST write endpoint is the single-operation case of it. The search
+ * group is a vanilla `HttpApiBuilder.group` implementation: it receives
+ * fully-decoded, typed requests and returns document values
+ * (`Handlers.collection`), validated against the endpoint's schema on the
+ * way out.
  */
 import * as R from "effect/Record";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -29,7 +32,6 @@ import {
   Atomic,
   Document,
   Handlers,
-  Lid,
   Middleware,
   Query,
   ResourceService,
@@ -38,7 +40,6 @@ import { Api, SearchQuery } from "./api.js";
 import {
   ArticleNotFound,
   CommentNotFound,
-  OperationFailed,
   PersonNotFound,
   TagNotFound,
   TitleTaken,
@@ -161,19 +162,52 @@ const loadArticle = (id: string): Effect.Effect<Article, ArticleNotFound> => {
   return article === undefined ? Effect.fail(new ArticleNotFound({ id })) : Effect.succeed(article);
 };
 
-// A relationship write naming a resource the store does not hold answers 404
-// (JSON:API §Updating Relationships) rather than linking it.
-const requirePerson = (id: string): Effect.Effect<void, PersonNotFound> =>
-  MutableHashMap.has(store.people, id) ? Effect.void : Effect.fail(new PersonNotFound({ id }));
-
-const requireComments = (
-  identifiers: ReadonlyArray<{ readonly id: string }>,
-): Effect.Effect<void, CommentNotFound> => {
-  const missing = identifiers.find(
-    (identifier) => !MutableHashMap.has(store.comments, identifier.id),
-  );
-  return missing === undefined ? Effect.void : Effect.fail(new CommentNotFound({ id: missing.id }));
+const loadComment = (id: string): Effect.Effect<Comment, CommentNotFound> => {
+  const comment = Option.getOrUndefined(MutableHashMap.get(store.comments, id));
+  return comment === undefined ? Effect.fail(new CommentNotFound({ id })) : Effect.succeed(comment);
 };
+
+// Ids the store assigns to created articles and comments.
+let lastId = 100;
+const freshId = (): string => `${++lastId}`;
+
+/**
+ * Runs `effect` as one unit: the store is restored if it fails, so a failed
+ * atomic operations request leaves nothing applied, per the extension. An
+ * SQL store passes `sql.withTransaction` instead.
+ */
+const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const articles = MutableHashMap.fromIterable(store.articles);
+    const comments = MutableHashMap.fromIterable(store.comments);
+    const articleComments = MutableHashMap.fromIterable<string, Array<string>>(
+      Arr.map(Arr.fromIterable(store.articleComments), ([id, ids]) => [id, [...ids]]),
+    );
+    return Effect.onError(effect, () =>
+      Effect.sync(() => {
+        store.articles = articles;
+        store.comments = comments;
+        store.articleComments = articleComments;
+      }),
+    );
+  });
+
+/**
+ * The 404 for a write whose linkage names a resource the store does not hold
+ * (JSON:API §Creating Resources, §Updating Relationships), rather than
+ * linking it. `pointer` locates the identifier in the request document, inside
+ * `atomic:operations` for an operation. Articles are never linked, so only
+ * people, tags and comments reach it.
+ */
+const missingTarget = (
+  identifier: { readonly type: string; readonly id: string },
+  pointer: string,
+): PersonNotFound | TagNotFound | CommentNotFound =>
+  Match.value(identifier.type).pipe(
+    Match.when("tags", () => new TagNotFound({ id: identifier.id, pointer })),
+    Match.when("comments", () => new CommentNotFound({ id: identifier.id, pointer })),
+    Match.orElse(() => new PersonNotFound({ id: identifier.id, pointer })),
+  );
 
 // `{ [key]: value }` when `value` is defined, and no member at all when it is
 // `undefined`: spread it to leave an absent option out, as
@@ -245,10 +279,7 @@ const windowOf = (query: ResourceService.ListQuery, total: number) => {
 // and pagination links and the `meta` the `Pages` strategy builds, and
 // answers each endpoint's status.
 
-const articles: ResourceService.Service<
-  typeof Article,
-  ArticleNotFound | TitleTaken | PersonNotFound | CommentNotFound
-> = {
+const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleTaken> = {
   find: (id) => loadArticle(id),
   findMany: (ids) => loader(() => store.articles)(ids),
   // filter[author]=<person id>, sort=-createdAt,title, page[offset]/page[limit]
@@ -280,7 +311,7 @@ const articles: ResourceService.Service<
     ) {
       return Effect.fail(new TitleTaken({ title }));
     }
-    const id = Article.Id.make(`${MutableHashMap.size(store.articles) + 1}`);
+    const id = Article.Id.make(freshId());
     const article = Article.make({
       id,
       attributes: data.attributes,
@@ -328,45 +359,78 @@ const articles: ResourceService.Service<
       const { offset, end } = windowOf(query, all.length);
       return { items: all.slice(offset, end), total: all.length };
     }),
-  // PATCH /articles/:id/relationships/author: a person the store does not
-  // hold answers 404 (JSON:API §Updating Relationships) rather than linking it.
-  // The endpoint's payload is the author's identifier: `author` is `one`.
-  setRelationship: (id, _, data) =>
-    Effect.flatMap(loadArticle(id), (article) => {
-      const author = Person.Id.make(P.isNotNull(data) && "id" in data ? data.id : "");
-      return Effect.map(requirePerson(author), () => {
-        MutableHashMap.set(
-          store.articles,
-          article.id,
-          Article.make({
-            ...article,
-            relationships: { ...relationshipsOf(article), author: { data: Person.ref(author) } },
-          }),
-        );
-      });
-    }),
-  addToRelationship: (id, _, data) =>
-    Effect.flatMap(loadArticle(id), (article) =>
-      Effect.map(requireComments(data), () => {
-        const linked =
-          Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? [];
-        Arr.forEach(data, (identifier) => {
-          if (!linked.includes(identifier.id)) linked.push(identifier.id);
-        });
-        MutableHashMap.set(store.articleComments, article.id, linked);
-      }),
-    ),
-  removeFromRelationship: (id, _, data) =>
+  // PATCH /articles/:id/relationships/author and …/tags. The layer has
+  // already answered 404 for a person or tag the store does not hold.
+  setRelationship: (id, name, data) =>
     Effect.map(loadArticle(id), (article) => {
-      const remove = MutableHashSet.fromIterable<string>(data.map((identifier) => identifier.id));
+      const relationships = relationshipsOf(article);
       MutableHashMap.set(
-        store.articleComments,
+        store.articles,
         article.id,
-        (Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? []).filter(
-          (commentId) => !MutableHashSet.has(remove, commentId),
-        ),
+        Article.make({
+          ...article,
+          relationships:
+            name === "author" && P.isNotNull(data) && "id" in data
+              ? { ...relationships, author: { data: Person.ref(Person.Id.make(data.id)) } }
+              : {
+                  ...relationships,
+                  tags: {
+                    data: Arr.map(Arr.ensure(data ?? []), (tag) => Tag.ref(Tag.Id.make(tag.id))),
+                  },
+                },
+        }),
       );
     }),
+  // POST /articles/:id/relationships/tags and …/comments: an identifier
+  // already present stays once.
+  addToRelationship: (id, name, data) =>
+    Effect.map(loadArticle(id), (article) =>
+      linkTo(article, name, (current) =>
+        Arr.union(
+          current,
+          data.map((identifier) => identifier.id),
+        ),
+      ),
+    ),
+  // DELETE /articles/:id/relationships/tags and …/comments: an identifier not
+  // present is already removed (JSON:API §Updating To-Many Relationships).
+  removeFromRelationship: (id, name, data) =>
+    Effect.map(loadArticle(id), (article) => {
+      const remove = MutableHashSet.fromIterable<string>(data.map((identifier) => identifier.id));
+      linkTo(article, name, (current) =>
+        current.filter((linked) => !MutableHashSet.has(remove, linked)),
+      );
+    }),
+};
+
+// Rewrites an article's tags or comments, as ids: the tags inline on the
+// article, the paginated comments in their own index.
+const linkTo = (
+  article: Article,
+  name: string,
+  next: (current: ReadonlyArray<string>) => ReadonlyArray<string>,
+): void => {
+  if (name === "comments") {
+    const current = Option.getOrElse(
+      MutableHashMap.get(store.articleComments, article.id),
+      () => [],
+    );
+    MutableHashMap.set(store.articleComments, article.id, [...next(current)]);
+    return;
+  }
+  const relationships = relationshipsOf(article);
+  const tags = next(relationships.tags.data.map((tag) => tag.id));
+  MutableHashMap.set(
+    store.articles,
+    article.id,
+    Article.make({
+      ...article,
+      relationships: {
+        ...relationships,
+        tags: { data: tags.map((tag) => Tag.ref(Tag.Id.make(tag))) },
+      },
+    }),
+  );
 };
 
 export const ArticlesLive = ResourceService.layer(Api, "articles", Article, articles, {
@@ -375,6 +439,68 @@ export const ArticlesLive = ResourceService.layer(Api, "articles", Article, arti
     tags: loader(() => store.tags),
     comments: loader(() => store.comments),
   },
+  missingTarget,
+  jsonapi: Document.v1_1,
+});
+
+// ---------------------------------------------------------------------------
+// The comments service
+// ---------------------------------------------------------------------------
+
+const comments: ResourceService.Service<typeof Comment, CommentNotFound> = {
+  find: (id) => loadComment(id),
+  findMany: (ids) => loader(() => store.comments)(ids),
+  create: (data) =>
+    Effect.sync(() => {
+      const comment = Comment.make({
+        id: Comment.Id.make(freshId()),
+        attributes: data.attributes,
+        relationships: { author: data.relationships.author },
+      });
+      MutableHashMap.set(store.comments, comment.id, comment);
+      return comment;
+    }),
+  update: (id, data) =>
+    Effect.map(loadComment(id), (comment) => {
+      const updated = Comment.make({
+        ...comment,
+        attributes: patchAttributes(comment.attributes, data.attributes),
+        relationships: { author: data.relationships?.author ?? relationshipsOf(comment).author },
+      });
+      MutableHashMap.set(store.comments, updated.id, updated);
+      return updated;
+    }),
+  // A removed comment leaves every article's comments too.
+  delete: (id) =>
+    Effect.map(loadComment(id), (comment) => {
+      MutableHashMap.remove(store.comments, comment.id);
+      Arr.forEach(Arr.fromIterable(store.articleComments), ([articleId, ids]) => {
+        MutableHashMap.set(
+          store.articleComments,
+          articleId,
+          ids.filter((linked) => linked !== comment.id),
+        );
+      });
+    }),
+  // PATCH /comments/:id/relationships/author (`one`: never null)
+  setRelationship: (id, _, data) =>
+    Effect.map(loadComment(id), (comment) => {
+      if (P.isNull(data) || !("id" in data)) return;
+      MutableHashMap.set(
+        store.comments,
+        comment.id,
+        Comment.make({
+          ...comment,
+          relationships: { author: { data: Person.ref(Person.Id.make(data.id)) } },
+        }),
+      );
+    }),
+};
+
+export const CommentsLive = ResourceService.layer(Api, "comments", Comment, comments, {
+  include: { people: loader(() => store.people) },
+  // A comment links only its author.
+  missingTarget: (identifier, pointer) => new PersonNotFound({ id: identifier.id, pointer }),
   jsonapi: Document.v1_1,
 });
 
@@ -426,372 +552,23 @@ export const SearchLive = HttpApiBuilder.group(Api, "search", (handlers) =>
 );
 
 // ---------------------------------------------------------------------------
-// Atomic operations handlers — all-or-nothing processing with lid support
+// Atomic operations: the same services, all-or-nothing
 // ---------------------------------------------------------------------------
+//
+// Each operation runs through the service member its REST endpoint calls,
+// resolving lids assigned by earlier operations; `transaction` restores the
+// store when one fails, and `missingTarget` answers 404 at the identifier's
+// pointer inside `atomic:operations`.
 
-/** The operation union the operations endpoint accepts. */
-type AtomicOperation = Atomic.Operation<typeof Article | typeof Comment>["Type"];
-
-/** One result entry per operation; removals and relationship updates return no data. */
-type ResultEntry = Atomic.Result<typeof Article | typeof Comment>["Type"];
-
-/**
- * A draft of the store: operations apply here, and the draft is committed only
- * if every operation succeeds — all-or-nothing, per the extension.
- */
-interface Draft {
-  readonly articles: MutableHashMap.MutableHashMap<string, Article>;
-  readonly comments: MutableHashMap.MutableHashMap<string, Comment>;
-  /** The paginated comments relationship index (article id → comment ids). */
-  readonly articleComments: MutableHashMap.MutableHashMap<string, Array<string>>;
-}
-
-/** A malformed or dangling atomic operation, thrown inside the draft and converted to `OperationFailed`. */
-class InvalidOperation extends Schema.TaggedError<
-  InvalidOperation,
-  { readonly brand: unique symbol }
->()("InvalidOperation", { message: Schema.String }) {}
-
-let atomicIdCounter = 0;
-const freshId = (): string => `atomic-${++atomicIdCounter}`;
-
-/**
- * The id a ref (or update `data`) targets, resolving lids assigned by earlier
- * operations in the same request.
- */
-const targetId = (
-  lids: Lid.LidMap,
-  target: { readonly id?: string; readonly lid?: string },
-): string => {
-  if (target.id !== undefined) return target.id;
-  if (target.lid !== undefined) {
-    const lid = target.lid;
-    return Option.getOrThrowWith(lids.id(lid), () => new Lid.UnknownLidError(lid));
-  }
-  throw new InvalidOperation({ message: "operation does not identify a target resource" });
-};
-
-const getArticle = (
-  draft: Draft,
-  lids: Lid.LidMap,
-  target: { readonly id?: string; readonly lid?: string },
-): Article => {
-  const id = targetId(lids, target);
-  const article = Option.getOrUndefined(MutableHashMap.get(draft.articles, id));
-  if (article === undefined) throw new InvalidOperation({ message: `article "${id}" not found` });
-  return article;
-};
-
-const getComment = (
-  draft: Draft,
-  lids: Lid.LidMap,
-  target: { readonly id?: string; readonly lid?: string },
-): Comment => {
-  const id = targetId(lids, target);
-  const comment = Option.getOrUndefined(MutableHashMap.get(draft.comments, id));
-  if (comment === undefined) throw new InvalidOperation({ message: `comment "${id}" not found` });
-  return comment;
-};
-
-/** The 404s an operation fails with when its linkage names an absent resource. */
-type LinkageNotFound = PersonNotFound | TagNotFound | CommentNotFound;
-
-const isLinkageNotFound = (error: unknown): error is LinkageNotFound =>
-  error instanceof PersonNotFound ||
-  error instanceof TagNotFound ||
-  error instanceof CommentNotFound;
-
-/**
- * Returns `identifier` when `held` has a resource with its id, and otherwise
- * throws the 404 `notFound` builds: an operation linking a resource that does
- * not exist answers 404 (JSON:API §Creating Resources, §Updating
- * Relationships) rather than linking it. `pointer` locates the identifier
- * inside `atomic:operations`. The handler fails the whole request with the
- * error, so nothing is committed.
- */
-const requireHeld = <I extends { readonly id: string }>(
-  held: MutableHashMap.MutableHashMap<string, unknown>,
-  notFound: (fields: { readonly id: string; readonly pointer: string }) => LinkageNotFound,
-  identifier: I,
-  pointer: string,
-): I => {
-  if (!MutableHashMap.has(held, identifier.id)) throw notFound({ id: identifier.id, pointer });
-  return identifier;
-};
-
-// People and tags are never written by operations, so the store is the
-// reference; comments are, so an operation checks them against the draft
-// (which holds comments added, and lacks comments removed, earlier in the request).
-const requireAuthor = <I extends { readonly id: string }>(identifier: I, pointer: string): I =>
-  requireHeld(store.people, (fields) => new PersonNotFound(fields), identifier, pointer);
-
-const requireTags = <I extends { readonly id: string }>(
-  identifiers: ReadonlyArray<I>,
-  pointer: string,
-): Array<I> =>
-  identifiers.map((identifier, index) =>
-    requireHeld(store.tags, (fields) => new TagNotFound(fields), identifier, `${pointer}/${index}`),
-  );
-
-/**
- * Applies one operation to the draft, returning its result entry.
- *
- * Pattern-matches over the operation union with Effect's `Match` module: the
- * curried `Atomic.targetsRelationship` / `Atomic.targetsResource` guards
- * narrow each case to fully typed `data` / `ref`.
- *
- * Failures throw; the handler converts them into typed `OperationFailed`
- * errors carrying the index of the operation that failed, except the
- * `LinkageNotFound` 404s, which it passes through. `at` is the operation's
- * pointer (`Atomic.operationPointer`), for locating linkage inside it.
- */
-const applyOperation = (
-  draft: Draft,
-  lids: Lid.LidMap,
-  operation: AtomicOperation,
-  at: string,
-): ResultEntry =>
-  Match.value(operation).pipe(
-    // --- relationship operations (refs carrying a `relationship` member) ----
-    // replace an article's author (`one`: the new linkage is never null)
-    Match.when(Atomic.targetsRelationship(Article, "author"), (op) => {
-      const article = getArticle(draft, lids, op.ref);
-      MutableHashMap.set(
-        draft.articles,
-        article.id,
-        Article.make({
-          ...article,
-          relationships: {
-            ...relationshipsOf(article),
-            author: {
-              data: requireAuthor(lids.identifier(Person, op.data), `${at}/data`),
-            },
-          },
-        }),
-      );
-      return Atomic.emptyResult;
-    }),
-    // add to / replace / remove from an article's tags (`many`: inline linkage).
-    // A `remove` naming a tag that does not exist succeeds: that tag is
-    // already missing from the relationship (JSON:API §Updating To-Many
-    // Relationships), so only `add` and `update` check their targets.
-    Match.when(Atomic.targetsRelationship(Article, "tags"), (op) => {
-      const article = getArticle(draft, lids, op.ref);
-      const named = op.data.map((ref) => lids.identifier(Tag, ref));
-      const refs = op.op === "remove" ? named : requireTags(named, `${at}/data`);
-      const current = article.relationships?.tags.data ?? [];
-      const next =
-        op.op === "add"
-          ? [...current, ...refs]
-          : op.op === "remove"
-            ? current.filter((existing) => !refs.some((removed) => removed.id === existing.id))
-            : refs;
-      MutableHashMap.set(
-        draft.articles,
-        article.id,
-        Article.make({
-          ...article,
-          relationships: { ...relationshipsOf(article), tags: { data: next } },
-        }),
-      );
-      return Atomic.emptyResult;
-    }),
-    // add to / replace / remove from an article's comments (`paginated`: the
-    // linkage lives in the relationship index, not inline on the article).
-    // As for tags, a `remove` naming a comment that does not exist succeeds.
-    Match.when(Atomic.targetsRelationship(Article, "comments"), (op) => {
-      const article = getArticle(draft, lids, op.ref);
-      const ids: ReadonlyArray<string> = op.data.map((ref, index) => {
-        const identifier = lids.identifier(Comment, ref);
-        return op.op === "remove"
-          ? identifier.id
-          : requireHeld(
-              draft.comments,
-              (fields) => new CommentNotFound(fields),
-              identifier,
-              `${at}/data/${index}`,
-            ).id;
-      });
-      const current =
-        Option.getOrUndefined(MutableHashMap.get(draft.articleComments, article.id)) ?? [];
-      const next =
-        op.op === "add"
-          ? [...current, ...ids.filter((id) => !current.includes(id))]
-          : op.op === "remove"
-            ? current.filter((id) => !ids.includes(id))
-            : [...ids];
-      MutableHashMap.set(draft.articleComments, article.id, next);
-      return Atomic.emptyResult;
-    }),
-    // replace a comment's author (`one`)
-    Match.when(Atomic.targetsRelationship(Comment, "author"), (op) => {
-      const comment = getComment(draft, lids, op.ref);
-      MutableHashMap.set(
-        draft.comments,
-        comment.id,
-        Comment.make({
-          ...comment,
-          relationships: {
-            author: {
-              data: requireAuthor(lids.identifier(Person, op.data), `${at}/data`),
-            },
-          },
-        }),
-      );
-      return Atomic.emptyResult;
-    }),
-    // --- resource operations -------------------------------------------------
-    Match.when(Atomic.targetsResource(Article), (op) =>
-      Match.value(op).pipe(
-        Match.when({ op: "add" }, (add) => {
-          const id = Article.Id.make(freshId());
-          const resolved = lids.resolveLinkage(Article, add.data.relationships);
-          const article = Article.make({
-            id,
-            attributes: add.data.attributes,
-            relationships: {
-              // `author` is required (`one`), so the operation always carries it
-              author: {
-                data: requireAuthor(
-                  lids.identifier(Person, add.data.relationships.author.data),
-                  `${at}${Document.pointer.relationship("author")}/data`,
-                ),
-              },
-              tags: {
-                data: requireTags(
-                  resolved.tags?.data ?? [],
-                  `${at}${Document.pointer.relationship("tags")}/data`,
-                ),
-              },
-              // `comments` is paginated: new articles start with an empty collection
-              comments: Handlers.paginatedRelationship("articles", id, "comments"),
-            },
-          });
-          MutableHashMap.set(draft.articles, article.id, article);
-          MutableHashMap.set(draft.articleComments, article.id, []);
-          if (add.data.lid !== undefined) lids.assign(add.data.lid, article.id);
-          return { data: article };
-        }),
-        Match.when({ op: "update" }, (update) => {
-          const article = getArticle(draft, lids, update.ref ?? update.data);
-          const resolved = lids.resolveLinkage(Article, update.data.relationships);
-          if (resolved.author !== undefined) {
-            requireAuthor(
-              resolved.author.data,
-              `${at}${Document.pointer.relationship("author")}/data`,
-            );
-          }
-          if (resolved.tags !== undefined) {
-            requireTags(resolved.tags.data, `${at}${Document.pointer.relationship("tags")}/data`);
-          }
-          const updated = Article.make({
-            ...article,
-            attributes: patchAttributes(article.attributes, update.data.attributes),
-            relationships: { ...relationshipsOf(article), ...resolved },
-          });
-          MutableHashMap.set(draft.articles, updated.id, updated);
-          return { data: updated };
-        }),
-        Match.when({ op: "remove" }, (remove) => {
-          const article = getArticle(draft, lids, remove.ref);
-          MutableHashMap.remove(draft.articles, article.id);
-          MutableHashMap.remove(draft.articleComments, article.id);
-          return Atomic.emptyResult;
-        }),
-        Match.exhaustive,
-      ),
-    ),
-    Match.when(Atomic.targetsResource(Comment), (op) =>
-      Match.value(op).pipe(
-        Match.when({ op: "add" }, (add) => {
-          const comment = Comment.make({
-            id: Comment.Id.make(freshId()),
-            attributes: add.data.attributes,
-            relationships: {
-              // `author` is required (`one`)
-              author: {
-                data: requireAuthor(
-                  lids.identifier(Person, add.data.relationships.author.data),
-                  `${at}${Document.pointer.relationship("author")}/data`,
-                ),
-              },
-            },
-          });
-          MutableHashMap.set(draft.comments, comment.id, comment);
-          if (add.data.lid !== undefined) lids.assign(add.data.lid, comment.id);
-          return { data: comment };
-        }),
-        Match.when({ op: "update" }, (update) => {
-          const comment = getComment(draft, lids, update.ref ?? update.data);
-          const resolved = lids.resolveLinkage(Comment, update.data.relationships);
-          if (resolved.author !== undefined) {
-            requireAuthor(
-              resolved.author.data,
-              `${at}${Document.pointer.relationship("author")}/data`,
-            );
-          }
-          const updated = Comment.make({
-            ...comment,
-            attributes: patchAttributes(comment.attributes, update.data.attributes),
-            relationships: { ...relationshipsOf(comment), ...resolved },
-          });
-          MutableHashMap.set(draft.comments, updated.id, updated);
-          return { data: updated };
-        }),
-        Match.when({ op: "remove" }, (remove) => {
-          const comment = getComment(draft, lids, remove.ref);
-          MutableHashMap.remove(draft.comments, comment.id);
-          // unlink it from any article's paginated comments relationship
-          Arr.forEach(draft.articleComments, ([articleId, ids]) => {
-            MutableHashMap.set(
-              draft.articleComments,
-              articleId,
-              ids.filter((id) => id !== comment.id),
-            );
-          });
-          return Atomic.emptyResult;
-        }),
-        Match.exhaustive,
-      ),
-    ),
-    Match.exhaustive,
-  );
-
-export const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers) =>
-  handlers.handle("operations", ({ payload }) =>
-    Effect.gen(function* () {
-      const draft: Draft = {
-        articles: MutableHashMap.fromIterable(store.articles),
-        comments: MutableHashMap.fromIterable(store.comments),
-        articleComments: MutableHashMap.fromIterable(
-          [...store.articleComments].map(([articleId, ids]) => [articleId, [...ids]]),
-        ),
-      };
-      const lids = Lid.make();
-
-      const entries: ReadonlyArray<ResultEntry> = yield* Effect.forEach(
-        payload["atomic:operations"],
-        (operation, index) =>
-          Effect.try({
-            try: () => applyOperation(draft, lids, operation, Atomic.operationPointer(index)),
-            catch: (error) =>
-              isLinkageNotFound(error)
-                ? error
-                : new OperationFailed({
-                    operation: index,
-                    reason: P.isError(error) ? error.message : String(error),
-                  }),
-          }),
-        { concurrency: 1 },
-      );
-
-      // every operation succeeded — commit the draft
-      store.articles = draft.articles;
-      store.comments = draft.comments;
-      store.articleComments = draft.articleComments;
-      return Atomic.results(entries);
-    }),
-  ),
+export const OperationsLive = ResourceService.operationsLayer(
+  Api,
+  "operations",
+  [ResourceService.writes(Article, articles), ResourceService.writes(Comment, comments)],
+  {
+    include: { people: loader(() => store.people), tags: loader(() => store.tags) },
+    missingTarget,
+    transaction,
+  },
 );
 
 /**
@@ -805,6 +582,6 @@ export const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers)
  * The middleware is provided *into* the handler groups (not merged alongside
  * them) so that every endpoint's middleware requirement is satisfied.
  */
-export const BlogLive = Layer.mergeAll(ArticlesLive, SearchLive, OperationsLive).pipe(
+export const BlogLive = Layer.mergeAll(ArticlesLive, CommentsLive, SearchLive, OperationsLive).pipe(
   Layer.provideMerge(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
 );

@@ -59,9 +59,9 @@ const WRITES: Conformance.Options["writes"] = {
 };
 
 /**
- * The `ids` samples: an article for the read rules, and a comment and a person
- * for the relationship mutation rules to link a created article's `comments`
- * and `author` to.
+ * The `ids` samples: an article and a comment for the read rules, and a
+ * comment and a person for the relationship mutation rules to link a created
+ * article's `comments` and `author` to.
  */
 const IDS = { articles: "1", comments: "5", people: "9" };
 
@@ -110,7 +110,7 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       expect(
         R.fromEntries((report.samples ?? []).map((sample) => [sample.type, sample.status])),
         Conformance.format(report),
-      ).toEqual({ articles: 200 });
+      ).toEqual({ articles: 200, comments: 200 });
     }),
   );
 

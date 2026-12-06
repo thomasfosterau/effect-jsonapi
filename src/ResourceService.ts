@@ -267,9 +267,11 @@ export interface LayerOptions<Targets extends Handlers.IncludeTargets, NE = neve
    * identifier a create, an update or a relationship write carries is loaded
    * through the include targets first, and the first one missing fails the
    * write with this error before the service runs. Without it, checking is
-   * the service's job.
+   * the service's job. `pointer` locates the identifier in the request
+   * document (`/data/relationships/author/data`, `/data/1`), for the error's
+   * `source.pointer`.
    */
-  readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue) => NE;
+  readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue, pointer: string) => NE;
   /**
    * The top-level `jsonapi` object every document the layer answers with
    * carries, e.g. `Document.v1_1`. Omitted by default.
@@ -370,6 +372,17 @@ type Handler = (request: Request) => Erased;
 
 const identifiersOf = (linkage: Handlers.LinkageValue): ReadonlyArray<Identifier> =>
   P.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;
+
+// An identifier a write carries, and its JSON pointer in the request document.
+type Pointed = readonly [identifier: Identifier, pointer: string];
+
+// The identifiers of the linkage at `pointer`, each with its own pointer.
+const pointedLinkage = (linkage: Handlers.LinkageValue, pointer: string): ReadonlyArray<Pointed> =>
+  P.isNull(linkage)
+    ? []
+    : "type" in linkage
+      ? [[linkage, pointer]]
+      : linkage.map((identifier, index) => [identifier, `${pointer}/${index}`] as const);
 
 const linkageOf = (value: Value, relationship: string): Handlers.LinkageValue =>
   value.relationships?.[relationship]?.data ?? null;
@@ -573,32 +586,43 @@ const caller =
     );
 
 // Fails with `missingTarget` for the first identifier no target loads.
-const checked = (
-  { targets, options }: Wiring,
-  identifiers: ReadonlyArray<Identifier>,
+const missingChecked = <NE>(
+  targets: Handlers.IncludeTargets,
+  missingTarget: Option.Option<(identifier: Identifier, pointer: string) => NE>,
+  pointed: ReadonlyArray<Pointed>,
 ): Erased<void> =>
-  Option.match(Option.fromUndefinedOr(options.missingTarget), {
+  Option.match(missingTarget, {
     onNone: () => Effect.void,
     onSome: (missing) =>
-      Arr.isReadonlyArrayNonEmpty(identifiers)
-        ? Effect.flatMap(loadAll(identifiers, targets), (loaded) =>
-            Option.match(
-              Arr.findFirst(
-                identifiers,
-                (identifier) => !Arr.some(loaded, sameIdentifier(identifier)),
-              ),
-              {
-                onNone: () => Effect.void,
-                onSome: (identifier) => Effect.fail(missing(identifier)),
-              },
+      Arr.isReadonlyArrayNonEmpty(pointed)
+        ? Effect.flatMap(
+            loadAll(
+              pointed.map(([identifier]) => identifier),
+              targets,
             ),
+            (loaded) =>
+              Option.match(
+                Arr.findFirst(
+                  pointed,
+                  ([identifier]) => !Arr.some(loaded, sameIdentifier(identifier)),
+                ),
+                {
+                  onNone: () => Effect.void,
+                  onSome: ([identifier, pointer]) => Effect.fail(missing(identifier, pointer)),
+                },
+              ),
           )
         : Effect.void,
   });
 
-const payloadIdentifiers = (data: WriteData): ReadonlyArray<Identifier> =>
-  Arr.flatMap(R.values(data.relationships ?? {}), (relationship) =>
-    identifiersOf(relationship.data),
+const checked = ({ targets, options }: Wiring, pointed: ReadonlyArray<Pointed>): Erased<void> =>
+  missingChecked(targets, Option.fromUndefinedOr(options.missingTarget), pointed);
+
+// The identifiers of a resource object's relationships, `pointer` being the
+// resource object's own.
+const payloadIdentifiers = (data: WriteData, pointer: string): ReadonlyArray<Pointed> =>
+  Arr.flatMap(R.toEntries(data.relationships ?? {}), ([name, relationship]) =>
+    pointedLinkage(relationship.data, `${pointer}/relationships/${name}/data`),
   );
 
 // The handlers of the resource operations.
@@ -638,7 +662,7 @@ const resourceHandler = (
     create: ({ payload }) =>
       Effect.map(
         Effect.andThen(
-          checked(wiring, payloadIdentifiers(payload.data)),
+          checked(wiring, payloadIdentifiers(payload.data, "/data")),
           call("create")(payload.data),
         ),
         (value) => {
@@ -649,7 +673,7 @@ const resourceHandler = (
     update: ({ params, payload }) =>
       Effect.map(
         Effect.andThen(
-          checked(wiring, payloadIdentifiers(payload.data)),
+          checked(wiring, payloadIdentifiers(payload.data, "/data")),
           call("update")(params.id, payload.data),
         ),
         (value) => Handlers.data(value, { ...version, self: pathFor(endpoint, value.id) }),
@@ -761,7 +785,7 @@ const relationshipHandler = (
     updateRelationship: ({ params, payload }) =>
       Effect.andThen(
         Effect.andThen(
-          checked(wiring, identifiersOf(payload.data)),
+          checked(wiring, pointedLinkage(payload.data, "/data")),
           call("setRelationship")(params.id, relationship, payload.data),
         ),
         linkageDocument(params.id, {}),
@@ -769,7 +793,7 @@ const relationshipHandler = (
     addRelationship: ({ params, payload }) =>
       Effect.andThen(
         Effect.andThen(
-          checked(wiring, identifiersOf(payload.data)),
+          checked(wiring, pointedLinkage(payload.data, "/data")),
           call("addToRelationship")(params.id, relationship, identifiersOf(payload.data)),
         ),
         linkageDocument(params.id, {}),
@@ -1274,15 +1298,28 @@ export interface Writes<out E = never, out R = never, out LE = never> {
  * @since 0.27.0
  * @category constructors
  */
-export const writes = <Res extends Definition, E = never, R = never, LE = never, LR = never>(
+export function writes<Res extends Definition, E = never, R = never>(
+  resource: Res,
+  service: Partial<Service<Res, E, R>>,
+): Writes<E, R>;
+export function writes<Res extends Definition, E = never, R = never, LE = never, LR = never>(
+  resource: Res,
+  service: Effect.Effect<Partial<Service<Res, E, R>>, LE, LR>,
+): Writes<E, R | LR, LE>;
+// A service value has no build error or requirement: its own signature,
+// because inline in `operationsLayer`'s list the effect form's build
+// parameters would be inferred from the list's constraint, as `unknown`.
+export function writes<Res extends Definition, E, R, LE, LR>(
   resource: Res,
   service: Partial<Service<Res, E, R>> | Effect.Effect<Partial<Service<Res, E, R>>, LE, LR>,
-): Writes<E, R | LR, LE> => ({
-  resource,
-  // An `ErasedService`'s members are method signatures, which compare
-  // bivariantly, so every `Service<Res, E, R>` member is one.
-  service: Effect.isEffect(service) ? service : Effect.succeed(service),
-});
+): Writes<E, R | LR, LE> {
+  return {
+    resource,
+    // An `ErasedService`'s members are method signatures, which compare
+    // bivariantly, so every `Service<Res, E, R>` member is one.
+    service: Effect.isEffect(service) ? service : Effect.succeed(service),
+  };
+}
 
 /**
  * Options of {@link operationsLayer}.
@@ -1315,9 +1352,11 @@ export interface OperationsLayerOptions<
   /**
    * The failure for an operation whose linkage names a resource that does
    * not exist, as {@link LayerOptions.missingTarget}: checked before the
-   * operation runs, after the request's earlier operations.
+   * operation runs, after the request's earlier operations. `pointer`
+   * locates the identifier in the request document
+   * (`/atomic:operations/1/data/relationships/author/data`).
    */
-  readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue) => NE;
+  readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue, pointer: string) => NE;
 }
 
 // A decoded operation, erased: what every `Atomic` operation schema decodes to.
@@ -1408,25 +1447,8 @@ const operationsHandler = (
             (entries) => ({ relationships: R.fromEntries(entries) }),
           ),
       });
-    const check = (identifiers: ReadonlyArray<Identifier>): Erased<void> =>
-      Option.match(Option.fromUndefinedOr(options.missingTarget), {
-        onNone: () => Effect.void,
-        onSome: (missingTarget) =>
-          Arr.isReadonlyArrayNonEmpty(identifiers)
-            ? Effect.flatMap(loadAll(identifiers, targets), (loaded) =>
-                Option.match(
-                  Arr.findFirst(
-                    identifiers,
-                    (identifier) => !Arr.some(loaded, sameIdentifier(identifier)),
-                  ),
-                  {
-                    onNone: () => Effect.void,
-                    onSome: (identifier) => Effect.fail(missingTarget(identifier)),
-                  },
-                ),
-              )
-            : Effect.void,
-      });
+    const check = (pointed: ReadonlyArray<Pointed>): Erased<void> =>
+      missingChecked(targets, Option.fromUndefinedOr(options.missingTarget), pointed);
     const call = <K extends keyof ErasedService>(type: string, key: K) =>
       Option.match(
         Option.flatMap(R.get(services, type), (service) => Option.fromUndefinedOr(service[key])),
@@ -1453,7 +1475,11 @@ const operationsHandler = (
             Effect.gen(function* () {
               const id = yield* idOf(index, ref);
               const linkage = yield* linkageOf(index, operation.data);
-              yield* check(identifiersOf(linkage));
+              // Removing a member already absent succeeds (§Updating To-Many
+              // Relationships), so only what is linked is checked.
+              if (key !== "removeFromRelationship") {
+                yield* check(pointedLinkage(linkage, `${Atomic.operationPointer(index)}/data`));
+              }
               if (key === "setRelationship") {
                 yield* (member as NonNullable<ErasedService["setRelationship"]>)(
                   id,
@@ -1487,7 +1513,7 @@ const operationsHandler = (
           onSome: (create) =>
             Effect.gen(function* () {
               const resolved = { ...rest, ...(yield* relationshipsOf(index, data)) } as WriteData;
-              yield* check(payloadIdentifiers(resolved));
+              yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
               const value = yield* create(resolved);
               if (lid !== undefined) MutableHashMap.set(lids, lid, value.id);
               return { data: value };
@@ -1500,7 +1526,7 @@ const operationsHandler = (
           Effect.gen(function* () {
             const id = yield* idOf(index, ref ?? data);
             const resolved = { ...rest, id, ...(yield* relationshipsOf(index, data)) } as WriteData;
-            yield* check(payloadIdentifiers(resolved));
+            yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
             return { data: yield* update(id, resolved) };
           }),
       });

@@ -66,7 +66,7 @@ const ArticlesLive = ResourceService.layer(Api, "articles", Article, ArticleServ
 });
 ```
 
-- **Errors.** The service fails with the group's own errors, and the layer's type refuses one the group does not declare. The layer never invents a 404: `find` fails with the group's not-found error. `missingTarget` checks every identifier a write carries through the include targets and answers the first missing one with the error it builds.
+- **Errors.** The service fails with the group's own errors, and the layer's type refuses one the group does not declare. The layer never invents a 404: `find` fails with the group's not-found error. `missingTarget` checks every identifier a write carries through the include targets and answers the first missing one with the error it builds; its second argument is the identifier's JSON pointer in the request (`/data/relationships/author/data`), for the error's `source.pointer`.
 - **Reads.** `?include=` goes through the batched walk of [Resolving `included`](#resolving-included--one-batch-per-level) with the service's own loader and the `include` targets; `?fields[TYPE]=` is projected; collections carry offset or number pagination links built from the request's canonical query. On a relationship endpoint the include paths are rooted at the relationship, so its own name includes its members. Linkage documents link to the relationship's `related` endpoint when the group declares one, and `jsonapi: Document.v1_1` (or any `jsonapi` object) in the options is stamped on every document.
 - **Policy as wrappers.** Authorisation, field visibility and lifecycle hooks wrap a service rather than configure the layer: build a new `Service` from an existing one with `Effect.tap` before a write or `Effect.map` over what a read answers.
 
@@ -90,7 +90,7 @@ const OperationsLive = ResourceService.operationsLayer(
 
 - **Dispatch.** Each operation runs, in order, through the member its REST write calls: `add` through `create`, `update` through `update`, `remove` through `delete`, and a relationship's `update` / `add` / `remove` through `setRelationship` / `addToRelationship` / `removeFromRelationship`. `add` and `update` answer `{ data }`, the rest an empty result, and the endpoint answers 204 when it declares `HttpApiSchema.NoContent` and no operation returned data.
 - **Local ids.** An `add`'s `lid` is assigned the id its service answered with, and later `lid` refs, in `ref` and in linkage, are resolved to it before their service runs, so a service sees what the REST write hands it. A `lid` no earlier operation assigned is a 400.
-- **Atomicity.** `transaction` runs the request's operations as one unit in the application's store; without it, the operations before a failed one stay applied. `missingTarget` checks linkage as `layer`'s does.
+- **Atomicity.** `transaction` runs the request's operations as one unit in the application's store; without it, the operations before a failed one stay applied. `missingTarget` checks linkage as `layer`'s does, with pointers inside `atomic:operations` (`/atomic:operations/1/data/0`); a relationship `remove` isn't checked, since removing an absent member succeeds. [`examples/blog`](../examples/blog/handlers.ts) serves its articles, comments and operations this way.
 - **One service, two layers.** Pass the service itself, or an effect that builds it. To share one built service (one in-memory store, say), provide it as a context service and pass `Effect.service(…)` to both layers.
 
 ### A service over SQL (`/SqlService`)

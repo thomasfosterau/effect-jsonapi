@@ -43,3 +43,13 @@ const undeclared: Partial<ResourceService.Service<typeof Article, Undeclared>> =
 const wrongWrites = [ResourceService.writes(Article, undeclared)] as const;
 // rejects: but not one failing with an error the endpoint doesn't declare
 export const wrong = ResourceService.operationsLayer(Api, "operations", wrongWrites);
+
+// A service value inline in the list builds without error or requirement.
+const plain: Partial<ResourceService.Service<typeof Article, NotFound>> = {
+  delete: () => Effect.fail(new NotFound({ id: "1" })),
+};
+export const inline = ResourceService.operationsLayer(Api, "operations", [
+  ResourceService.writes(Article, plain),
+]);
+export const builds: [Layer.Error<typeof inline>] extends [never] ? true : false = true;
+export const needsNothing: [Layer.Services<typeof inline>] extends [never] ? true : false = true;

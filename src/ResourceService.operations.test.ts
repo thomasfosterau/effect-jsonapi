@@ -89,7 +89,8 @@ const serve = (options: Options = {}) => {
     ...definedMember(
       "missingTarget",
       options.missingTarget === true
-        ? (identifier: { readonly id: string }) => new NotFound({ id: identifier.id })
+        ? (identifier: { readonly id: string }, pointer: string) =>
+            new NotFound({ id: `${identifier.id} at ${pointer}` })
         : undefined,
     ),
   };
@@ -226,10 +227,26 @@ describe("ResourceService.operationsLayer", () => {
     expect(log).toEqual(["rollback"]);
   });
 
-  it("checks linkage with missingTarget", async () => {
+  it("checks linkage with missingTarget, pointing at the identifier", async () => {
     const api = serve({ missingTarget: true });
-    const { status } = await api.operations([addArticle("a", "Hello", ["absent"])]);
+    const { status, body } = await api.operations([addArticle("a", "Hello", ["t1", "absent"])]);
     expect(status).toBe(404);
+    expect(body).toMatchObject({
+      errors: [{ meta: { id: "absent at /atomic:operations/0/data/relationships/tags/data/1" } }],
+    });
+  });
+
+  it("removes an absent member without checking it", async () => {
+    const api = serve({ missingTarget: true });
+    const { status } = await api.operations([
+      addArticle("a", "Hello", ["t1"]),
+      {
+        op: "remove",
+        ref: { type: "articles", lid: "a", relationship: "tags" },
+        data: [{ type: "tags", id: "absent" }],
+      },
+    ]);
+    expect(status).toBe(200);
   });
 
   it("answers 204 when the endpoint declares no content", async () => {

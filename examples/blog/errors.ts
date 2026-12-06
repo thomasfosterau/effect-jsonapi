@@ -5,7 +5,7 @@
  */
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { ApiError, Atomic } from "@thomasfosterau/effect-jsonapi";
+import { ApiError } from "@thomasfosterau/effect-jsonapi";
 export class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound", {
   status: 404,
   code: "not_found",
@@ -54,17 +54,4 @@ export class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", {
   title: "Title already taken",
   fields: { title: Schema.String },
   detail: (e) => `An article titled "${e.title}" already exists`,
-}) {}
-
-/**
- * Fails an atomic operations request: carries the index of the operation that
- * failed (also exposed as a JSON pointer in `detail`) so clients know which
- * one to fix. Per the extension, no operation is applied.
- */
-export class OperationFailed extends ApiError.make<OperationFailed>()("OperationFailed", {
-  status: 422,
-  code: "operation_failed",
-  title: "Atomic operation failed",
-  fields: { operation: Schema.Int, reason: Schema.String },
-  detail: (e) => `Operation at ${Atomic.operationPointer(e.operation)} failed: ${e.reason}`,
 }) {}
