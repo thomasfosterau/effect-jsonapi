@@ -75,6 +75,24 @@ export type SparseFieldsets = "project" | "verify" | "handler";
 export type UnknownQueryParameters = "reject" | "ignore";
 
 /**
+ * What the middleware does with a sparse fieldset the endpoint cannot honour
+ * as written: an unknown field name in `fields[TYPE]`, or a `fields[TYPE]`
+ * for a type the endpoint never returns.
+ *
+ * - `"reject"` (the default): 400 naming it.
+ * - `"ignore"`: drop the unknown names (a fieldset left with none selects no
+ *   fields), and drop a `fields[TYPE]` for a type the endpoint never returns.
+ *   JSON:API 1.1 §Sparse Fieldsets only forbids returning fields the request
+ *   excludes, so this stays conformant. An endpoint that declares no sparse
+ *   fieldsets at all still refuses every `fields[TYPE]`, since it would
+ *   answer with fields the request excludes.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export type UnknownFieldsetMembers = "reject" | "ignore";
+
+/**
  * The api-wide policies. Each member is optional in {@link layer}'s options
  * and falls back to {@link defaults}.
  *
@@ -108,6 +126,14 @@ export interface Policy {
    * `"reject"`.
    */
   readonly unknownQueryParameters: UnknownQueryParameters;
+  /**
+   * What an unknown field name in `fields[TYPE]`, or a `fields[TYPE]` for a
+   * type the endpoint never returns, is answered with; see
+   * {@link UnknownFieldsetMembers}. Defaults to `"reject"`.
+   *
+   * @since 0.25.0
+   */
+  readonly unknownFieldsetMembers: UnknownFieldsetMembers;
   /**
    * `false` skips the middleware's full-linkage check on every encoded
    * response; see `Middleware.SchemaErrorsOptions.checkLinkage`. Defaults to
@@ -153,6 +179,7 @@ export const defaults: Policy = {
   acceptWithoutJsonApi: "notAcceptable",
   allowedQueryParameters: ["_"],
   unknownQueryParameters: "reject",
+  unknownFieldsetMembers: "reject",
   checkLinkage: true,
   varyAccept: true,
   sparseFieldsets: "project",
@@ -192,8 +219,9 @@ export const strict: Policy = defaults;
 /**
  * The lenient preset, for an api migrating to JSON:API whose clients don't
  * yet speak it strictly: it serves an `Accept: application/json` client
- * instead of answering 406, and ignores query parameters outside the
- * specification's families instead of answering 400. Everything else is
+ * instead of answering 406, ignores query parameters outside the
+ * specification's families instead of answering 400, and drops unknown
+ * sparse-fieldset names instead of answering 400. Everything else is
  * {@link strict}'s: the specification's families are still checked, full
  * linkage still holds, sparse fieldsets are still projected.
  *
@@ -220,6 +248,7 @@ export const strict: Policy = defaults;
 export const lenient: Policy = make({
   acceptWithoutJsonApi: "serve",
   unknownQueryParameters: "ignore",
+  unknownFieldsetMembers: "ignore",
 });
 
 /**

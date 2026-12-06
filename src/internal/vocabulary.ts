@@ -304,3 +304,58 @@ export const admitsNoValue = (query: SchemaAST.AST, name: string): boolean => {
     Arr.every(properties, (property) => drawsOnlyFromEmpty(property, parameter, []))
   );
 };
+
+// Every `fields` vocabulary of `type` under `ast`, through unions, structs,
+// arrays and suspended schemas.
+const fieldsetVocabularies = (
+  ast: SchemaAST.AST,
+  parameter: Parameter,
+  visiting: Visiting,
+): ReadonlyArray<string> =>
+  Option.match(ownVocabulary(ast, parameter), {
+    onSome: (vocabulary) => vocabulary.values,
+    onNone: () => {
+      const within = (child: SchemaAST.AST) => fieldsetVocabularies(child, parameter, visiting);
+      if (SchemaAST.isUnion(ast)) return Arr.flatMap(ast.types, within);
+      if (SchemaAST.isObjects(ast)) {
+        return Arr.flatMap([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
+          within(type),
+        );
+      }
+      if (SchemaAST.isArrays(ast)) return Arr.flatMap([...ast.elements, ...ast.rest], within);
+      if (SchemaAST.isSuspend(ast)) {
+        return Option.match(enter(visiting, ast), {
+          onNone: () => [],
+          onSome: (next) => fieldsetVocabularies(ast.thunk(), parameter, next),
+        });
+      }
+      return [];
+    },
+  });
+
+/**
+ * The wire field names a query schema's `fields[TYPE]` admits, read off the
+ * fieldset vocabularies its property publishes; none when the property
+ * publishes no vocabulary (a hand-built codec), so its values can't be
+ * known.
+ *
+ * @internal
+ */
+export const fieldsetValues = (
+  query: SchemaAST.AST,
+  type: string,
+): Option.Option<ReadonlyArray<string>> => {
+  const parameter: Parameter = { family: "fields", type: Option.some(type) };
+  const values = Arr.flatMap(propertiesFor(query, `fields[${type}]`, "fields", []), (property) =>
+    fieldsetVocabularies(property, parameter, []),
+  );
+  return Arr.isReadonlyArrayNonEmpty(values) ? Option.some(Arr.dedupe(values)) : Option.none();
+};
+
+/**
+ * The `TYPE` of a `fields[TYPE]` parameter name, if it is one.
+ *
+ * @internal
+ */
+export const fieldsetType = (name: string): Option.Option<string> =>
+  Option.fromNullishOr(FIELDSET.exec(name)?.[1]);
