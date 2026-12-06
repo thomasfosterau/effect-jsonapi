@@ -179,6 +179,24 @@ describe("Assemble.resource", () => {
       }),
   );
 
+  it.effect("writes the capability members under the names given", () =>
+    Effect.gen(function* () {
+      const names = { canEdit: "editable", canDelete: "deletable" };
+      const role = Assemble.roleCapabilities((viewer?: User) => viewer?.role === "admin", names);
+      const owned = Assemble.ownedCapabilities({
+        viewerId: (viewer?: User) => Option.fromUndefinedOr(viewer?.id),
+        names: { canDelete: "removable" },
+      });
+      const stamped = (capabilities: typeof role) =>
+        Assemble.resource(
+          { ...person("a"), relationships: { owner: { data: { type: "users", id: ADMIN.id } } } },
+          { viewer: ADMIN, capabilities },
+        );
+      expect((yield* stamped(role)).data.meta).toEqual({ editable: true, deletable: true });
+      expect((yield* stamped(owned)).data.meta).toEqual({ canEdit: true, removable: true });
+    }),
+  );
+
   it.effect("keys the rule off the resource type, so an ingested family is never editable", () =>
     Effect.gen(function* () {
       const document = yield* Assemble.resource(contest("x"), {
@@ -422,6 +440,20 @@ describe("Assemble.collection", () => {
       const document = yield* at(0, 10, 42);
       expect(document.meta.totalCount).toBe(42);
       expect(document.jsonapi).toEqual({ version: "1.1" });
+    }),
+  );
+
+  it.effect("writes the total under `totalCountName` instead of `totalCount`", () =>
+    Effect.gen(function* () {
+      const document = yield* Assemble.collection(page, {
+        totalCount: 42,
+        offset: 0,
+        limit: 10,
+        baseUrl,
+        totalCountName: "total",
+      });
+      expect(document.meta).toEqual({ total: 42 });
+      expect(document.meta.total).toBe(42);
     }),
   );
 

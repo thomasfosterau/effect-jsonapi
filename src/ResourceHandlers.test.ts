@@ -227,7 +227,10 @@ const listQuery = peopleListQuery as ResourceHandlers.ListQuery<ListInput>;
 
 const handlersFor = (
   ops: ReturnType<typeof makeOps>["ops"],
-  extra: { readonly capabilitiesOnIncluded?: boolean } = {},
+  extra: {
+    readonly capabilitiesOnIncluded?: boolean;
+    readonly metaNames?: ResourceHandlers.MetaNames<string, string>;
+  } = {},
 ) => {
   const { cache, store: cacheStore, state } = makeCache();
   const { transact, opened } = makeTransact();
@@ -397,6 +400,7 @@ describe("a write whose re-read fails", () => {
       readonly transact?: ResourceHandlers.Transact<Transaction, CommitFailed, never>;
       readonly hiddenWrite?: HiddenRule;
       readonly evicting?: Deferred.Deferred<void>;
+      readonly metaNames?: ResourceHandlers.MetaNames<string, string>;
     } = {},
   ) => {
     const made = makeCache();
@@ -426,6 +430,7 @@ describe("a write whose re-read fails", () => {
       cache,
       transact: options.transact ?? makeTransact().transact,
       ...definedMember("hiddenWrite", options.hiddenWrite),
+      ...definedMember("metaNames", options.metaNames),
     });
     return { handlers, cacheStore };
   };
@@ -649,6 +654,15 @@ describe("a write whose re-read fails", () => {
         }),
     );
 
+    it.effect("echoes the committed version under `metaNames.version`", () =>
+      Effect.gen(function* () {
+        const { ops } = hidingOps();
+        const { handlers } = build(ops, { hiddenWrite, metaNames: { version: "revision" } });
+        const document = yield* success(handlers.update(renameFirst).pipe(admin));
+        expect(document.data).toEqual({ type: "people", id: ids(1), meta: { revision: 7 } });
+      }),
+    );
+
     // Only the re-read is asked: a write the operation itself refuses never
     // committed, so it fails as refused, whatever the rule would say.
     it.effect(
@@ -837,6 +851,15 @@ describe("get", () => {
 });
 
 describe("list", () => {
+  it.effect("writes the total under `metaNames.totalCount`", () =>
+    Effect.gen(function* () {
+      const { ops } = seeded();
+      const { handlers } = handlersFor(ops, { metaNames: { totalCount: "total" } });
+      const document = yield* handlers.list({ query: {} }).pipe(as(Option.some(ADMIN)));
+      expect(document.meta).toEqual({ total: 3 });
+    }),
+  );
+
   it.effect("emits the page's pagination links and total, and stamps capabilities per viewer", () =>
     Effect.gen(function* () {
       const { ops } = seeded();
