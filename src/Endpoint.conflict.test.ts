@@ -30,7 +30,7 @@ import * as Handlers from "./Handlers.js";
 import * as Idempotency from "./Idempotency.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 
@@ -99,7 +99,7 @@ const send = async (
     Layer.provide(Live),
     Layer.provide(Middleware.layer),
     Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(

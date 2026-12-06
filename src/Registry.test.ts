@@ -307,7 +307,7 @@ describe("the router, over HTTP", () => {
 
   it("serves a create under a custom middleware set that does not provide CreatedLocation", async () => {
     const response = await createPerson(
-      Layer.mergeAll(Middleware.ContentNegotiationPassthrough, Middleware.schemaErrorsLayer()),
+      Layer.mergeAll(Middleware.layerContentNegotiationPassthrough, Middleware.layerSchemaErrors()),
     );
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ data: { id: "2" } });
@@ -320,7 +320,11 @@ describe("the router, over HTTP", () => {
       ),
     );
     const response = await createPerson(
-      Layer.mergeAll(Middleware.ContentNegotiationPassthrough, Middleware.SchemaErrorsLive, custom),
+      Layer.mergeAll(
+        Middleware.layerContentNegotiationPassthrough,
+        Middleware.layerSchemaErrors(),
+        custom,
+      ),
     );
     expect(response.status).toBe(201);
     expect(response.headers.get("location")).toBe("/custom/2");

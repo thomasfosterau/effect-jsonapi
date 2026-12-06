@@ -26,7 +26,7 @@ import { someMember } from "./internal/members.js";
 import * as Include from "./Include.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 const Revision = Resource.make("revisions", { attributes: { editedAt: Schema.String } });
@@ -383,7 +383,7 @@ describe("a `Group.resource` relationship endpoint serving `included`", () => {
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);

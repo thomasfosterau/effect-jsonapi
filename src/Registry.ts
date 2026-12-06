@@ -241,10 +241,10 @@ export const handlerFor = <R>(
  * responses, which a JSON:API never produces: a no-op file system, and the
  * path, etag and platform layers over it.
  *
- * @since 0.16.0
+ * @since 0.27.0
  * @category layers
  */
-export const platformLayer: Layer.Layer<
+export const layerPlatform: Layer.Layer<
   Etag.Generator | Path.Path | FileSystem.FileSystem | HttpPlatform.HttpPlatform
 > = Layer.mergeAll(
   Etag.layer,
@@ -269,7 +269,7 @@ export interface Options<R> {
    * JSON:API 400 and a create's 201 its `Location` header. Pass
    * `Middleware.layer` for an api that owns its own URLs.
    *
-   * The router always provides `Middleware.CreatedLocationLive` beneath this
+   * The router always provides `Middleware.layerCreatedLocation` beneath this
    * layer, so a set that supplies only `ContentNegotiation` and
    * `SchemaErrors` still serves a create; a `CreatedLocation` in the set
    * takes precedence.
@@ -321,10 +321,10 @@ type ErasedHandler<R> = (request: ErasedRequest) => Effect.Effect<unknown, never
  * trades the builder's per-endpoint inference for a single registration
  * seam — which is why completeness is the runtime check.
  *
- * @since 0.16.0
+ * @since 0.27.0
  * @category layers
  */
-export const familyLayer = <ApiId extends string, Groups extends HttpApiGroup.Constraint, R>(
+export const layerFamily = <ApiId extends string, Groups extends HttpApiGroup.Constraint, R>(
   api: HttpApi.HttpApi<ApiId, Groups>,
   family: Family<R>,
   options?: Options<R>,
@@ -352,10 +352,10 @@ export const familyLayer = <ApiId extends string, Groups extends HttpApiGroup.Co
 
 /**
  * The api's full router layer: `HttpApiBuilder.layer` over every family's
- * {@link familyLayer}, the platform no-ops and the middleware provided, the
+ * {@link layerFamily}, the platform no-ops and the middleware provided, the
  * handlers' per-request services left as the layer's requirement. The
  * middleware is {@link Options.middleware} over
- * `Middleware.CreatedLocationLive`, so a create endpoint is served whatever
+ * `Middleware.layerCreatedLocation`, so a create endpoint is served whatever
  * set the caller passes.
  *
  * @since 0.16.0
@@ -367,19 +367,19 @@ export const layer = <ApiId extends string, Groups extends HttpApiGroup.Constrai
   options?: Options<R>,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<"Requires", R>> => {
   const erased = erase(api);
-  const [first, ...rest] = families.map((family) => familyLayer(erased, family, options));
+  const [first, ...rest] = families.map((family) => layerFamily(erased, family, options));
   if (first === undefined)
     throw declarationError("Registry.layer: at least one family is required");
   const groups = rest.reduce((merged, next) => Layer.merge(merged, next), first);
   return HttpApiBuilder.layer(erased).pipe(
     Layer.provideMerge(groups),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
     // `Endpoint.create` requires `CreatedLocation`, which `Options.middleware`
     // does not name: provide the live one under the caller's set, which comes
     // later in the merge and so wins when it carries its own.
     Layer.provide(
       Layer.mergeAll(
-        Middleware.CreatedLocationLive,
+        Middleware.layerCreatedLocation,
         options?.middleware ?? Middleware.layerHostNegotiated,
       ),
     ),
@@ -449,3 +449,21 @@ export const webHandler = <ApiId extends string, Groups extends HttpApiGroup.Con
   });
   return web;
 };
+
+// ---------------------------------------------------------------------------
+// Deprecated names
+// ---------------------------------------------------------------------------
+
+/**
+ * @deprecated Use {@link layerPlatform}.
+ * @since 0.16.0
+ * @category layers
+ */
+export const platformLayer: typeof layerPlatform = layerPlatform;
+
+/**
+ * @deprecated Use {@link layerFamily}.
+ * @since 0.16.0
+ * @category layers
+ */
+export const familyLayer: typeof layerFamily = layerFamily;

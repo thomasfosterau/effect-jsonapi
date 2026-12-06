@@ -19,7 +19,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Idempotency from "./Idempotency.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
@@ -85,7 +85,7 @@ const server = (options: {
     Layer.provide(live),
     Layer.provide(Middleware.layer),
     Layer.provide(Idempotency.layer(options.store ?? Idempotency.memoryStore())),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

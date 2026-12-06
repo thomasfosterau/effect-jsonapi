@@ -17,7 +17,7 @@ import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
@@ -92,7 +92,7 @@ const send = async (method: string, path: string, data: Identifier | ReadonlyArr
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(Live),
     Layer.provide(Middleware.layer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

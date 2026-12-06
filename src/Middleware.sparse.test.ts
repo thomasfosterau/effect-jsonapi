@@ -14,7 +14,7 @@ import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as JsonApiConfig from "./JsonApiConfig.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
@@ -58,7 +58,7 @@ const send = async (
     HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(options === undefined ? Middleware.layer : Middleware.layerWith(options)),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     ),
   );
   const response = await handler(
@@ -113,7 +113,7 @@ describe("sparse fieldsets on the encoded document", () => {
         Layer.provide(ArticlesLive),
         Layer.provide(Middleware.layer),
         Layer.provide(JsonApiConfig.layer({ sparseFieldsets: "handler" })),
-        Layer.provide(platformLayer),
+        Layer.provide(layerPlatform),
       ),
     );
     const response = await handler(

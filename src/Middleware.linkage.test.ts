@@ -3,7 +3,7 @@
  * they build, without the endpoint's schema. Encoding through that schema
  * drops a relationship the resource does not declare, so an `included` member
  * reached only through one passes the builders and then arrives on the wire
- * unreachable from the primary data. `SchemaErrorsLive` re-runs the walk on
+ * unreachable from the primary data. `SchemaErrors` re-runs the walk on
  * the encoded document and answers a violation as it answers a response its
  * schema rejects: the opaque JSON:API 500, reported at `Error` severity.
  */
@@ -21,7 +21,7 @@ import * as Handlers from "./Handlers.js";
 import { unlinkedIncluded } from "./internal/linkage.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import { SERVER_ERROR } from "./ServerErrors.js";
@@ -83,7 +83,7 @@ describe("the builders' check sees the value, not the wire", () => {
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-describe("SchemaErrorsLive re-checks full linkage on the encoded document", () => {
+describe("layerSchemaErrors() re-checks full linkage on the encoded document", () => {
   const Api = HttpApi.make("linkage").add(
     Group.make(Article, Endpoint.get(Article, { include: true }), Endpoint.list(Article)),
   );
@@ -119,7 +119,7 @@ describe("SchemaErrorsLive re-checks full linkage on the encoded document", () =
           ErrorReporter.make(({ error, severity }) => reports.push({ error, severity })),
         ]),
       ),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(url)).finally(dispose);
@@ -175,7 +175,7 @@ describe("SchemaErrorsLive re-checks full linkage on the encoded document", () =
   });
 });
 
-describe("SchemaErrorsLive walks from primary identifiers in a relationship document", () => {
+describe("layerSchemaErrors() walks from primary identifiers in a relationship document", () => {
   // A relationship endpoint whose schema declares `included`
   // (`?include=comments.author`, as `Endpoint.getRelationship`'s `include`
   // option declares) carries the members the primary identifiers
@@ -217,7 +217,7 @@ describe("SchemaErrorsLive walks from primary identifiers in a relationship docu
       ),
       Layer.provide(Middleware.layer),
       Layer.provide(ErrorReporter.layer([])),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(
@@ -245,7 +245,7 @@ describe("SchemaErrorsLive walks from primary identifiers in a relationship docu
 // §Compound Documents: full linkage is waived "when relationship fields that
 // would otherwise contain linkage data are excluded due to sparse fieldsets".
 // The middleware reads `fields[TYPE]` from the request.
-describe("SchemaErrorsLive exempts what the request's sparse fieldsets exclude", () => {
+describe("layerSchemaErrors() exempts what the request's sparse fieldsets exclude", () => {
   const Api = HttpApi.make("sparseLinkage").add(
     Group.make(Article, Endpoint.get(Article, { include: true, fields: true })),
   );
@@ -267,7 +267,7 @@ describe("SchemaErrorsLive exempts what the request's sparse fieldsets exclude",
       ),
       Layer.provide(Middleware.layer),
       Layer.provide(ErrorReporter.layer([])),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost/articles/1?${query}`)).finally(

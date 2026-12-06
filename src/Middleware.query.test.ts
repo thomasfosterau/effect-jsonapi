@@ -15,7 +15,7 @@ import type { ContentNegotiation, SchemaErrors } from "./Middleware.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 // JSON:API 1.1 §Query Parameters: a query parameter whose family base
@@ -89,7 +89,7 @@ const request = async (
     Layer.provide([ArticlesLive, SearchLive]),
     Layer.provide(middlewareLayer),
     Layer.provide(Layer.succeed(Tracer.Tracer, recordingTracer)),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(new Request(`http://localhost${url}`, init)).finally(dispose);
@@ -245,8 +245,8 @@ describe("illegal and extension query parameter names", () => {
       expect(response.status).toBe(200);
       expect(response.body.data).toMatchObject({ type: "articles", id: "1" });
       const hostNegotiated = Layer.mergeAll(
-        Middleware.ContentNegotiationPassthrough,
-        Middleware.SchemaErrorsLive,
+        Middleware.layerContentNegotiationPassthrough,
+        Middleware.layerSchemaErrors(),
       );
       expect((await request(`/articles/1?${query}`, hostNegotiated)).status).toBe(200);
     },
@@ -292,7 +292,7 @@ describe("illegal and extension query parameter names", () => {
   it.each(["_", "ext:param", "foo!", "page.limit", " lang", "@meta"])(
     "accepts the allow-list entry %j, a base name the check would reject",
     (entry) => {
-      expect(() => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] })).not.toThrow();
+      expect(() => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] })).not.toThrow();
       expect(Middleware.checkQueryParameters([entry], { allowedQueryParameters: [entry] })).toEqual(
         Option.none(),
       );
@@ -303,16 +303,16 @@ describe("illegal and extension query parameter names", () => {
   );
 
   it("refuses an entry with an empty family base name", () => {
-    expect(() => Middleware.schemaErrorsLayer({ allowedQueryParameters: ["[odd]"] })).toThrow(
+    expect(() => Middleware.layerSchemaErrors({ allowedQueryParameters: ["[odd]"] })).toThrow(
       'allowedQueryParameters entry "[odd]" has an empty family base name, which no entry can admit; remove it.',
     );
   });
 
   it("names the base name to list for a bracketed extension or illegal entry", () => {
     expect(() =>
-      Middleware.schemaErrorsLayer({ allowedQueryParameters: ["ext:param[x]"] }),
+      Middleware.layerSchemaErrors({ allowedQueryParameters: ["ext:param[x]"] }),
     ).toThrow('List its base name "ext:param"');
-    expect(() => Middleware.schemaErrorsLayer({ allowedQueryParameters: ["_[x]"] })).toThrow(
+    expect(() => Middleware.layerSchemaErrors({ allowedQueryParameters: ["_[x]"] })).toThrow(
       'List its base name "_"',
     );
   });
@@ -354,10 +354,10 @@ describe("allowedQueryParameters", () => {
     expect(other.body).toEqual({ errors: [rejection("unknown")] });
   });
 
-  it("composes with the host-negotiated passthrough through schemaErrorsLayer", async () => {
+  it("composes with the host-negotiated passthrough through layerSchemaErrors", async () => {
     const hostNegotiated = Layer.mergeAll(
-      Middleware.ContentNegotiationPassthrough,
-      Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang"] }),
+      Middleware.layerContentNegotiationPassthrough,
+      Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang"] }),
     );
     const response = await request("/articles/1?lang=en", hostNegotiated, {
       headers: { accept: "application/json" },
@@ -384,8 +384,8 @@ describe("allowedQueryParameters entries", () => {
     "",
   ];
 
-  it.each(invalid)("refuses %j when schemaErrorsLayer is built", (entry) => {
-    const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] });
+  it.each(invalid)("refuses %j when layerSchemaErrors is built", (entry) => {
+    const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] });
     expect(build).toThrow(Middleware.InvalidAllowedQueryParameter);
     expect(build).toThrow(
       expect.objectContaining({
@@ -410,7 +410,7 @@ describe("allowedQueryParameters entries", () => {
 
   it("names the base name to list for a bracketed entry", () => {
     expect(() =>
-      Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang[region]"] }),
+      Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang[region]"] }),
     ).toThrow('List its base name "lang"');
   });
 
@@ -420,7 +420,7 @@ describe("allowedQueryParameters entries", () => {
     "refuses %j as a member of a specification family, not by its base name",
     (entry) => {
       const family = entry.slice(0, entry.indexOf("["));
-      const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] });
+      const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] });
       expect(build).toThrow(
         expect.objectContaining({
           _tag: "InvalidAllowedQueryParameter",
@@ -455,7 +455,7 @@ describe("allowedQueryParameters entries", () => {
         "An endpoint answers a bracketed one 400 under the specification's general rule " +
         "unless its query schema declares that very name, which the allow-list cannot " +
         "switch off; remove the entry.";
-      const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] });
+      const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] });
       expect(build).toThrow(
         expect.objectContaining({
           _tag: "InvalidAllowedQueryParameter",
@@ -486,7 +486,7 @@ describe("allowedQueryParameters entries", () => {
       `family name JSON:API defines but is not a well-formed member of it: a member is ` +
       `"${family}" followed by "[]" or square-bracketed member names. The allow-list cannot ` +
       "admit a name of that family; remove the entry.";
-    const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] });
+    const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] });
     expect(build).toThrow(
       expect.objectContaining({ _tag: "InvalidAllowedQueryParameter", parameter: entry, message }),
     );
@@ -502,7 +502,7 @@ describe("allowedQueryParameters entries", () => {
   // percent-encoded spelling of a bracket names nothing a client means.
   it("refuses a percent-encoded `page%5Bsize%5D` as matching no decoded name", () => {
     const build = () =>
-      Middleware.schemaErrorsLayer({ allowedQueryParameters: ["page%5Bsize%5D"] });
+      Middleware.layerSchemaErrors({ allowedQueryParameters: ["page%5Bsize%5D"] });
     expect(build).toThrow(
       expect.objectContaining({
         _tag: "InvalidAllowedQueryParameter",
@@ -516,26 +516,26 @@ describe("allowedQueryParameters entries", () => {
   // Family names are case-sensitive: `Page` is not the specification's
   // `page`, but an implementation-specific name the check never rejects.
   it.each(["Page", "Page[size]"])("refuses the mixed-case %j as needing no entry", (entry) => {
-    const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [entry] });
+    const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [entry] });
     expect(build).toThrow("needs no entry");
     expect(build).not.toThrow("query parameter family JSON:API defines");
   });
 
   it("says a name with any other character needs no entry", () => {
-    const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: ["Lang"] });
+    const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: ["Lang"] });
     expect(build).toThrow("needs no entry");
     expect(build).not.toThrow("List its base name");
   });
 
   it("says an empty entry names no parameter", () => {
-    const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: [""] });
+    const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: [""] });
     expect(build).toThrow("An empty entry names no parameter; remove it.");
     expect(build).not.toThrow("needs no entry");
   });
 
   it("accepts base names made only of a-z", () => {
     expect(() =>
-      Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang", "ref", "pages"] }),
+      Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang", "ref", "pages"] }),
     ).not.toThrow();
     expect(() => Middleware.layerWith({ allowedQueryParameters: [] })).not.toThrow();
   });
@@ -546,9 +546,9 @@ describe("allowedQueryParameters entries", () => {
   const families = ["include", "fields", "sort", "page", "filter"];
 
   it.each(families)(
-    "refuses the specification's family %j when schemaErrorsLayer is built",
+    "refuses the specification's family %j when layerSchemaErrors is built",
     (entry) => {
-      const build = () => Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang", entry] });
+      const build = () => Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang", entry] });
       expect(build).toThrow(Middleware.InvalidAllowedQueryParameter);
       expect(build).toThrow(
         expect.objectContaining({
@@ -719,8 +719,8 @@ describe("what an endpoint's query schema declares", () => {
   const serve = async (url: string) => {
     const appLayer = HttpApiBuilder.layer(QueryVariantsApi).pipe(
       Layer.provide(QueryVariantsLive),
-      Layer.provide(Middleware.SchemaErrorsLive),
-      Layer.provide(platformLayer),
+      Layer.provide(Middleware.layerSchemaErrors()),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -834,7 +834,7 @@ describe("spec families an endpoint does not support", () => {
     const appLayer = HttpApiBuilder.layer(FamiliesApi).pipe(
       Layer.provide(FamiliesLive),
       Layer.provide(middlewareLayer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`, init)).finally(dispose);
@@ -970,15 +970,15 @@ describe("spec families an endpoint does not support", () => {
   // The same precedence as for reserved names: `SchemaErrors` is the outer middleware,
   // so the 400 wins over a 406 or 415 the same request would otherwise get.
   describe("is decided before content negotiation", () => {
-    // `schemaErrorsLayer` wired directly, beside the live negotiation, as
+    // `layerSchemaErrors` wired directly, beside the live negotiation, as
     // well as through `Middleware.layer`.
     const direct = Layer.mergeAll(
-      Middleware.ContentNegotiationLive,
-      Middleware.schemaErrorsLayer(),
+      Middleware.layerContentNegotiation(),
+      Middleware.layerSchemaErrors(),
     );
     const layers = [
       ["Middleware.layer", Middleware.layer],
-      ["schemaErrorsLayer beside ContentNegotiationLive", direct],
+      ["layerSchemaErrors beside layerContentNegotiation", direct],
     ] as const;
     const parameterised = "application/vnd.api+json; charset=utf-8";
 
@@ -1177,8 +1177,8 @@ describe("which declared `include` / `sort` an endpoint supports", () => {
   const serve = async (url: string) => {
     const appLayer = HttpApiBuilder.layer(VocabulariesApi).pipe(
       Layer.provide(VocabulariesLive),
-      Layer.provide(Middleware.SchemaErrorsLive),
-      Layer.provide(platformLayer),
+      Layer.provide(Middleware.layerSchemaErrors()),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -1549,8 +1549,8 @@ describe("which property a renamed wire parameter decodes into", () => {
   const serve = async (url: string) => {
     const appLayer = HttpApiBuilder.layer(RenamedApi).pipe(
       Layer.provide(RenamedLive),
-      Layer.provide(Middleware.SchemaErrorsLive),
-      Layer.provide(platformLayer),
+      Layer.provide(Middleware.layerSchemaErrors()),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -1851,8 +1851,8 @@ describe("which property a renamed wire parameter decodes into", () => {
       const { dispose, handler } = HttpRouter.toWebHandler(
         HttpApiBuilder.layer(CountedApi).pipe(
           Layer.provide(CountedLive),
-          Layer.provide(Middleware.SchemaErrorsLive),
-          Layer.provide(platformLayer),
+          Layer.provide(Middleware.layerSchemaErrors()),
+          Layer.provide(layerPlatform),
         ),
       );
       const reject = async () => {
@@ -1965,7 +1965,7 @@ describe("`fields`, `page` and `filter` an endpoint does not support", () => {
     const appLayer = HttpApiBuilder.layer(FamiliesApi).pipe(
       Layer.provide(FamiliesLive),
       Layer.provide(middlewareLayer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`, init)).finally(dispose);
@@ -1992,16 +1992,16 @@ describe("`fields`, `page` and `filter` an endpoint does not support", () => {
   });
 
   // Every way the middleware is provided: the default layer, `layerWith`
-  // (with an allow-list, which admits none of these), and `schemaErrorsLayer`
+  // (with an allow-list, which admits none of these), and `layerSchemaErrors`
   // wired directly beside the live negotiation.
   const layers = [
     ["Middleware.layer", Middleware.layer],
     ["Middleware.layerWith", Middleware.layerWith({ allowedQueryParameters: ["lang"] })],
     [
-      "schemaErrorsLayer",
+      "layerSchemaErrors",
       Layer.mergeAll(
-        Middleware.ContentNegotiationLive,
-        Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang"] }),
+        Middleware.layerContentNegotiation(),
+        Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang"] }),
       ),
     ],
   ] as const;
@@ -2269,8 +2269,8 @@ describe("`fields`, `page` and `filter` an endpoint does not support", () => {
     const serveHandBuilt = async (url: string) => {
       const appLayer = HttpApiBuilder.layer(HandBuiltApi).pipe(
         Layer.provide(HandBuiltLive),
-        Layer.provide(Middleware.SchemaErrorsLive),
-        Layer.provide(platformLayer),
+        Layer.provide(Middleware.layerSchemaErrors()),
+        Layer.provide(layerPlatform),
       );
       const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
       const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);

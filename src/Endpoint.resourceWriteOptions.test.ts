@@ -17,7 +17,7 @@ import * as Idempotency from "./Idempotency.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Person = Resource("people", { attributes: { name: Schema.String } });
@@ -96,7 +96,7 @@ const send = async (method: string, path: string, body: Schema.Json, headers = {
     Layer.provide(ArticlesLive),
     Layer.provide(Middleware.layer),
     Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

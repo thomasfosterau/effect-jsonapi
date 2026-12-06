@@ -18,7 +18,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
@@ -82,7 +82,7 @@ const fetchApp = (request: Request): Promise<Response> => {
     HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     ),
   );
   // Read the body before the handler is disposed.
@@ -247,7 +247,7 @@ describe("memberNames over HTTP", () => {
       );
     }).pipe(
       Effect.provide(
-        ArticlesLive.pipe(Layer.provideMerge(Middleware.layer), Layer.provideMerge(platformLayer)),
+        ArticlesLive.pipe(Layer.provideMerge(Middleware.layer), Layer.provideMerge(layerPlatform)),
       ),
       Effect.scoped,
     ),

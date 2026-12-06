@@ -1232,7 +1232,7 @@ export type UpdateRelationshipFields<Rels extends Relationships> = {
  * The request body schema for creating a resource: the client supplies
  * attributes (and relationships and optionally a local id `lid`) but never an
  * `id`. A client-generated `data.id` is rejected at `/data/id`, which
- * `Middleware.SchemaErrorsLive` answers with 403 Forbidden (§Client-Generated
+ * `Middleware.SchemaErrors` answers with 403 Forbidden (§Client-Generated
  * IDs).
  *
  * Required (`one`) relationships must be present; `paginated` relationships
@@ -1460,7 +1460,7 @@ export interface Resource<
    * Request body schema for creating this resource (no `id`, optional `lid`,
    * required `one` relationships). A client-generated `data.id` is rejected
    * at `/data/id`, when decoding and when encoding, rather than dropped:
-   * `Middleware.SchemaErrorsLive` answers it with 403 Forbidden. Its
+   * `Middleware.SchemaErrors` answers it with 403 Forbidden. Its
    * `attributes` and `relationships` members reject, when decoding and when
    * encoding, every member they don't declare: the first
    * `maxUndeclaredMemberErrors` each as an "Expected no excess property"
@@ -3790,7 +3790,7 @@ function makeNamed(
 
   // A `data.id` is a client-generated id, which this payload does not
   // support: rejected at `/data/id` rather than dropped, and answered 403 by
-  // `Middleware.SchemaErrorsLive`.
+  // `Middleware.SchemaErrors`.
   const createPayload = Schema.Struct({
     data: refusingClientId(
       Schema.Struct({

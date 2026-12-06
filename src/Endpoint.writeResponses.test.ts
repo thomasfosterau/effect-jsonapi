@@ -18,7 +18,7 @@ import { asJsonApi } from "./MediaType.js";
 import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { ATOMIC_MEDIA_TYPE, MEDIA_TYPE } from "./internal/media.js";
 
 const Person = Resource("people", { attributes: { name: Schema.String } });
@@ -99,7 +99,7 @@ const request = async (url: string, init: RequestInit = {}) => {
     Layer.provide([ArticlesLive, OperationsLive]),
     Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
     Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   onTestFinished(() => dispose());

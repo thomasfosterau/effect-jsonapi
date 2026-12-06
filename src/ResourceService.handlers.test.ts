@@ -11,7 +11,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 import * as ResourceService from "./ResourceService.js";
 
@@ -76,7 +76,7 @@ const buildClient = HttpApiTest.groups(Api, ["articles"]);
 layer(
   Layer.provideMerge(
     live.pipe(Layer.provide(Layer.succeed(Clock, { stamp: "today" }))),
-    Layer.merge(Middleware.layer, platformLayer),
+    Layer.merge(Middleware.layer, layerPlatform),
   ),
   { buildPerTest: true },
 )("ResourceService.layer with handlers", (it) => {

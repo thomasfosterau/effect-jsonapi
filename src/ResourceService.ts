@@ -847,7 +847,7 @@ const endpointHandler = (
  * import { HttpRouter } from "effect/http"
  * import { HttpApi, HttpApiBuilder } from "effect/http-api"
  * import { ApiError, Group, Middleware, Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
- * import { platformLayer } from "@thomasfosterau/effect-jsonapi/Registry"
+ * import { layerPlatform } from "@thomasfosterau/effect-jsonapi/Registry"
  *
  * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
  * class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound", {
@@ -865,7 +865,7 @@ const endpointHandler = (
  * const ApiLive = HttpApiBuilder.layer(Api).pipe(
  *   Layer.provide(ResourceService.layer(Api, "articles", Article, articles)),
  *   Layer.provide(Middleware.layer),
- *   Layer.provide(platformLayer)
+ *   Layer.provide(layerPlatform)
  * )
  *
  * const { dispose, handler } = HttpRouter.toWebHandler(ApiLive)

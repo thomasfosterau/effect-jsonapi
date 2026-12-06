@@ -30,7 +30,7 @@ import { layerWith } from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import { annotate, attribute, extend, family, make as Resource } from "./Resource.js";
 import type { Any } from "./Resource.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Owner = Resource("owners", { attributes: { name: Schema.String } });
@@ -144,7 +144,7 @@ const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers) =>
 const AppLive = HttpApiBuilder.layer(Api).pipe(
   Layer.provide([FlagsLive, NotesLive, MemosLive, CappedLive, OperationsLive]),
   Layer.provide(layerWith({ extensions: [Atomic.EXTENSION_URI] })),
-  Layer.provide(platformLayer),
+  Layer.provide(layerPlatform),
 );
 
 const send = async (method: "POST" | "PATCH", path: string, body: string) => {

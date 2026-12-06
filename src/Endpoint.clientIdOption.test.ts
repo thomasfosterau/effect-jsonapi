@@ -15,7 +15,7 @@ import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 const Note = Resource.make("notes", { attributes: { text: Schema.String } });
@@ -62,7 +62,7 @@ const post = async (path: string, data: CreateData) => {
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(Live),
     Layer.provide(Middleware.layer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(

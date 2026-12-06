@@ -41,7 +41,7 @@ import { unlinkedIncluded } from "./internal/linkage.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { definedMember, someMember } from "./internal/members.js";
 
@@ -460,7 +460,7 @@ describe("a compound relationship document served over HTTP", () => {
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -746,7 +746,7 @@ describe("a paginated compound relationship document served over HTTP", () => {
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ThreadsLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);

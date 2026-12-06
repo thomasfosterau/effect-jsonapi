@@ -8,7 +8,7 @@
  * runtime with `Service not found`. Endpoints that do not create carry none.
  *
  * `Registry.Options.middleware` keeps its earlier type: the router provides
- * `Middleware.CreatedLocationLive` itself, so a custom set of the other two
+ * `Middleware.layerCreatedLocation` itself, so a custom set of the other two
  * still type-checks — and still runs (`src/Registry.test.ts`).
  *
  * This file is type-checked by `test/typecheck.ts`; the `// rejects`
@@ -73,7 +73,7 @@ export const getCarriesNone: (typeof fetched)["~Middleware"] = created;
 
 export const registryOptions: Registry.Options<never> = {
   middleware: Layer.mergeAll(
-    Middleware.ContentNegotiationPassthrough,
-    Middleware.schemaErrorsLayer(),
+    Middleware.layerContentNegotiationPassthrough,
+    Middleware.layerSchemaErrors(),
   ),
 };

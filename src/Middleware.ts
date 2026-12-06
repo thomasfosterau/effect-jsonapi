@@ -46,7 +46,7 @@
  *     the general §Implementation-Specific Query Parameters rule otherwise;
  *     see {@link checkQueryParameters}). On the way out it re-checks full
  *     linkage (§Compound Documents) on the document the endpoint encoded,
- *     answering a violation with a JSON:API 500 (see {@link SchemaErrorsLive}).
+ *     answering a violation with a JSON:API 500 (see {@link SchemaErrors}).
  *   - {@link CreatedLocation} — JSON:API §Creating Resources: a 201 create
  *     answers with a `Location` header copied from the created resource's
  *     `self` link.
@@ -68,7 +68,7 @@
  *
  * ## Tracing
  *
- * The live {@link ContentNegotiationLive} and {@link SchemaErrorsLive}
+ * The live {@link layerContentNegotiation} and {@link SchemaErrors}
  * implementations wrap their per-request decisions in `Effect.withSpan`,
  * under the stable names collected in {@link Span}. This is the package's
  * whole tracing surface: everything else it exports is either a plain schema
@@ -170,8 +170,8 @@ import { render } from "./internal/json.js";
  * dashboard, a sampling rule, or a test — without depending on string
  * literals scattered through the source.
  *
- * Both spans are attached automatically by {@link ContentNegotiationLive} and
- * {@link SchemaErrorsLive}; there is nothing to enable, and they cost nothing
+ * Both spans are attached automatically by {@link layerContentNegotiation} and
+ * {@link SchemaErrors}; there is nothing to enable, and they cost nothing
  * when no `Tracer` is in context.
  *
  * - `Span.negotiate` — one span per request, wrapping the JSON:API §5
@@ -389,7 +389,7 @@ export const negotiate = (
  * These are the request-side kinds `HttpApiSchemaError` uses; HttpApi calls
  * the request body `"Payload"`. Its `"Body"` kind is not a request part: it is
  * a failure to encode the handler's *response* — a server error that
- * {@link SchemaErrorsLive} never answers as a 400 — so a host that decodes a
+ * {@link SchemaErrors} never answers as a 400 — so a host that decodes a
  * request body itself names it `"Payload"` too.
  *
  * @since 0.7.0
@@ -399,7 +399,7 @@ export type RequestPart = "Params" | "Headers" | "Query" | "Payload";
 
 /**
  * The JSON:API 400 a request-validation failure produces — the standalone form
- * of what {@link SchemaErrorsLive} applies inside `HttpApi`.
+ * of what {@link SchemaErrors} applies inside `HttpApi`.
  *
  * Pair it with {@link negotiate} to run the package's §5 negotiation and its
  * request-validation error shape from a plain framework hook that owns the URL,
@@ -511,11 +511,11 @@ const sourceOf = (
  *
  * How many issues a failure reports is the decoder's choice: HttpApi decodes
  * with the default parse options (`errors: "first"`), so inside
- * {@link SchemaErrorsLive} a part yields one error object, except the `filter`
+ * {@link SchemaErrors} a part yields one error object, except the `filter`
  * family, whose codec reports every offending key together. Decode with
  * `errors: "all"` yourself to get every failing value.
  *
- * This is what {@link SchemaErrorsLive} answers with; reach for it directly
+ * This is what {@link SchemaErrors} answers with; reach for it directly
  * from a plain framework hook that decodes requests itself.
  *
  * @example
@@ -718,7 +718,7 @@ export interface QueryParameterOptions {
    * a legal member name with a character outside a-z (`Lang`, `x-trace`), a
    * percent-encoded spelling (`page%5Bsize%5D`), or `""` — is refused with
    * {@link InvalidAllowedQueryParameter} rather than admitting nothing:
-   * {@link schemaErrorsLayer} and {@link layerWith} throw it when the layer is
+   * {@link layerSchemaErrors} and {@link layerWith} throw it when the layer is
    * built, {@link checkQueryParameters} when it is called. List a bracketed
    * member by its base name (`lang`), a name as it decodes, and drop an empty
    * entry; a legal member name with a character outside a-z is
@@ -760,7 +760,7 @@ export interface QueryParameterOptions {
 }
 
 /**
- * Options for {@link schemaErrorsLayer}: the query-parameter options
+ * Options for {@link layerSchemaErrors}: the query-parameter options
  * plus the switch for the full-linkage check it runs on every encoded success.
  *
  * @since 0.17.0
@@ -782,7 +782,7 @@ export interface SchemaErrorsOptions extends QueryParameterOptions, VaryOptions 
    * defect, reported at `Error` severity, that the client receives as the
    * opaque JSON:API 500 of `ServerErrors.SERVER_ERROR`. A request's sparse
    * fieldsets exempt what they exclude, as the spec does (see
-   * {@link SchemaErrorsLive}).
+   * {@link SchemaErrors}).
    *
    * A builder's own `checkLinkage: false` cannot reach this check — the
    * encoded document carries no trace of the value it came from — so a
@@ -841,7 +841,7 @@ export interface SchemaErrorsOptions extends QueryParameterOptions, VaryOptions 
  * (`include`, `fields`, `sort`, `page`, `filter`) or a bracketed name of one
  * (`page[size]`, `include[]`, `page[`; see
  * {@link QueryParameterOptions.allowedQueryParameters}). Thrown when
- * {@link schemaErrorsLayer} or {@link layerWith} builds its layer, and by
+ * {@link layerSchemaErrors} or {@link layerWith} builds its layer, and by
  * {@link checkQueryParameters}, so a misspelt entry fails at startup instead
  * of leaving the parameter it meant to admit rejected, and a spec family
  * never ends up silently ignored.
@@ -851,7 +851,7 @@ export interface SchemaErrorsOptions extends QueryParameterOptions, VaryOptions 
  * import { Middleware } from "@thomasfosterau/effect-jsonapi"
  *
  * try {
- *   Middleware.schemaErrorsLayer({ allowedQueryParameters: ["lang[region]"] })
+ *   Middleware.layerSchemaErrors({ allowedQueryParameters: ["lang[region]"] })
  * } catch (error) {
  *   console.log((error as Middleware.InvalidAllowedQueryParameter).parameter)
  * }
@@ -1010,7 +1010,7 @@ const unprocessedDetail = (parameter: string, base: string): string => {
 };
 
 // The check behind `checkQueryParameters`, over an allow-list
-// `allowedBaseNames` has already validated: `schemaErrorsLayer` validates
+// `allowedBaseNames` has already validated: `layerSchemaErrors` validates
 // once, when it is built, rather than on every request.
 const rejectQueryParameters = (
   names: Iterable<string>,
@@ -1061,7 +1061,7 @@ export interface QueryParameterCheck extends QueryParameterOptions {
    * undeclared, it is rejected. One that declares it with an empty
    * vocabulary (no include path, no sortable field, no filterable field, a
    * resource type with no attribute) supports no value of it, so leaves it
-   * out, as {@link SchemaErrorsLive} does. Defaults to none.
+   * out, as {@link SchemaErrors} does. Defaults to none.
    */
   readonly declared?: ReadonlyArray<string>;
 }
@@ -1093,7 +1093,7 @@ export interface QueryParameterCheck extends QueryParameterOptions {
  *   specification defines (`include`, `sort`, `page`, `filter`) is
  *   acceptable, since an endpoint that does not declare one does not
  *   support it (nor one that declares it with an empty vocabulary, which
- *   {@link SchemaErrorsLive} leaves out of `declared`). A `fields[TYPE]` is
+ *   {@link SchemaErrors} leaves out of `declared`). A `fields[TYPE]` is
  *   acceptable only when `declared` lists that very name (or a `fields[`
  *   prefix): a sparse fieldset is per resource type, so a declared
  *   `fields[articles]` does not admit `fields[people]`, a bare `fields` or
@@ -1113,7 +1113,7 @@ export interface QueryParameterCheck extends QueryParameterOptions {
  * entry that is not a family base name the check would reject, or that names
  * one of the specification's families or a bracketed name of one.
  *
- * {@link SchemaErrorsLive} runs this on every request before the endpoint
+ * {@link SchemaErrors} runs this on every request before the endpoint
  * decodes anything, with the names the endpoint's query schema declares.
  * Call it directly from a plain framework hook that decodes requests itself.
  *
@@ -1193,7 +1193,151 @@ export class ContentNegotiation extends HttpApiMiddleware.Service<ContentNegotia
  * names are not legal member names or name an extension's parameter (see
  * {@link checkQueryParameters}). A failure to encode the
  * handler's response is left a server error, and so is an encoded document
- * that breaks full linkage (see {@link SchemaErrorsLive}).
+ * that breaks full linkage.
+ *
+ * In detail: every request validation failure is answered with the JSON:API 400 error document of
+ * {@link schemaErrorDocument} — an error object per reported issue (one per
+ * request part under HttpApi's `errors: "first"`, every offending key for the
+ * `filter` family), each with a `detail` and a `source` naming the offending
+ * parameter, header or body member.
+ *
+ * Two payload failures are not a 400. On `Endpoint.create` and
+ * `Endpoint.update`, a resource object whose `data.type` is a string naming a
+ * type the endpoint does not serve (`{ "data": { "type": "people", … } }` to
+ * `POST /articles`) is answered with JSON:API's 409 Conflict, an
+ * `ApiError.Conflict`-shaped error object whose `source.pointer` is
+ * `/data/type` (§Creating Resources → 409 Conflict; §Updating Resources →
+ * 409 Conflict). A `type` that is missing or not a string stays the 400, as
+ * does every other malformed member. It applies only where the payload's
+ * failure is at `/data/type`, so a flat command-input payload
+ * (`resource.createInput`) and a relationship endpoint's linkage keep their
+ * 400. The 409 is not declared among the endpoint's errors, so a derived
+ * client fails with the raw `HttpClientError` carrying the response, or an
+ * `ErrorResponse` under `Client.make`'s `decodeErrors`.
+ *
+ * And a client-generated `data.id` that `Resource.createPayload` rejects
+ * (`{ "data": { "type": "articles", "id": "client-1", … } }` to
+ * `POST /articles`) is answered with 403 Forbidden, an
+ * `ApiError.Forbidden`-shaped error object whose `source.pointer` is
+ * `/data/id` (§Client-Generated IDs: a server MUST answer 403 to an
+ * unsupported request to create a resource with a client-generated id), on
+ * any endpoint whose payload is `createPayload`. The handler never runs. A
+ * `type` or member that fails beside the id is reported instead, with the 409
+ * or 400 it earns; a payload of the endpoint's own that declares `data.id`
+ * supports client ids, and is not touched. An atomic `add` operation
+ * carrying an `id` is answered the same way, with the 403 naming
+ * `/atomic:operations/N/data/id`, so no operation is performed; the
+ * decode stops at the first operation that fails, which decides the answer.
+ *
+ * It also answers a query parameter whose family base name is made only of
+ * a-z, and which the endpoint neither declares nor the specification defines
+ * (`?unknown=1`, `?foo[bar]=1`), with a 400 naming it in `source.parameter`:
+ * JSON:API 1.1 reserves those names for the specification, so a server that
+ * does not know how to process one MUST reject it. So is a parameter whose
+ * base name is not a legal member name (`?foo!=1`, `?page.limit=1`) or names
+ * an extension's parameter (`?ext:param=1`), which do not follow the
+ * specification's naming conventions — except `?_=`, jQuery's cache-buster,
+ * which the default allow-list admits. Implementation-specific names,
+ * legal member names carrying a character outside a-z (`?fooBar=1`,
+ * `?x-trace=1`), are ignored as before. {@link layerSchemaErrors} accepts
+ * extra names a host needs.
+ *
+ * Likewise an `include` or `sort` parameter on an endpoint whose `query`
+ * schema does not declare it — `?include=author` on `Endpoint.get(R)`
+ * without `include`, `?sort=title` on `Endpoint.get(R)`, which never
+ * declares `sort` — is a 400 naming it, whatever its value (an empty
+ * `?include=` too). So is one the schema declares with an empty vocabulary,
+ * which supports no value: `include: { paths: [] }`, `include: true` on a
+ * resource with no relationships, `sort: true` on one with no attributes.
+ * This 400 falls under JSON:API 1.1's general rule (§Implementation-Specific
+ * Query Parameters: a server that "does not know how to process it as a
+ * query parameter from this specification … MUST return `400 Bad
+ * Request`"), which covers every case here, `sort` on a single-resource
+ * endpoint (`GET /articles/1?sort=title`) included. Two sections repeat it
+ * for their own family: §Inclusion of Related Resources for `include`, and
+ * §Sorting for `sort` on an endpoint that responds with a resource
+ * collection. Only the property the schema decodes the `include` /
+ * `sort` parameter into decides whether its vocabulary is empty, read
+ * through a union or `Schema.suspend`: one whose codec publishes no
+ * vocabulary (`Query.IncludeList`, a custom codec), or a non-empty one in
+ * any member of a union, supports the family. That is the property the
+ * schema's encoding sends under the parameter's name, whatever its decoded
+ * name: with `Schema.encodeKeys({ paths: "include", order: "sort" })`, the
+ * `include` parameter is decided by `paths` and `sort` by `order`, and a
+ * decoded `include` sent as `inc` decides nothing about `include`; a
+ * transformation between two structs that renames nothing pairs each name
+ * with itself, whatever order either struct lists them in. Where the
+ * encoding cannot show which property that is (a chain of more than one
+ * transformation, one that fails on a probe value, a `Middleware`), the
+ * property of that name decides, or failing one, every property whose name
+ * the wire does not declare.
+ *
+ * The same holds for `fields[TYPE]`, `page[…]` and `filter[…]`: on an
+ * endpoint whose `query` schema does not declare the family —
+ * `?page[limit]=10` or `?filter[status]=open` on `Endpoint.get(R)`,
+ * `?fields[articles]=title` on an endpoint declared without `fields` — the
+ * parameter is a 400 naming it, whatever its value, under the general
+ * §Implementation-Specific Query Parameters rule; so is one declared with an
+ * empty vocabulary (`filter: true` on a resource with no filterable field,
+ * `page: {}`, `filter: {}`). `fields` is per resource type: a `fields[TYPE]`
+ * the endpoint declares no sparse fieldset for, or whose type has no
+ * attribute to select, is a 400 naming that parameter, and a bare `fields`
+ * or a `fields[TYPE][…]` likewise, while the endpoint's other
+ * `fields[TYPE]` keep decoding. Ignoring such a fieldset would answer with
+ * the very fields the client excluded, which §Sparse Fieldsets forbids ("an
+ * endpoint MUST NOT include additional [fields] in resource objects of that
+ * type in its response").
+ *
+ * `page` and `filter` are per member too: on an endpoint that declares
+ * an explicit `filter: { key: Schema }` map or a set of page keys
+ * (`Query.Page.Offset`'s `page[offset]` / `page[limit]`, `Query.Page.Number`,
+ * `Query.Page.Cursor`, a `Query.bracketPageKeys` struct), a member it does
+ * not declare — `?filter[stauts]=open` beside a declared `filter[status]`,
+ * `?page[sise]=10` beside `page[size]`, a deeper `filter[status][eq]`, or a
+ * bare `filter` / `page` — is a 400 naming that parameter as the request
+ * spelt it and listing the members the endpoint does declare, under the
+ * spec's general rule. The query schema would otherwise drop it, and the
+ * client would get an unfiltered or unpaginated collection. A member counts
+ * by the name its encoding sends it under, so `Schema.encodeKeys({ state:
+ * "filter[status]" })` declares `filter[status]`, not `filter[state]`. The
+ * open `filter: true` grammar declares the bare `filter` and every
+ * `filter[…]`, so its own codec still rejects a malformed member as before;
+ * so does a hand-built open record of a family
+ * (`Schema.Record(Schema.TemplateLiteral(["filter[", Schema.String, "]"]), …)`),
+ * which admits every member it opens.
+ *
+ * JSON:API defines only the bare `include` and `sort`, so a bracketed
+ * one — `?include[]=author`, `?include[x]=author`, `?sort[title]=1`,
+ * `?sort[x][y]=1` — is a 400 naming it under the spec's general rule, on an
+ * endpoint that declares the bare parameter as on one that does not; the
+ * query schema would otherwise drop it. A hand-built query schema that
+ * declares such a name itself (a `"sort[x]"` property) supports that very
+ * name, and only it.
+ *
+ * A handler whose response fails to encode against its endpoint's own schema
+ * (`HttpApiSchemaError` kind `"Body"` or `"ResponseHeaders"`) is a server
+ * bug, not a bad request: it stays a defect, which the request's error
+ * reporting sees at `Error` severity and the client receives as the opaque
+ * JSON:API 500 of `ServerErrors.SERVER_ERROR`.
+ *
+ * So is a 2xx document that, **as encoded**, breaks full linkage: an
+ * `included` member its primary data cannot reach through resource linkage
+ * (§Compound Documents). The document builders check the value they build,
+ * but encoding drops any relationship the endpoint's schema does not declare,
+ * so a member linked only through one passes them and is caught here.
+ * The walk is the conformance kit's `spec/document/full-linkage` rule's, over
+ * the bytes the client receives; {@link layerSchemaErrors} turns it off
+ * ({@link SchemaErrorsOptions.checkLinkage}).
+ *
+ * The spec's one exemption is read from the request: full linkage is waived
+ * "when relationship fields that would otherwise contain linkage data are
+ * excluded due to sparse fieldsets" (§Compound Documents). The encoded
+ * document cannot show what an excluded relationship linked, nor which
+ * relationships a type has, so once the walk reaches a resource object of a
+ * type the request's `fields[TYPE]` names, no member is reported:
+ * `?include=author&fields[articles]=title` answers its included author, while
+ * `?include=author` answering the same document is still the 500. The
+ * builders' check is the exact one (`Handlers.buildIncluded`).
  *
  * The decode and encode failures are caught through Effect's own seam,
  * `HttpApiMiddleware.layerSchemaErrorTransform`, the one
@@ -1230,10 +1374,10 @@ const registerVaryAccept = (varyAccept: boolean) =>
  * ({@link ContentNegotiationOptions}). A member left out is read from
  * `JsonApiConfig` when the layer is built.
  *
- * @since 0.1.0
+ * @since 0.27.0
  * @category constructors
  */
-export const contentNegotiationLayer = (
+export const layerContentNegotiation = (
   options?: ContentNegotiationOptions,
 ): Layer.Layer<ContentNegotiation> =>
   Layer.effect(
@@ -1279,14 +1423,6 @@ export const contentNegotiationLayer = (
       });
     }),
   );
-
-/**
- * The live {@link ContentNegotiation} implementation (no extensions).
- *
- * @since 0.1.0
- * @category layers
- */
-export const ContentNegotiationLive: Layer.Layer<ContentNegotiation> = contentNegotiationLayer();
 
 // The `HttpApiSchemaError` kinds HttpApi raises while encoding the handler's
 // *response* rather than decoding the request: `Body` for the success value,
@@ -1537,7 +1673,7 @@ const applySparseFieldsets = (
  * bracketed `include[…]` / `sort[…]` beside a declared bare `include` /
  * `sort` (`include[]`, `sort[title]`; JSON:API defines only the bare
  * parameter, so the general rule applies). Then every request validation
- * failure is answered as {@link SchemaErrorsLive} describes.
+ * failure is answered as {@link SchemaErrors} describes.
  *
  * The `Endpoint` constructors attach {@link SchemaErrors} after
  * {@link ContentNegotiation}, which makes it the outer of the two, so this
@@ -1555,9 +1691,9 @@ const applySparseFieldsets = (
  * for full linkage, unless `checkLinkage` is `false`
  * ({@link SchemaErrorsOptions.checkLinkage}).
  *
- * {@link SchemaErrorsLive} is `schemaErrorsLayer()`; {@link layerWith} takes
+ * {@link SchemaErrors} is `layerSchemaErrors()`; {@link layerWith} takes
  * the same options. A host that negotiates content itself composes this with
- * {@link ContentNegotiationPassthrough} and {@link CreatedLocationLive}, as the
+ * {@link layerContentNegotiationPassthrough} and {@link layerCreatedLocation}, as the
  * example does.
  *
  * @example
@@ -1572,18 +1708,18 @@ const applySparseFieldsets = (
  * const ApiLive = Layer.mergeAll(HandlersLive).pipe(
  *   Layer.provideMerge(
  *     Layer.mergeAll(
- *       Middleware.ContentNegotiationPassthrough,
- *       Middleware.schemaErrorsLayer({ allowedQueryParameters: ["_", "lang"] }),
- *       Middleware.CreatedLocationLive
+ *       Middleware.layerContentNegotiationPassthrough,
+ *       Middleware.layerSchemaErrors({ allowedQueryParameters: ["_", "lang"] }),
+ *       Middleware.layerCreatedLocation
  *     )
  *   )
  * )
  * ```
  *
- * @since 0.17.0
+ * @since 0.27.0
  * @category constructors
  */
-export const schemaErrorsLayer = (options?: SchemaErrorsOptions): Layer.Layer<SchemaErrors> => {
+export const layerSchemaErrors = (options?: SchemaErrorsOptions): Layer.Layer<SchemaErrors> => {
   // Checked here, so a misspelt entry fails when it is passed; one read
   // from `JsonApiConfig` is checked when the layer is built.
   const explicit = Option.map(
@@ -1613,7 +1749,7 @@ export const schemaErrorsLayer = (options?: SchemaErrorsOptions): Layer.Layer<Sc
   ).pipe(Layer.provide(schemaErrorTransformLayer));
 };
 
-// The policies `schemaErrorsLayer` resolved from its options and
+// The policies `layerSchemaErrors` resolved from its options and
 // `JsonApiConfig`.
 interface SchemaErrorsPolicy {
   readonly allowedQueryParameters: ReadonlyArray<string>;
@@ -1744,157 +1880,6 @@ const schemaErrorsMiddleware = (
 };
 
 /**
- * The live {@link SchemaErrors} implementation: answers every request
- * validation failure with the JSON:API 400 error document of
- * {@link schemaErrorDocument} — an error object per reported issue (one per
- * request part under HttpApi's `errors: "first"`, every offending key for the
- * `filter` family), each with a `detail` and a `source` naming the offending
- * parameter, header or body member.
- *
- * Two payload failures are not a 400. On `Endpoint.create` and
- * `Endpoint.update`, a resource object whose `data.type` is a string naming a
- * type the endpoint does not serve (`{ "data": { "type": "people", … } }` to
- * `POST /articles`) is answered with JSON:API's 409 Conflict, an
- * `ApiError.Conflict`-shaped error object whose `source.pointer` is
- * `/data/type` (§Creating Resources → 409 Conflict; §Updating Resources →
- * 409 Conflict). A `type` that is missing or not a string stays the 400, as
- * does every other malformed member. It applies only where the payload's
- * failure is at `/data/type`, so a flat command-input payload
- * (`resource.createInput`) and a relationship endpoint's linkage keep their
- * 400. The 409 is not declared among the endpoint's errors, so a derived
- * client fails with the raw `HttpClientError` carrying the response, or an
- * `ErrorResponse` under `Client.make`'s `decodeErrors`.
- *
- * And a client-generated `data.id` that `Resource.createPayload` rejects
- * (`{ "data": { "type": "articles", "id": "client-1", … } }` to
- * `POST /articles`) is answered with 403 Forbidden, an
- * `ApiError.Forbidden`-shaped error object whose `source.pointer` is
- * `/data/id` (§Client-Generated IDs: a server MUST answer 403 to an
- * unsupported request to create a resource with a client-generated id), on
- * any endpoint whose payload is `createPayload`. The handler never runs. A
- * `type` or member that fails beside the id is reported instead, with the 409
- * or 400 it earns; a payload of the endpoint's own that declares `data.id`
- * supports client ids, and is not touched. An atomic `add` operation
- * carrying an `id` is answered the same way, with the 403 naming
- * `/atomic:operations/N/data/id`, so no operation is performed; the
- * decode stops at the first operation that fails, which decides the answer.
- *
- * It also answers a query parameter whose family base name is made only of
- * a-z, and which the endpoint neither declares nor the specification defines
- * (`?unknown=1`, `?foo[bar]=1`), with a 400 naming it in `source.parameter`:
- * JSON:API 1.1 reserves those names for the specification, so a server that
- * does not know how to process one MUST reject it. So is a parameter whose
- * base name is not a legal member name (`?foo!=1`, `?page.limit=1`) or names
- * an extension's parameter (`?ext:param=1`), which do not follow the
- * specification's naming conventions — except `?_=`, jQuery's cache-buster,
- * which the default allow-list admits. Implementation-specific names,
- * legal member names carrying a character outside a-z (`?fooBar=1`,
- * `?x-trace=1`), are ignored as before. {@link schemaErrorsLayer} accepts
- * extra names a host needs.
- *
- * Likewise an `include` or `sort` parameter on an endpoint whose `query`
- * schema does not declare it — `?include=author` on `Endpoint.get(R)`
- * without `include`, `?sort=title` on `Endpoint.get(R)`, which never
- * declares `sort` — is a 400 naming it, whatever its value (an empty
- * `?include=` too). So is one the schema declares with an empty vocabulary,
- * which supports no value: `include: { paths: [] }`, `include: true` on a
- * resource with no relationships, `sort: true` on one with no attributes.
- * This 400 falls under JSON:API 1.1's general rule (§Implementation-Specific
- * Query Parameters: a server that "does not know how to process it as a
- * query parameter from this specification … MUST return `400 Bad
- * Request`"), which covers every case here, `sort` on a single-resource
- * endpoint (`GET /articles/1?sort=title`) included. Two sections repeat it
- * for their own family: §Inclusion of Related Resources for `include`, and
- * §Sorting for `sort` on an endpoint that responds with a resource
- * collection. Only the property the schema decodes the `include` /
- * `sort` parameter into decides whether its vocabulary is empty, read
- * through a union or `Schema.suspend`: one whose codec publishes no
- * vocabulary (`Query.IncludeList`, a custom codec), or a non-empty one in
- * any member of a union, supports the family. That is the property the
- * schema's encoding sends under the parameter's name, whatever its decoded
- * name: with `Schema.encodeKeys({ paths: "include", order: "sort" })`, the
- * `include` parameter is decided by `paths` and `sort` by `order`, and a
- * decoded `include` sent as `inc` decides nothing about `include`; a
- * transformation between two structs that renames nothing pairs each name
- * with itself, whatever order either struct lists them in. Where the
- * encoding cannot show which property that is (a chain of more than one
- * transformation, one that fails on a probe value, a `Middleware`), the
- * property of that name decides, or failing one, every property whose name
- * the wire does not declare.
- *
- * The same holds for `fields[TYPE]`, `page[…]` and `filter[…]`: on an
- * endpoint whose `query` schema does not declare the family —
- * `?page[limit]=10` or `?filter[status]=open` on `Endpoint.get(R)`,
- * `?fields[articles]=title` on an endpoint declared without `fields` — the
- * parameter is a 400 naming it, whatever its value, under the general
- * §Implementation-Specific Query Parameters rule; so is one declared with an
- * empty vocabulary (`filter: true` on a resource with no filterable field,
- * `page: {}`, `filter: {}`). `fields` is per resource type: a `fields[TYPE]`
- * the endpoint declares no sparse fieldset for, or whose type has no
- * attribute to select, is a 400 naming that parameter, and a bare `fields`
- * or a `fields[TYPE][…]` likewise, while the endpoint's other
- * `fields[TYPE]` keep decoding. Ignoring such a fieldset would answer with
- * the very fields the client excluded, which §Sparse Fieldsets forbids ("an
- * endpoint MUST NOT include additional [fields] in resource objects of that
- * type in its response").
- *
- * `page` and `filter` are per member too: on an endpoint that declares
- * an explicit `filter: { key: Schema }` map or a set of page keys
- * (`Query.Page.Offset`'s `page[offset]` / `page[limit]`, `Query.Page.Number`,
- * `Query.Page.Cursor`, a `Query.bracketPageKeys` struct), a member it does
- * not declare — `?filter[stauts]=open` beside a declared `filter[status]`,
- * `?page[sise]=10` beside `page[size]`, a deeper `filter[status][eq]`, or a
- * bare `filter` / `page` — is a 400 naming that parameter as the request
- * spelt it and listing the members the endpoint does declare, under the
- * spec's general rule. The query schema would otherwise drop it, and the
- * client would get an unfiltered or unpaginated collection. A member counts
- * by the name its encoding sends it under, so `Schema.encodeKeys({ state:
- * "filter[status]" })` declares `filter[status]`, not `filter[state]`. The
- * open `filter: true` grammar declares the bare `filter` and every
- * `filter[…]`, so its own codec still rejects a malformed member as before;
- * so does a hand-built open record of a family
- * (`Schema.Record(Schema.TemplateLiteral(["filter[", Schema.String, "]"]), …)`),
- * which admits every member it opens.
- *
- * JSON:API defines only the bare `include` and `sort`, so a bracketed
- * one — `?include[]=author`, `?include[x]=author`, `?sort[title]=1`,
- * `?sort[x][y]=1` — is a 400 naming it under the spec's general rule, on an
- * endpoint that declares the bare parameter as on one that does not; the
- * query schema would otherwise drop it. A hand-built query schema that
- * declares such a name itself (a `"sort[x]"` property) supports that very
- * name, and only it.
- *
- * A handler whose response fails to encode against its endpoint's own schema
- * (`HttpApiSchemaError` kind `"Body"` or `"ResponseHeaders"`) is a server
- * bug, not a bad request: it stays a defect, which the request's error
- * reporting sees at `Error` severity and the client receives as the opaque
- * JSON:API 500 of `ServerErrors.SERVER_ERROR`.
- *
- * So is a 2xx document that, **as encoded**, breaks full linkage: an
- * `included` member its primary data cannot reach through resource linkage
- * (§Compound Documents). The document builders check the value they build,
- * but encoding drops any relationship the endpoint's schema does not declare,
- * so a member linked only through one passes them and is caught here.
- * The walk is the conformance kit's `spec/document/full-linkage` rule's, over
- * the bytes the client receives; {@link schemaErrorsLayer} turns it off
- * ({@link SchemaErrorsOptions.checkLinkage}).
- *
- * The spec's one exemption is read from the request: full linkage is waived
- * "when relationship fields that would otherwise contain linkage data are
- * excluded due to sparse fieldsets" (§Compound Documents). The encoded
- * document cannot show what an excluded relationship linked, nor which
- * relationships a type has, so once the walk reaches a resource object of a
- * type the request's `fields[TYPE]` names, no member is reported:
- * `?include=author&fields[articles]=title` answers its included author, while
- * `?include=author` answering the same document is still the 500. The
- * builders' check is the exact one (`Handlers.buildIncluded`).
- *
- * @since 0.1.0
- * @category layers
- */
-export const SchemaErrorsLive: Layer.Layer<SchemaErrors> = schemaErrorsLayer();
-
-/**
  * Answers a 201 create with a `Location` header (JSON:API v1.1 §Creating
  * Resources → 201 Created), derived from the document the endpoint encoded:
  * the created resource's `data.links.self`, else the document's top-level
@@ -1911,7 +1896,7 @@ export const SchemaErrorsLive: Layer.Layer<SchemaErrors> = schemaErrorsLayer();
  * `Endpoint.create` — and so `Endpoint.resource` / `Group.resource` — attaches
  * it inside `Idempotency.Middleware`, so a recorded 201 keeps its `Location`
  * and a replay returns it. {@link layer}, {@link layerWith} and
- * {@link layerHostNegotiated} provide {@link CreatedLocationLive}, and so do
+ * {@link layerHostNegotiated} provide {@link layerCreatedLocation}, and so do
  * `Registry.layer` / `Registry.webHandler`, beneath any `middleware` they are
  * given; any other api that composes its own middleware set adds it beside
  * the others.
@@ -1939,18 +1924,18 @@ export class CreatedLocation extends HttpApiMiddleware.Service<CreatedLocation>(
  * const ApiLive = Layer.mergeAll(HandlersLive).pipe(
  *   Layer.provideMerge(
  *     Layer.mergeAll(
- *       Middleware.ContentNegotiationLive,
- *       Middleware.SchemaErrorsLive,
- *       Middleware.CreatedLocationLive
+ *       Middleware.layerContentNegotiation(),
+ *       Middleware.layerSchemaErrors(),
+ *       Middleware.layerCreatedLocation
  *     )
  *   )
  * )
  * ```
  *
- * @since 0.17.0
+ * @since 0.27.0
  * @category layers
  */
-export const CreatedLocationLive: Layer.Layer<CreatedLocation> = Layer.succeed(
+export const layerCreatedLocation: Layer.Layer<CreatedLocation> = Layer.succeed(
   CreatedLocation,
   (httpEffect) => Effect.map(httpEffect, withCreatedLocation),
 );
@@ -1968,7 +1953,7 @@ export const CreatedLocationLive: Layer.Layer<CreatedLocation> = Layer.succeed(
  * deliberately accepts `Accept: application/json` for its api would have those
  * requests rejected with a 406 by the middleware after the hook admitted them.
  *
- * Providing this layer in place of {@link ContentNegotiationLive} satisfies the
+ * Providing this layer in place of {@link layerContentNegotiation} satisfies the
  * endpoints' requirement while leaving the host the single negotiating
  * authority. Nothing else changes — {@link SchemaErrors} and every endpoint's
  * schemas, errors and documents are untouched. Use
@@ -1977,17 +1962,17 @@ export const CreatedLocationLive: Layer.Layer<CreatedLocation> = Layer.succeed(
  * Reach for this only when something upstream genuinely enforces §5; on an api
  * that owns its own URLs, {@link layer} remains the correct choice.
  *
- * @since 0.7.0
+ * @since 0.27.0
  * @category layers
  */
-export const ContentNegotiationPassthrough: Layer.Layer<ContentNegotiation> = Layer.effect(
+export const layerContentNegotiationPassthrough: Layer.Layer<ContentNegotiation> = Layer.effect(
   ContentNegotiation,
   Effect.succeed<typeof ContentNegotiation.Service>((httpEffect) => httpEffect),
 );
 
 /**
  * Everything a JSON:API api needs to run **when its host negotiates content**:
- * {@link ContentNegotiationPassthrough} plus the live {@link SchemaErrors} and
+ * {@link layerContentNegotiationPassthrough} plus the live {@link SchemaErrors} and
  * {@link CreatedLocation}.
  *
  * The drop-in replacement for {@link layer} in an application whose framework
@@ -2013,7 +1998,7 @@ export const ContentNegotiationPassthrough: Layer.Layer<ContentNegotiation> = La
  * @category layers
  */
 export const layerHostNegotiated: Layer.Layer<ContentNegotiation | SchemaErrors | CreatedLocation> =
-  Layer.mergeAll(ContentNegotiationPassthrough, SchemaErrorsLive, CreatedLocationLive);
+  Layer.mergeAll(layerContentNegotiationPassthrough, layerSchemaErrors(), layerCreatedLocation);
 
 /**
  * Everything a JSON:API api needs to run — the live {@link ContentNegotiation},
@@ -2043,12 +2028,12 @@ export const layerHostNegotiated: Layer.Layer<ContentNegotiation | SchemaErrors 
  * @category layers
  */
 export const layer: Layer.Layer<ContentNegotiation | SchemaErrors | CreatedLocation> =
-  Layer.mergeAll(ContentNegotiationLive, SchemaErrorsLive, CreatedLocationLive);
+  Layer.mergeAll(layerContentNegotiation(), layerSchemaErrors(), layerCreatedLocation);
 
 /**
  * Like {@link layer}, with options — content-negotiation options, required
  * when the api uses JSON:API extensions, and the query-parameter options of
- * {@link schemaErrorsLayer} (`allowedQueryParameters`, for a host that must
+ * {@link layerSchemaErrors} (`allowedQueryParameters`, for a host that must
  * accept its own all-lowercase, extension or illegally named parameters,
  * and `checkLinkage`, which turns off the full-linkage check on the encoded
  * response; since 0.17.0), and `acceptWithoutJsonApi` (since 0.23.0). Each
@@ -2081,4 +2066,55 @@ export const layer: Layer.Layer<ContentNegotiation | SchemaErrors | CreatedLocat
 export const layerWith = (
   options: ContentNegotiationOptions & SchemaErrorsOptions,
 ): Layer.Layer<ContentNegotiation | SchemaErrors | CreatedLocation> =>
-  Layer.mergeAll(contentNegotiationLayer(options), schemaErrorsLayer(options), CreatedLocationLive);
+  Layer.mergeAll(
+    layerContentNegotiation(options),
+    layerSchemaErrors(options),
+    layerCreatedLocation,
+  );
+
+// ---------------------------------------------------------------------------
+// Deprecated names
+// ---------------------------------------------------------------------------
+
+/**
+ * @deprecated Use {@link layerContentNegotiation}.
+ * @since 0.1.0
+ * @category layers
+ */
+export const ContentNegotiationLive: Layer.Layer<ContentNegotiation> = layerContentNegotiation();
+
+/**
+ * @deprecated Use {@link layerContentNegotiation}.
+ * @since 0.1.0
+ * @category constructors
+ */
+export const contentNegotiationLayer: typeof layerContentNegotiation = layerContentNegotiation;
+
+/**
+ * @deprecated Use {@link layerContentNegotiationPassthrough}.
+ * @since 0.7.0
+ * @category layers
+ */
+export const ContentNegotiationPassthrough: Layer.Layer<ContentNegotiation> =
+  layerContentNegotiationPassthrough;
+
+/**
+ * @deprecated Use {@link layerSchemaErrors}.
+ * @since 0.1.0
+ * @category layers
+ */
+export const SchemaErrorsLive: Layer.Layer<SchemaErrors> = layerSchemaErrors();
+
+/**
+ * @deprecated Use {@link layerSchemaErrors}.
+ * @since 0.17.0
+ * @category constructors
+ */
+export const schemaErrorsLayer: typeof layerSchemaErrors = layerSchemaErrors;
+
+/**
+ * @deprecated Use {@link layerCreatedLocation}.
+ * @since 0.17.0
+ * @category layers
+ */
+export const CreatedLocationLive: Layer.Layer<CreatedLocation> = layerCreatedLocation;

@@ -203,7 +203,7 @@ const appLive = (
     Layer.provide(Layer.mergeAll(ArticlesLive, PeopleLive, OperationsLive)),
     Layer.provide(middleware),
     Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
-    Layer.provide(Registry.platformLayer),
+    Layer.provide(Registry.layerPlatform),
   );
 
 const MiddlewareLive = Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] });

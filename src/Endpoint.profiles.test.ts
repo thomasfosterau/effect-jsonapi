@@ -15,7 +15,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Idempotency from "./Idempotency.js";
 import * as Middleware from "./Middleware.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
@@ -58,7 +58,7 @@ const send = async (method: string, path: string) => {
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
       Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     ),
   );
   const response = await handler(

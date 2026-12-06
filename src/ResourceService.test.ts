@@ -17,7 +17,7 @@ import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import { make as Resource } from "./Resource.js";
 import * as ResourceService from "./ResourceService.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import { stringify } from "./internal/json.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import * as P from "effect/Predicate";
@@ -113,7 +113,7 @@ const serve = () => {
         Layer.provide(ResourceService.layer(Api, "people", Person, peopleLive)),
       );
     }),
-  ).pipe(Layer.provide(Middleware.layer), Layer.provide(platformLayer));
+  ).pipe(Layer.provide(Middleware.layer), Layer.provide(layerPlatform));
   const { dispose, handler } = HttpRouter.toWebHandler(app);
   onTestFinished(() => dispose());
   return async (method: string, path: string, body: Schema.Json = null) => {

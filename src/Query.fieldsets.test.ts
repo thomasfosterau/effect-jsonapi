@@ -30,7 +30,7 @@ import { admitsNoValue } from "./internal/vocabulary.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 // No attributes, so its sparse fieldset has no field to select.
@@ -552,7 +552,7 @@ describe("`fields[TYPE]` for a type an include path reaches, over HTTP", () => {
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(platformLayer),
+      Layer.provide(layerPlatform),
     );
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);

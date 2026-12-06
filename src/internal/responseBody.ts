@@ -3,8 +3,8 @@
  *
  * Three middlewares look at the bytes an endpoint produced rather than at the
  * value its handler returned: `Idempotency.layer` records them for replay,
- * `Middleware.CreatedLocationLive` derives a 201's `Location` from the
- * document's `self` link, and `Middleware.SchemaErrorsLive` applies sparse
+ * `Middleware.layerCreatedLocation` derives a 201's `Location` from the
+ * document's `self` link, and `Middleware.SchemaErrors` applies sparse
  * fieldsets to and re-checks full linkage on the document as encoded. All need the same answer to
  * "what text is this body", and all must treat a body they cannot read as
  * "leave it alone".

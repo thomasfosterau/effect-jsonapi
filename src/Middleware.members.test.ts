@@ -10,7 +10,7 @@ import * as Group from "./Group.js";
 import type { ContentNegotiation, SchemaErrors } from "./Middleware.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
-import { platformLayer } from "./Registry.js";
+import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
 // A request naming a member of the `filter` or
@@ -124,7 +124,7 @@ const serve = async (
   const appLayer = HttpApiBuilder.layer(MembersApi).pipe(
     Layer.provide(MembersLive),
     Layer.provide(middlewareLayer),
-    Layer.provide(platformLayer),
+    Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
   const response = await handler(new Request(`http://localhost${url}`)).finally(dispose);
@@ -155,13 +155,13 @@ const OFFSET = ["page[offset]", "page[limit]"];
 describe("an undeclared member of a declared `filter` map or `page` key set", () => {
   // Every way the middleware is provided: the default layer, `layerWith`
   // (with an allow-list, which admits none of these), and
-  // `SchemaErrorsLive` beside the live negotiation.
+  // `SchemaErrors` beside the live negotiation.
   const layers = [
     ["Middleware.layer", Middleware.layer],
     ["Middleware.layerWith", Middleware.layerWith({ allowedQueryParameters: ["lang"] })],
     [
-      "SchemaErrorsLive",
-      Layer.mergeAll(Middleware.ContentNegotiationLive, Middleware.SchemaErrorsLive),
+      "layerSchemaErrors()",
+      Layer.mergeAll(Middleware.layerContentNegotiation(), Middleware.layerSchemaErrors()),
     ],
   ] as const;
 

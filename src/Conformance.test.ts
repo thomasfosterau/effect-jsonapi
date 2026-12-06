@@ -1064,7 +1064,7 @@ describe("Conformance: requestTimeout", () => {
             steps.at(-1)?.settled === true ? Option.some(yield* Fiber.join(fiber)) : Option.none();
           yield* Fiber.interrupt(fiber);
           return { steps, report };
-        }).pipe(Effect.provide(Layer.mergeAll(Live, Registry.platformLayer)), Effect.scoped),
+        }).pipe(Effect.provide(Layer.mergeAll(Live, Registry.layerPlatform)), Effect.scoped),
       );
       expect(Exit.isSuccess(exit)).toBe(true);
       if (Exit.isFailure(exit)) return;
