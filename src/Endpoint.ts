@@ -4284,6 +4284,25 @@ export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> {
 }
 
 /**
+ * Per-endpoint configuration for the `create` endpoint: {@link WriteConfig}
+ * and the client-generated id policy.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface CreateConfig<Meta extends Schema.Top, Res extends Any = Any> extends WriteConfig<
+  Meta,
+  Res
+> {
+  /**
+   * Accept a client-generated `data.id`, as {@link create}'s `clientId`
+   * does: `"optional"` or `"required"`. Defaults to `false`, which answers
+   * a `data.id` with 403. Ignored when `payload` is given.
+   */
+  readonly clientId?: false | ClientIdPresence;
+}
+
+/**
  * Per-endpoint configuration for the `delete` endpoint.
  *
  * @since 0.1.0
@@ -4325,7 +4344,7 @@ export interface DeleteConfig {
 export interface EndpointsOption<Res extends Any, Meta extends Schema.Top> {
   readonly get?: boolean | GetConfig<Meta, Res>;
   readonly list?: boolean | ListConfig<Res, Meta>;
-  readonly create?: boolean | WriteConfig<Meta, Res>;
+  readonly create?: boolean | CreateConfig<Meta, Res>;
   readonly update?: boolean | WriteConfig<Meta, Res>;
   readonly delete?: boolean | DeleteConfig;
 }
@@ -4344,6 +4363,29 @@ export interface EndpointsOption<Res extends Any, Meta extends Schema.Top> {
  */
 export interface RelationshipConfig<Res extends Any = Any, Name extends string = string> {
   readonly errors?: ReadonlyArray<ErrorClass>;
+  /**
+   * The generated `updateRelationship` endpoint's options, as
+   * {@link updateRelationship} takes them: its response (`success`,
+   * `status`), `payloadMediaType`, `idempotency`, and `include` / `fields`
+   * on the linkage it answers with.
+   *
+   * @since 0.25.0
+   */
+  readonly update?: RelationshipWriteConfig<Res, Name>;
+  /**
+   * The generated `addRelationship` endpoint's options (to-many
+   * relationships only), as {@link addRelationship} takes them.
+   *
+   * @since 0.25.0
+   */
+  readonly add?: RelationshipWriteConfig<Res, Name>;
+  /**
+   * The generated `removeRelationship` endpoint's options (to-many
+   * relationships only), as {@link removeRelationship} takes them.
+   *
+   * @since 0.25.0
+   */
+  readonly remove?: RelationshipWriteOptions<Responses, Idempotency.Option>;
   readonly include?: boolean;
   readonly fields?: boolean;
   readonly sort?: boolean;
@@ -4369,6 +4411,19 @@ export interface RelationshipConfig<Res extends Any = Any, Name extends string =
    */
   readonly relationshipFields?: boolean;
 }
+
+/**
+ * The options of a generated linkage-answering relationship write
+ * (`updateRelationship`, `addRelationship`) under
+ * {@link RelationshipConfig}'s `update` and `add`.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface RelationshipWriteConfig<Res extends Any = Any, Name extends string = string>
+  extends
+    RelationshipWriteOptions<Responses, Idempotency.Option>,
+    RelationshipWriteReadOptions<RelationshipIncludeOption<Res, Name>, boolean> {}
 
 /**
  * The resource-wide `relationshipInclude` option of {@link resource}: the
@@ -4474,6 +4529,13 @@ type EffPayload<C, Default extends Schema.Top> =
       ? Pay
       : Default
     : Default;
+
+// The effective `clientId` option of a `create` config: the captured value,
+// else `false`.
+type EffClientId<C> =
+  FieldOr<C, "clientId", false> extends false | ClientIdPresence
+    ? FieldOr<C, "clientId", false>
+    : false;
 
 // The effective `idempotency` option of a write config: the captured
 // per-endpoint value, else the top-level default.
@@ -4692,8 +4754,11 @@ type GeneratedCreate<
             ListFields<C, false>
           >,
           EffMeta<C, GMeta, Meta>,
-          false,
-          EffPayload<C, Resource<Type, Attributes, Rels, Meta, IdSchema>["createPayload"]>,
+          EffClientId<C>,
+          EffPayload<
+            C,
+            DefaultCreatePayload<Type, Attributes, Rels, Meta, IdSchema, EffClientId<C>>
+          >,
           EffSuccess<
             C,
             DefaultDocument<
@@ -4826,6 +4891,26 @@ type RelRelationshipFields<RC, GRelFields extends boolean> =
   FieldOr<RC, "relationshipFields", GRelFields> extends boolean
     ? FieldOr<RC, "relationshipFields", GRelFields>
     : GRelFields;
+// A relationship's captured `update` / `add` / `remove` config, and the
+// options the generated write takes from it (each defaulting to the
+// constructor's own).
+type RelWriteObject<RC, Op extends string> = Op extends keyof RC
+  ? Exclude<RC[Op], undefined>
+  : Record<never, never>;
+type RelWriteInclude<Res extends Any, K extends string, W> =
+  FieldOr<W, "include", false> extends infer I
+    ? I extends RelationshipIncludeOption<Res, K>
+      ? I
+      : false
+    : false;
+type RelWriteFields<W> =
+  FieldOr<W, "fields", false> extends boolean ? FieldOr<W, "fields", false> : false;
+type RelWriteSuccess<W, Default extends Responses> =
+  FieldOr<W, "success", Default> extends infer S ? (S extends Responses ? S : Default) : Default;
+type RelWriteIdem<W> =
+  FieldOr<W, "idempotency", false> extends Idempotency.Option
+    ? FieldOr<W, "idempotency", false>
+    : false;
 type RelPage<RC, GPage extends PageOption> =
   FieldOr<RC, "page", GPage> extends PageOption ? FieldOr<RC, "page", GPage> : GPage;
 
@@ -4952,7 +5037,28 @@ type GeneratedRelationships<
                 RelErrors<RelConfigObject<RO, K>, GErrors>,
                 `update${Capitalize<K>}Relationship`,
                 `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`,
-                typeof AnyMeta
+                typeof AnyMeta,
+                RelWriteInclude<
+                  Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                  K,
+                  RelWriteObject<RelConfigObject<RO, K>, "update">
+                >,
+                RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>,
+                RelWriteSuccess<
+                  RelWriteObject<RelConfigObject<RO, K>, "update">,
+                  RelationshipSuccess<
+                    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                    K,
+                    typeof AnyMeta,
+                    RelWriteInclude<
+                      Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                      K,
+                      RelWriteObject<RelConfigObject<RO, K>, "update">
+                    >,
+                    RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>
+                  >
+                >,
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>
               >
             >
         : never;
@@ -4973,7 +5079,28 @@ type GeneratedRelationships<
                 RelErrors<RelConfigObject<RO, K>, GErrors>,
                 `add${Capitalize<K>}Relationship`,
                 `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`,
-                typeof AnyMeta
+                typeof AnyMeta,
+                RelWriteInclude<
+                  Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                  K,
+                  RelWriteObject<RelConfigObject<RO, K>, "add">
+                >,
+                RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "add">>,
+                RelWriteSuccess<
+                  RelWriteObject<RelConfigObject<RO, K>, "add">,
+                  RelationshipSuccess<
+                    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                    K,
+                    typeof AnyMeta,
+                    RelWriteInclude<
+                      Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                      K,
+                      RelWriteObject<RelConfigObject<RO, K>, "add">
+                    >,
+                    RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "add">>
+                  >
+                >,
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "add">>
               >
             >
           | ReturnType<
@@ -4986,7 +5113,12 @@ type GeneratedRelationships<
                 K,
                 RelErrors<RelConfigObject<RO, K>, GErrors>,
                 `remove${Capitalize<K>}Relationship`,
-                `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`
+                `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`,
+                RelWriteSuccess<
+                  RelWriteObject<RelConfigObject<RO, K>, "remove">,
+                  HttpApiSchema.NoContent
+                >,
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "remove">>
               >
             >
         : never;
@@ -5238,6 +5370,24 @@ const compoundOpts = (relConfig: RelationshipConfig, defaults: CompoundDefaults 
   ...includeOpt(pick(relConfig, "relationshipInclude", defaults.relationshipInclude)),
   fields: pick(relConfig, "relationshipFields", defaults.relationshipFields) === true,
 });
+
+// A generated relationship write's own options: the relationship's `update`
+// / `add` / `remove` config, with every absent key left absent so the
+// constructor's default applies.
+const relationshipWriteOpts = (
+  config: Partial<RelationshipWriteConfig> = {},
+): R.ReadonlyRecord<string, unknown> =>
+  R.filter(
+    {
+      success: config.success,
+      status: config.status,
+      payloadMediaType: config.payloadMediaType,
+      idempotency: config.idempotency,
+      include: config.include,
+      fields: config.fields,
+    },
+    P.isNotUndefined,
+  );
 
 // The top-level options `compoundOpts` falls back to, whatever `resource`'s
 // type arguments.
@@ -5524,6 +5674,7 @@ export const resource = <
     endpoints.push(
       create(resource, {
         ...commonOpts(createOp.config, true),
+        ...definedMember("clientId", createOp.config.clientId),
         ...payloadOpt(createOp.config),
         ...writeQueryOpts(createOp.config),
         ...successOpt(createOp.config),
@@ -5606,10 +5757,28 @@ export const resource = <
           } as never,
         ),
       );
-      endpoints.push(updateRelationship(resource, name as never, { ...errorOpt } as never));
+      endpoints.push(
+        updateRelationship(
+          resource,
+          name as never,
+          { ...relationshipWriteOpts(relConfig.update), ...errorOpt } as never,
+        ),
+      );
       if (toMany) {
-        endpoints.push(addRelationship(resource, name as never, { ...errorOpt } as never));
-        endpoints.push(removeRelationship(resource, name as never, { ...errorOpt } as never));
+        endpoints.push(
+          addRelationship(
+            resource,
+            name as never,
+            { ...relationshipWriteOpts(relConfig.add), ...errorOpt } as never,
+          ),
+        );
+        endpoints.push(
+          removeRelationship(
+            resource,
+            name as never,
+            { ...relationshipWriteOpts(relConfig.remove), ...errorOpt } as never,
+          ),
+        );
       }
     });
   }
