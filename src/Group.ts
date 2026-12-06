@@ -111,6 +111,9 @@ export function make(
  * This is the one-call "whole group from a resource" ergonomic. For finer
  * control — adding heterogeneous endpoints, dropping or replacing individual
  * endpoints — spread {@link Endpoint.resource} into {@link make} instead.
+ * Custom actions (`Endpoint.action`, `Endpoint.collectionAction`) join
+ * the generated group through its `add`:
+ * `Group.resource(Article).add(Endpoint.action(Article, "publish"))`.
  *
  * @example
  * ```ts
