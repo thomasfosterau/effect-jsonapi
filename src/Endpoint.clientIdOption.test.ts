@@ -25,7 +25,7 @@ const Api = HttpApi.make("client-id-option")
   .add(
     Group.make(
       Note,
-      Endpoint.create(Note, { clientId: "optional", errors: [ApiError.DuplicateId] }),
+      Endpoint.create(Note, { clientId: "optional", error: [ApiError.DuplicateId] }),
     ),
   )
   .add(Group.make(Memo, Endpoint.create(Memo, { clientId: "required" })));

@@ -190,7 +190,7 @@ export const categories = Group.make(
   Category,
   // GET /categories/:id
   Endpoint.get(Category, {
-    errors: [CategoryNotFound],
+    error: [CategoryNotFound],
   }),
   // GET /categories?sort=name&page[offset]=0&page[limit]=10
   Endpoint.list(Category, {
@@ -204,7 +204,7 @@ export const suppliers = Group.make(
   Supplier,
   // GET /suppliers/:id
   Endpoint.get(Supplier, {
-    errors: [SupplierNotFound],
+    error: [SupplierNotFound],
   }),
   // GET /suppliers?filter[country]=UK&sort=companyName
   Endpoint.list(Supplier, {
@@ -218,7 +218,7 @@ export const shippers = Group.make(
   Shipper,
   // GET /shippers/:id
   Endpoint.get(Shipper, {
-    errors: [ShipperNotFound],
+    error: [ShipperNotFound],
   }),
   // GET /shippers
   Endpoint.list(Shipper, {
@@ -232,7 +232,7 @@ export const territories = Group.make(
   Territory,
   // GET /territories/:id
   Endpoint.get(Territory, {
-    errors: [TerritoryNotFound],
+    error: [TerritoryNotFound],
   }),
   // GET /territories?filter[region]=Eastern
   Endpoint.list(Territory, {
@@ -246,7 +246,7 @@ export const customers = Group.make(
   Customer,
   // GET /customers/:id
   Endpoint.get(Customer, {
-    errors: [CustomerNotFound],
+    error: [CustomerNotFound],
   }),
   // GET /customers?filter[country]=Germany&sort=companyName
   Endpoint.list(Customer, {
@@ -262,7 +262,7 @@ export const products = Group.make(
   Endpoint.get(Product, {
     include: true,
     fields: true,
-    errors: [ProductNotFound],
+    error: [ProductNotFound],
   }),
   // GET /products?filter[category]=1&filter[minPrice]=10&filter[maxPrice]=50&sort=-unitPrice
   // Numeric filters decode from the query string into `number`s; this list
@@ -275,27 +275,27 @@ export const products = Group.make(
   }),
   // POST /products → 201 (category and supplier are required relationships)
   Endpoint.create(Product, {
-    errors: [ProductNameTaken, CategoryNotFound, SupplierNotFound],
+    error: [ProductNameTaken, CategoryNotFound, SupplierNotFound],
   }),
   // PATCH /products/:id (partial attributes — e.g. mark discontinued)
   Endpoint.update(Product, {
-    errors: [ProductNotFound],
+    error: [ProductNotFound],
   }),
   // DELETE /products/:id → 204
   Endpoint.delete(Product, {
-    errors: [ProductNotFound],
+    error: [ProductNotFound],
   }),
   // GET /products/:id/supplier — the supplying company, as a full resource
   Endpoint.related(Product, "supplier", {
-    errors: [ProductNotFound],
+    error: [ProductNotFound],
   }),
   // PATCH /products/:id/relationships/category — reassign the category
   Endpoint.updateRelationship(Product, "category", {
-    errors: [ProductNotFound, CategoryNotFound],
+    error: [ProductNotFound, CategoryNotFound],
   }),
   // PATCH /products/:id/relationships/supplier — reassign the supplier
   Endpoint.updateRelationship(Product, "supplier", {
-    errors: [ProductNotFound, SupplierNotFound],
+    error: [ProductNotFound, SupplierNotFound],
   }),
 );
 
@@ -304,7 +304,7 @@ export const employees = Group.make(
   // GET /employees/:id?include=territories
   Endpoint.get(Employee, {
     include: true,
-    errors: [EmployeeNotFound],
+    error: [EmployeeNotFound],
   }),
   // GET /employees?filter[manager]=2 — an employee's direct reports
   Endpoint.list(Employee, {
@@ -315,19 +315,19 @@ export const employees = Group.make(
   // --- Relationship (linkage) endpoints: territory assignment -----------------
   // GET /employees/:id/relationships/territories — territory identifiers
   Endpoint.getRelationship(Employee, "territories", {
-    errors: [EmployeeNotFound],
+    error: [EmployeeNotFound],
   }),
   // PATCH /employees/:id/relationships/territories — replace the full set
   Endpoint.updateRelationship(Employee, "territories", {
-    errors: [EmployeeNotFound, TerritoryNotFound],
+    error: [EmployeeNotFound, TerritoryNotFound],
   }),
   // POST /employees/:id/relationships/territories — assign territories
   Endpoint.addRelationship(Employee, "territories", {
-    errors: [EmployeeNotFound, TerritoryNotFound],
+    error: [EmployeeNotFound, TerritoryNotFound],
   }),
   // DELETE /employees/:id/relationships/territories → 204 — unassign territories
   Endpoint.removeRelationship(Employee, "territories", {
-    errors: [EmployeeNotFound],
+    error: [EmployeeNotFound],
   }),
 );
 
@@ -337,7 +337,7 @@ export const orders = Group.make(
   Endpoint.get(Order, {
     include: true,
     fields: true,
-    errors: [OrderNotFound],
+    error: [OrderNotFound],
   }),
   // GET /orders?filter[customer]=1&filter[shipped]=false&sort=-orderDate
   Endpoint.list(Order, {
@@ -347,11 +347,11 @@ export const orders = Group.make(
   }),
   // POST /orders → 201 (customer and employee are required relationships)
   Endpoint.create(Order, {
-    errors: [CustomerNotFound, EmployeeNotFound],
+    error: [CustomerNotFound, EmployeeNotFound],
   }),
   // PATCH /orders/:id — record the shipped date, adjust freight, etc.
   Endpoint.update(Order, {
-    errors: [OrderNotFound],
+    error: [OrderNotFound],
   }),
   // --- Related resource endpoint ----------------------------------------------
   // GET /orders/:id/lineItems?page[offset]=0&page[limit]=10&include=product.category —
@@ -361,7 +361,7 @@ export const orders = Group.make(
   Endpoint.related(Order, "lineItems", {
     ...orderLineItemsQueryOptions,
     meta: PageMeta,
-    errors: [OrderNotFound],
+    error: [OrderNotFound],
   }),
   // --- Relationship (linkage) endpoints ---------------------------------------
   // GET /orders/:id/relationships/lineItems?page[offset]=0&page[limit]=10 —
@@ -369,16 +369,16 @@ export const orders = Group.make(
   // `self` link points at
   Endpoint.getRelationship(Order, "lineItems", {
     ...orderLineItemsRelationshipQueryOptions,
-    errors: [OrderNotFound],
+    error: [OrderNotFound],
   }),
   // GET /orders/:id/relationships/shipper — the shipper identifier (or null)
   Endpoint.getRelationship(Order, "shipper", {
-    errors: [OrderNotFound],
+    error: [OrderNotFound],
   }),
   // PATCH /orders/:id/relationships/shipper — assign ({ data: identifier }) or
   // clear ({ data: null }) the shipper
   Endpoint.updateRelationship(Order, "shipper", {
-    errors: [OrderNotFound, ShipperNotFound],
+    error: [OrderNotFound, ShipperNotFound],
   }),
 );
 

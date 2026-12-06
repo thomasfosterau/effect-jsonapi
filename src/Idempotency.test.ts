@@ -448,7 +448,7 @@ describe("Idempotency.layer", () => {
     class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", { status: 409 }) {}
     let calls = 0;
     const api = HttpApi.make("blog").add(
-      Group.make(Article, Endpoint.create(Article, { idempotency: true, errors: [TitleTaken] })),
+      Group.make(Article, Endpoint.create(Article, { idempotency: true, error: [TitleTaken] })),
     );
     const live = articlesLive(api, () =>
       Effect.sync(() => {

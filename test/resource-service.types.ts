@@ -25,7 +25,7 @@ class Undeclared extends ApiError.make<Undeclared>()("Undeclared", {
 }) {}
 
 const Api = HttpApi.make("blog").add(
-  Group.resource(Article, { errors: [ArticleNotFound], relationships: false }),
+  Group.resource(Article, { error: [ArticleNotFound], relationships: false }),
 );
 
 const declared: ResourceService.Service<typeof Article, ArticleNotFound> = {

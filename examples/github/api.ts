@@ -138,7 +138,7 @@ export const users = Group.make(
   User,
   // GET /users/:id
   Endpoint.get(User, {
-    errors: [UserNotFound],
+    error: [UserNotFound],
   }),
   // GET /users?sort=login&page[number]=1&page[size]=30
   Endpoint.list(User, {
@@ -154,7 +154,7 @@ export const repositories = Group.make(
   Endpoint.get(Repository, {
     include: true,
     fields: true,
-    errors: [RepositoryNotFound],
+    error: [RepositoryNotFound],
   }),
   // GET /repositories?sort=-stargazerCount&filter[language]=TypeScript&page[number]=1&page[size]=30
   Endpoint.list(Repository, {
@@ -164,19 +164,19 @@ export const repositories = Group.make(
   }),
   // POST /repositories → 201
   Endpoint.create(Repository, {
-    errors: [RepositoryNameTaken],
+    error: [RepositoryNameTaken],
   }),
   // PATCH /repositories/:id (partial attributes)
   Endpoint.update(Repository, {
-    errors: [RepositoryNotFound],
+    error: [RepositoryNotFound],
   }),
   // DELETE /repositories/:id → 204
   Endpoint.delete(Repository, {
-    errors: [RepositoryNotFound],
+    error: [RepositoryNotFound],
   }),
   // GET /repositories/:id/owner — the owning user, as a full resource
   Endpoint.related(Repository, "owner", {
-    errors: [RepositoryNotFound],
+    error: [RepositoryNotFound],
   }),
 );
 
@@ -186,7 +186,7 @@ export const issues = Group.make(
   Endpoint.get(Issue, {
     include: true,
     fields: true,
-    errors: [IssueNotFound],
+    error: [IssueNotFound],
   }),
   // GET /issues?filter[state]=open&filter[repository]=1&sort=-createdAt —
   // the filter grammar (`IssuesQuery`). Its answers name the profile on their
@@ -200,11 +200,11 @@ export const issues = Group.make(
   }),
   // POST /issues → 201 (repository and author are required relationships)
   Endpoint.create(Issue, {
-    errors: [RepositoryNotFound, LabelNotFound],
+    error: [RepositoryNotFound, LabelNotFound],
   }),
   // PATCH /issues/:id — closing an issue is `attributes: { state: "closed" }`
   Endpoint.update(Issue, {
-    errors: [IssueNotFound, IssueLocked, LabelNotFound],
+    error: [IssueNotFound, IssueLocked, LabelNotFound],
   }),
   // --- Related resource endpoints --------------------------------------------
   // GET /issues/:id/comments?page[number]=1&page[size]=30&include=author —
@@ -213,7 +213,7 @@ export const issues = Group.make(
   Endpoint.related(Issue, "comments", {
     ...issueCommentsQueryOptions,
     meta: PageMeta,
-    errors: [IssueNotFound],
+    error: [IssueNotFound],
   }),
   // --- Relationship (linkage) endpoints: issue triage -------------------------
   // GET /issues/:id/relationships/comments?page[number]=1&page[size]=30 —
@@ -221,28 +221,28 @@ export const issues = Group.make(
   // link points at
   Endpoint.getRelationship(Issue, "comments", {
     ...issueCommentsRelationshipQueryOptions,
-    errors: [IssueNotFound],
+    error: [IssueNotFound],
   }),
   // GET /issues/:id/relationships/labels — label identifiers
   Endpoint.getRelationship(Issue, "labels", {
-    errors: [IssueNotFound],
+    error: [IssueNotFound],
   }),
   // PATCH /issues/:id/relationships/assignee — assign ({ data: identifier })
   // or unassign ({ data: null })
   Endpoint.updateRelationship(Issue, "assignee", {
-    errors: [IssueNotFound, IssueLocked, UserNotFound],
+    error: [IssueNotFound, IssueLocked, UserNotFound],
   }),
   // PATCH /issues/:id/relationships/labels — replace all labels
   Endpoint.updateRelationship(Issue, "labels", {
-    errors: [IssueNotFound, IssueLocked, LabelNotFound],
+    error: [IssueNotFound, IssueLocked, LabelNotFound],
   }),
   // POST /issues/:id/relationships/labels — add labels
   Endpoint.addRelationship(Issue, "labels", {
-    errors: [IssueNotFound, IssueLocked, LabelNotFound],
+    error: [IssueNotFound, IssueLocked, LabelNotFound],
   }),
   // DELETE /issues/:id/relationships/labels → 204 — remove labels
   Endpoint.removeRelationship(Issue, "labels", {
-    errors: [IssueNotFound, IssueLocked],
+    error: [IssueNotFound, IssueLocked],
   }),
 );
 
@@ -251,7 +251,7 @@ export const pulls = Group.make(
   // GET /pulls/:id?include=author,reviewers,repository
   Endpoint.get(PullRequest, {
     include: true,
-    errors: [PullRequestNotFound],
+    error: [PullRequestNotFound],
   }),
   // GET /pulls?filter[state]=open
   Endpoint.list(PullRequest, {

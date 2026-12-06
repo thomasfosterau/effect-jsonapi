@@ -898,7 +898,7 @@ export class UnsupportedFieldsetMember extends make<UnsupportedFieldsetMember>()
  * The standard query-parameter errors JSON:API §Query Parameters implies:
  * unsupported `include` paths and depth, and unsupported `sort` and
  * `fields[TYPE]` members. Unlike {@link Standard}, these aren't declared on
- * every endpoint automatically — spread them into an endpoint's `errors`
+ * every endpoint automatically — spread them into an endpoint's `error`
  * option for the query features it actually enables.
  *
  * @example
@@ -914,7 +914,7 @@ export class UnsupportedFieldsetMember extends make<UnsupportedFieldsetMember>()
  *   Article,
  *   Endpoint.list(Article, {
  *     sort: true,
- *     errors: [...ApiError.QueryParameterErrors]
+ *     error: [...ApiError.QueryParameterErrors]
  *   })
  * )
  * ```

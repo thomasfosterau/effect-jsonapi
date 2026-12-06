@@ -7,15 +7,15 @@
  *
  * ```ts skip-type-checking
  * const articles = Group.make(Article,
- *   Endpoint.get(Article, { include: true, errors: [ArticleNotFound] }),
+ *   Endpoint.get(Article, { include: true, error: [ArticleNotFound] }),
  *   Endpoint.list(Article, { page: Query.Page.Offset }),
  *   Endpoint.create(Article),
- *   Endpoint.update(Article, { errors: [ArticleNotFound] }),
- *   Endpoint.delete(Article, { errors: [ArticleNotFound] })
+ *   Endpoint.update(Article, { error: [ArticleNotFound] }),
+ *   Endpoint.delete(Article, { error: [ArticleNotFound] })
  * )
  *
  * // …or generate the whole group from the resource definition:
- * const articles = Group.resource(Article, { errors: [ArticleNotFound] })
+ * const articles = Group.resource(Article, { error: [ArticleNotFound] })
  *
  * const search = Group.make("search",
  *   Endpoint.collection([Article, Person], { name: "search", path: "/search", filter: { q: Schema.String } })
@@ -139,7 +139,7 @@ export function make(
  *
  * // CRUD + every relationship endpoint, fully typed:
  * const articles = Group.resource(Article, {
- *   errors: [ArticleNotFound],
+ *   error: [ArticleNotFound],
  *   page: Query.Page.Offset,
  *   endpoints: {
  *     // override the top-level defaults per endpoint:
@@ -172,7 +172,7 @@ export const resource = <
   const RelationshipsOpt extends Endpoint.RelationshipsOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>
   > = true,
-  const Errors extends ReadonlyArray<Endpoint.ErrorClass> = readonly [],
+  const Errors extends Endpoint.ErrorOption = readonly [],
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
     true,
   const Fields extends boolean = true,
@@ -542,7 +542,7 @@ export const flat = <
         list: { query: listQuery, success: collection },
         get: { query: Endpoint.FlatGetQuery, success: document },
         create: { ...write, payload: options.create },
-        update: { ...write, payload: options.update, errors: [ApiError.Conflict] },
+        update: { ...write, payload: options.update, error: [ApiError.Conflict] },
         delete: true,
       },
     }),

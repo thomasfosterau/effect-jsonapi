@@ -45,7 +45,7 @@ class PersonNotFound extends ApiError.make<PersonNotFound>()("PersonNotFound", {
 const Api = HttpApi.make("blog")
   .add(
     Group.resource(Article, {
-      errors: [ArticleNotFound],
+      error: [ArticleNotFound],
       page: Query.Page.Offset,
       relationshipInclude: true,
       endpoints: { list: { filter: { author: Schema.optionalKey(Schema.String) } } },
@@ -54,7 +54,7 @@ const Api = HttpApi.make("blog")
   .add(
     Group.make(
       Person,
-      Endpoint.get(Person, { errors: [PersonNotFound], name: "show", path: "/authors/:id" }),
+      Endpoint.get(Person, { error: [PersonNotFound], name: "show", path: "/authors/:id" }),
     ),
   );
 

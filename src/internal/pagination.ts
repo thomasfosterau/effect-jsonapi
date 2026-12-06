@@ -9,15 +9,10 @@ import type * as Schema from "effect/Schema";
 export const TypeId = "~@thomasfosterau/effect-jsonapi/Pagination/Strategy" as const;
 export type TypeId = typeof TypeId;
 
-interface ErrorWire {
-  readonly wire: Schema.Top;
-  readonly status: number;
-}
-
 export interface PageStrategy {
   readonly [TypeId]: TypeId;
   readonly fields: Schema.Struct.Fields;
-  readonly errors: ReadonlyArray<ErrorWire>;
+  readonly errors: ReadonlyArray<Schema.Top>;
   readonly profiles: ReadonlyArray<string>;
 }
 
@@ -39,7 +34,7 @@ const isPageStrategy = (page: PageOption): page is PageStrategy => TypeId in pag
 export const fieldsOf = (page: PageOption): Schema.Struct.Fields =>
   isPageStrategy(page) ? page.fields : page;
 
-export const errorsOf = (page: PageOption): ReadonlyArray<ErrorWire> =>
+export const errorsOf = (page: PageOption): ReadonlyArray<Schema.Top> =>
   isPageStrategy(page) ? page.errors : [];
 
 export const profilesOf = (page: PageOption): ReadonlyArray<string> =>

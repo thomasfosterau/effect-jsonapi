@@ -52,7 +52,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 // 3. Build endpoints with the JSON:API conventions baked in.
 const articles = Group.make(
   Article,
-  Endpoint.get(Article, { include: true, errors: [ArticleNotFound] }),
+  Endpoint.get(Article, { include: true, error: [ArticleNotFound] }),
   Endpoint.list(Article, { page: Query.Page.Offset }),
 );
 

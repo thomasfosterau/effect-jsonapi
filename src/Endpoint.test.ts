@@ -110,7 +110,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 const fetchArticle = Endpoint.get(Article, {
   include: true,
   fields: true,
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const listArticles = Endpoint.list(Article, {
@@ -122,32 +122,32 @@ const listArticles = Endpoint.list(Article, {
 
 const createArticle = Endpoint.create(Article);
 
-const updateArticle = Endpoint.update(Article, { errors: [ArticleNotFound] });
+const updateArticle = Endpoint.update(Article, { error: [ArticleNotFound] });
 
-const deleteArticle = Endpoint.delete(Article, { errors: [ArticleNotFound] });
+const deleteArticle = Endpoint.delete(Article, { error: [ArticleNotFound] });
 
 // Relationship & related endpoints
-const relatedAuthor = Endpoint.related(Article, "author", { errors: [ArticleNotFound] });
+const relatedAuthor = Endpoint.related(Article, "author", { error: [ArticleNotFound] });
 
 const relatedComments = Endpoint.related(Article, "comments", {
   page: Query.Page.Offset,
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const getCommentsRelationship = Endpoint.getRelationship(Article, "comments", {
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const updateAuthorRelationship = Endpoint.updateRelationship(Article, "author", {
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const addCommentsRelationship = Endpoint.addRelationship(Article, "comments", {
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const removeCommentsRelationship = Endpoint.removeRelationship(Article, "comments", {
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 
 const articles = Group.make(
@@ -647,7 +647,7 @@ describe("relationship endpoint schemas", () => {
 
 describe("Endpoint.operations", () => {
   const operationsEndpoint = Endpoint.operations([Article, Comment], {
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   });
 
   it("uses conventional name/path with POST", () => {
@@ -1103,12 +1103,12 @@ describe("Endpoint.resource / Group.resource", () => {
   ];
 
   it("Endpoint.resource emits the full CRUD + relationship endpoint set in order", () => {
-    const endpoints = Endpoint.resource(Article, { errors: [ArticleNotFound] });
+    const endpoints = Endpoint.resource(Article, { error: [ArticleNotFound] });
     expect(endpoints.map((endpoint) => endpoint.identifier)).toEqual(fullEndpointNames);
   });
 
   it("Group.resource builds a group named after the resource with that endpoint set", () => {
-    const group = Group.resource(Article, { errors: [ArticleNotFound] });
+    const group = Group.resource(Article, { error: [ArticleNotFound] });
     expect(group.identifier).toBe("articles");
     expect(R.keys(group.endpoints)).toEqual(fullEndpointNames);
   });
@@ -1160,7 +1160,7 @@ describe("Endpoint.resource / Group.resource", () => {
       Endpoint.resource(Article, {
         endpoints: {
           get: { name: "show", path: "/articles/:id/full" },
-          create: { errors: [ArticleNotFound] },
+          create: { error: [ArticleNotFound] },
         },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
@@ -1427,7 +1427,7 @@ describe("HTTP round-trip with a flat write payload", () => {
     Group.make(
       Article,
       Endpoint.create(Article, { payload: Article.createInput }),
-      Endpoint.update(Article, { payload: Article.updateInput, errors: [ArticleNotFound] }),
+      Endpoint.update(Article, { payload: Article.updateInput, error: [ArticleNotFound] }),
     ),
   );
 
@@ -1518,10 +1518,7 @@ describe("Endpoint.delete success override", () => {
   const Tombstone = Article.document();
 
   const TombstoneApi = HttpApi.make("tombstone-blog").add(
-    Group.make(
-      Article,
-      Endpoint.delete(Article, { success: Tombstone, errors: [ArticleNotFound] }),
-    ),
+    Group.make(Article, Endpoint.delete(Article, { success: Tombstone, error: [ArticleNotFound] })),
   );
 
   const TombstoneLive = HttpApiBuilder.group(TombstoneApi, "articles", (handlers) =>
@@ -2121,7 +2118,7 @@ describe("HTTP round-trip with a wire success document", () => {
   const WireApi = HttpApi.make("wire-blog").add(
     Group.make(
       Article,
-      Endpoint.get(Article, { success: WireDocument, errors: [ArticleNotFound] }),
+      Endpoint.get(Article, { success: WireDocument, error: [ArticleNotFound] }),
       Endpoint.list(Article, { page: Query.Page.Offset, success: WireCollection }),
       Endpoint.create(Article, { success: WireDocument }),
     ),
@@ -2636,7 +2633,7 @@ describe("Endpoint.get query override", () => {
 
 describe("HTTP round-trip with repeated ?include= keys", () => {
   const IncludeApi = HttpApi.make("repeated-include-blog").add(
-    Group.make(Article, Endpoint.get(Article, { include: true, errors: [ArticleNotFound] })),
+    Group.make(Article, Endpoint.get(Article, { include: true, error: [ArticleNotFound] })),
   );
 
   const IncludeLive = HttpApiBuilder.group(IncludeApi, "articles", (handlers) =>

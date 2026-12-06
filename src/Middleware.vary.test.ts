@@ -31,7 +31,7 @@ const Article = Resource.make("articles", { attributes: { title: Schema.String }
 const Api = HttpApi.make("vary").add(
   Group.make(
     Article,
-    Endpoint.get(Article, { errors: [ArticleNotFound] }),
+    Endpoint.get(Article, { error: [ArticleNotFound] }),
     Endpoint.list(Article),
     Endpoint.create(Article),
     Endpoint.delete(Article),

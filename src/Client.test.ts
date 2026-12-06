@@ -171,7 +171,7 @@ const Article = Resource("articles", { attributes: { title: Schema.NonEmptyStrin
 const Api = HttpApi.make("blog").add(
   Group.make(
     Article,
-    Endpoint.get(Article, { errors: [ArticleNotFound] }),
+    Endpoint.get(Article, { error: [ArticleNotFound] }),
     Endpoint.delete(Article),
   ),
 );

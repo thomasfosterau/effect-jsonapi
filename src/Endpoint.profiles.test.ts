@@ -32,7 +32,7 @@ const Article = Resource.make("articles", { attributes: { title: Schema.String }
 const Api = HttpApi.make("profiles").add(
   Group.make(
     Article,
-    Endpoint.get(Article, { profiles: [PROFILE], errors: [ArticleNotFound] }),
+    Endpoint.get(Article, { profiles: [PROFILE], error: [ArticleNotFound] }),
     Endpoint.list(Article),
     Endpoint.create(Article, { profiles: [PROFILE], idempotency: true }),
   ),

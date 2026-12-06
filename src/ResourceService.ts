@@ -848,7 +848,7 @@ const endpointHandler = (
  *   fields: { id: Schema.String }
  * }) {}
  *
- * const Api = HttpApi.make("blog").add(Group.resource(Article, { errors: [ArticleNotFound] }))
+ * const Api = HttpApi.make("blog").add(Group.resource(Article, { error: [ArticleNotFound] }))
  *
  * const articles = ResourceService.memory(Article, {
  *   notFound: (id) => new ArticleNotFound({ id }),

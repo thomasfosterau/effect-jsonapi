@@ -62,7 +62,7 @@ const cursorPage = <A extends { readonly id: string }>(
 const serve = (page: "cursor" | "offset") => {
   const Api = HttpApi.make("blog").add(
     Group.resource(Article, {
-      errors: [NotFound],
+      error: [NotFound],
       page:
         page === "cursor"
           ? Pagination.cursor({ defaultSize: 2, maxSize: 3 })

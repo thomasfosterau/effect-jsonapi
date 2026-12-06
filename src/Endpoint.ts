@@ -23,8 +23,8 @@
  *   - carries the {@link Middleware} content-negotiation and schema-error
  *     middlewares, so 400/406/415 are spec-compliant JSON:API error documents
  *     and the api cannot be built without providing them
- *   - declares its errors as JSON:API error documents (pass `ApiError`
- *     classes via `errors`)
+ *   - declares its errors through `error`, as `HttpApiEndpoint` does;
+ *     `ApiError` classes answer with JSON:API error documents
  *   - exposes typed query parameters (`include`, `fields`, `sort`, `page`,
  *     `filter`) when enabled
  *
@@ -168,26 +168,31 @@ const wireMember = (resource: Any, name: string): string =>
 // ---------------------------------------------------------------------------
 
 /**
- * The constraint satisfied by every `ApiError.make` class: something with a
- * derived wire schema.
+ * An error an endpoint declares: any error schema `HttpApiEndpoint` takes as
+ * its `error`. An `ApiError.make` class answers with a JSON:API error
+ * document; an `HttpApiError` class or another schema answers as it declares.
  *
  * @since 0.1.0
  * @category models
  */
-export interface ErrorClass {
-  readonly wire: Schema.Top;
-  readonly status: number;
-}
+export type ErrorClass = Schema.Top;
 
 /**
- * The wire schemas of a tuple of error classes.
+ * The `error` option of the endpoint constructors: one error schema, or a
+ * list of them, as `HttpApiEndpoint` takes it.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export type ErrorOption = ErrorClass | ReadonlyArray<ErrorClass>;
+
+/**
+ * The error schemas an {@link ErrorOption} names, as a union.
  *
  * @since 0.1.0
  * @category type-level
  */
-export type Wires<Errors extends ReadonlyArray<ErrorClass>> = {
-  readonly [K in keyof Errors]: Errors[K]["wire"];
-};
+export type Wires<Errors extends ErrorOption> = Errors extends ReadonlyArray<infer E> ? E : Errors;
 
 /**
  * An endpoint override: a schema replacing the derived default whole, or a
@@ -333,21 +338,21 @@ const relationshipWriteQuery = (
     ),
   );
 
-const wires = <const Errors extends ReadonlyArray<ErrorClass>, Page extends PageOption = never>(
+const wires = <const Errors extends ErrorOption, Page extends PageOption = never>(
   errors?: Errors,
   page?: Page,
-): Wires<readonly [...Errors, ...PageErrorsOf<Page>]> => {
-  const declared: ReadonlyArray<ErrorClass> = errors ?? [];
+): ReadonlyArray<Wires<Errors> | Wires<PageErrorsOf<Page>>> => {
+  const declared: ReadonlyArray<ErrorClass> = Arr.ensure(errors ?? []);
   const paged = Option.match(Option.fromUndefinedOr(page), {
     onNone: () => [],
     onSome: pageErrors,
   });
-  // The declared errors' wires, then the strategy's: the tuple `Wires` names.
-  return cast<ReadonlyArray<Schema.Top>, Wires<readonly [...Errors, ...PageErrorsOf<Page>]>>(
+  // The declared errors, then the strategy's.
+  return cast<ReadonlyArray<Schema.Top>, ReadonlyArray<Wires<Errors> | Wires<PageErrorsOf<Page>>>>(
     Arr.appendAll(
       declared,
       paged.filter((error) => !declared.includes(error)),
-    ).map((error) => error.wire),
+    ),
   );
 };
 
@@ -366,7 +371,17 @@ export interface CommonOptions<Name extends string, Path extends `/${string}`, E
   readonly name?: Name;
   /** Route path. Defaults to the conventional JSON:API path for the operation. */
   readonly path?: Path;
-  /** `ApiError` classes this endpoint can fail with. */
+  /**
+   * The errors this endpoint can fail with: one error schema or a list, as
+   * `HttpApiEndpoint`'s `error` takes them. `ApiError.make` classes answer
+   * with JSON:API error documents.
+   *
+   * @since 0.27.0
+   */
+  readonly error?: Errors;
+  /**
+   * @deprecated Use `error`, which takes the same list (or one error).
+   */
   readonly errors?: Errors;
   /**
    * The URIs of the profiles this endpoint applies to its documents, named
@@ -720,7 +735,7 @@ const writeQuery = (resource: Any, options?: WriteQueryOptions): Option.Option<S
  *   Endpoint.get(Article, {
  *     include: true,
  *     fields: true,
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  *
@@ -756,7 +771,7 @@ export const get = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "get",
   const Path extends `/${string}` = `/${Type}/:id`,
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
@@ -862,7 +877,7 @@ export const get = <
         ) as Success,
         profilesOf(options),
       ),
-      error: wires(options?.errors),
+      error: wires(options?.error ?? options?.errors),
     },
   )
     .annotate(LinkRoutes, resourceSelf(resource.type))
@@ -987,7 +1002,7 @@ export const list = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "list",
   const Path extends `/${string}` = `/${Type}`,
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
@@ -1120,7 +1135,7 @@ export const list = <
         ) as Success,
         profilesOf(options),
       ),
-      error: wires(options?.errors, options?.page),
+      error: wires(options?.error ?? options?.errors, options?.page),
     },
   )
     .annotate(Operation, { _tag: "list", type: resource.type })
@@ -1233,7 +1248,7 @@ const defaultCreatePayload = (
  * const articles = Group.make(
  *   Article,
  *   // POST /articles → 201, body { data: { type, attributes } }
- *   Endpoint.create(Article, { errors: [TitleTaken] })
+ *   Endpoint.create(Article, { error: [TitleTaken] })
  * )
  *
  * // The handler answers with the created resource carrying its own `self`
@@ -1276,7 +1291,7 @@ export const create = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "create",
   const Path extends `/${string}` = `/${Type}`,
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
@@ -1439,7 +1454,7 @@ export const create = <
           profilesOf(options),
           options?.status ?? 201,
         ),
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "create", type: resource.type })
@@ -1506,7 +1521,7 @@ export const create = <
  * const articles = Group.make(
  *   Article,
  *   // PATCH /articles/:id (partial attributes), body { data: { type, id, attributes } }
- *   Endpoint.update(Article, { errors: [ArticleNotFound] })
+ *   Endpoint.update(Article, { error: [ArticleNotFound] })
  * )
  *
  * // …or with a flat command-input body: { id, title?, body? }
@@ -1525,7 +1540,7 @@ export const update = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "update",
   const Path extends `/${string}` = `/${Type}/:id`,
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
@@ -1668,7 +1683,7 @@ export const update = <
           profilesOf(options),
           options?.status,
         ),
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "update", type: resource.type })
@@ -1739,13 +1754,13 @@ const noContentSuccess = (
  * const articles = Group.make(
  *   Article,
  *   // DELETE /articles/:id → 204
- *   Endpoint.delete(Article, { errors: [ArticleNotFound] })
+ *   Endpoint.delete(Article, { error: [ArticleNotFound] })
  * )
  *
  * // …or, for a soft delete answering with the tombstone document (200)
  * const softDeleted = Group.make(
  *   Article,
- *   Endpoint.delete(Article, { success: Article.document(), errors: [ArticleNotFound] })
+ *   Endpoint.delete(Article, { success: Article.document(), error: [ArticleNotFound] })
  * )
  * ```
  *
@@ -1758,7 +1773,7 @@ const deleteEndpoint = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "delete",
   const Path extends `/${string}` = `/${Type}/:id`,
   Success extends Responses = HttpApiSchema.NoContent,
@@ -1804,7 +1819,7 @@ const deleteEndpoint = <
           profilesOf(options),
           options?.status,
         ) as Success,
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "delete", type: resource.type })
@@ -2080,7 +2095,7 @@ export const collection = <
   const Resources extends ReadonlyArray<Any>,
   const Name extends string,
   const Path extends `/${string}`,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Include extends Query.IncludeOption<Resources[number]> = false,
   const Fields extends boolean = false,
   const Sort extends boolean | ReadonlyArray<SortKeys<Resources[number]>> = false,
@@ -2094,7 +2109,9 @@ export const collection = <
     readonly name: Name;
     /** Route path, e.g. `/search` or `/feed` (required — a polymorphic collection has no conventional path). */
     readonly path: Path;
-    /** `ApiError` classes this endpoint can fail with. */
+    /** The errors this endpoint can fail with: one error schema or a list. */
+    readonly error?: Errors;
+    /** @deprecated Use `error`. */
     readonly errors?: Errors;
     /**
      * Enable the `?include=` query parameter (paths span all resources'
@@ -2153,7 +2170,7 @@ export const collection = <
       >,
       profilesOf(options),
     ),
-    error: wires(options.errors, options.page),
+    error: wires(options.error ?? options.errors, options.page),
   })
     .annotate(EndpointPaging, pagingOf(options.page))
     .middleware(ContentNegotiation)
@@ -2244,7 +2261,7 @@ export const polymorphic = <
   FamilyName extends string,
   Members extends ReadonlyArray<Any>,
   Base extends Any = never,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "get",
   const Path extends `/${string}` = `/${FamilyName}/:id`,
   const Include extends Query.IncludeOption<Members[number]> = false,
@@ -2301,7 +2318,7 @@ export const polymorphic = <
         >,
         profilesOf(options),
       ),
-      error: wires(options?.errors),
+      error: wires(options?.error ?? options?.errors),
     },
   )
     .middleware(ContentNegotiation)
@@ -2367,7 +2384,7 @@ export const polymorphicCreate = <
   FamilyName extends string,
   Members extends ReadonlyArray<CreatableMember>,
   Base extends Any = never,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "create",
   const Path extends `/${string}` = `/${FamilyName}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
@@ -2399,7 +2416,7 @@ export const polymorphicCreate = <
         profilesOf(options),
         options?.status ?? 201,
       ),
-      error: wires(options?.errors),
+      error: wires(options?.error ?? options?.errors),
     },
   )
     .middleware(ContentNegotiation)
@@ -2872,12 +2889,12 @@ const linkageData = (descriptor: Relationship.Descriptor, target: Any): Schema.T
  * const articles = Group.make(
  *   Article,
  *   // GET /articles/:id/author — the author, as a full resource
- *   Endpoint.related(Article, "author", { errors: [ArticleNotFound] }),
+ *   Endpoint.related(Article, "author", { error: [ArticleNotFound] }),
  *   // GET /articles/:id/comments?page[offset]=0&page[limit]=10&include=author
  *   Endpoint.related(Article, "comments", {
  *     include: true,
  *     page: Query.Page.Offset,
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  * ```
@@ -2892,7 +2909,7 @@ export const related = <
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   const Name extends keyof Rels & string,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const EndpointName extends string = Name,
   const Path extends `/${string}` = `/${Type}/:id/${WireNameOf<Rels[Name], Name>}`,
   const Include extends Query.IncludeOption<
@@ -2980,7 +2997,7 @@ export const related = <
         },
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
-      error: wires(options?.errors, options?.page),
+      error: wires(options?.error ?? options?.errors, options?.page),
     },
   )
     .annotate(LinkRoutes, relationshipRelated(resource.type, name))
@@ -3075,7 +3092,7 @@ export const related = <
  *   Endpoint.getRelationship(Article, "comments", {
  *     page: Query.Page.Offset,
  *     include: true,
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   }),
  *   // GET /articles/:id/relationships/replies?include=replies.author&fields[people]=firstName
  *   // — a compound relationship document: `replies` and `replies.author` are
@@ -3083,7 +3100,7 @@ export const related = <
  *   Endpoint.getRelationship(Article, "replies", {
  *     include: true,
  *     fields: true,
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  * ```
@@ -3101,7 +3118,7 @@ export const getRelationship = <
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   const Name extends keyof Rels & string,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const EndpointName extends string = `${Name}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   const PageFields extends PageOption = never,
@@ -3176,7 +3193,7 @@ export const getRelationship = <
         } as RelationshipQueryOptions<Res, Name, Include, Fields, PageFields>,
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
-      error: wires(options?.errors, options?.page),
+      error: wires(options?.error ?? options?.errors, options?.page),
     },
   )
     .annotate(LinkRoutes, relationshipSelf(resource.type, name))
@@ -3317,7 +3334,7 @@ const relationshipReading = <
  *   Article,
  *   // PATCH /articles/:id/relationships/author — replace the author
  *   Endpoint.updateRelationship(Article, "author", {
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  * ```
@@ -3333,7 +3350,7 @@ export const updateRelationship = <
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   const Name extends keyof Rels & string,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const EndpointName extends string = `update${Capitalize<Name>}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
@@ -3391,7 +3408,7 @@ export const updateRelationship = <
           profilesOf(options),
           options?.status,
         ),
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "updateRelationship", type: resource.type, relationship: name })
@@ -3447,7 +3464,7 @@ export const updateRelationship = <
  *   Article,
  *   // POST /articles/:id/relationships/comments — attach existing comments
  *   Endpoint.addRelationship(Article, "comments", {
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  * ```
@@ -3463,7 +3480,7 @@ export const addRelationship = <
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   const Name extends ToManyName<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const EndpointName extends string = `add${Capitalize<Name>}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
@@ -3520,7 +3537,7 @@ export const addRelationship = <
           profilesOf(options),
           options?.status,
         ),
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "addRelationship", type: resource.type, relationship: name })
@@ -3575,7 +3592,7 @@ export const addRelationship = <
  *   Article,
  *   // DELETE /articles/:id/relationships/comments → 204 — detach comments
  *   Endpoint.removeRelationship(Article, "comments", {
- *     errors: [ArticleNotFound]
+ *     error: [ArticleNotFound]
  *   })
  * )
  * ```
@@ -3591,7 +3608,7 @@ export const removeRelationship = <
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   const Name extends ToManyName<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const EndpointName extends string = `remove${Capitalize<Name>}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   Success extends Responses = HttpApiSchema.NoContent,
@@ -3625,7 +3642,7 @@ export const removeRelationship = <
           profilesOf(options),
           options?.status,
         ) as Success,
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(Operation, { _tag: "removeRelationship", type: resource.type, relationship: name })
@@ -3746,7 +3763,7 @@ const actionPayload = <Payload extends Schema.Top>(options?: {
  *
  * It carries the conventions the other constructors do: JSON:API media type
  * on the payload and the response, content negotiation and the schema-error
- * middleware, `errors` declared as error documents, `idempotency` and
+ * middleware, `error` (`ApiError` classes answer with error documents), `idempotency` and
  * `profiles`. The response defaults to the resource's document; pass
  * `success: HttpApiSchema.NoContent` for a 204. {@link collectionAction} is
  * the same for the collection (`POST /<type>/<name>`).
@@ -3799,7 +3816,7 @@ export const action = <
   const Name extends string = string,
   const Method extends ActionMethod = "POST",
   const Path extends `/${string}` = `/${Type}/:id/${Name}`,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   Payload extends Schema.Top = never,
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
@@ -3831,7 +3848,7 @@ export const action = <
             profilesOf(options),
             options?.status,
           ),
-          error: wires(options?.errors),
+          error: wires(options?.error ?? options?.errors),
         },
       )
         .middleware(ContentNegotiation)
@@ -3857,7 +3874,7 @@ export const collectionAction = <
   const Name extends string = string,
   const Method extends ActionMethod = "POST",
   const Path extends `/${string}` = `/${Type}/${Name}`,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   Payload extends Schema.Top = never,
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
@@ -3888,7 +3905,7 @@ export const collectionAction = <
             profilesOf(options),
             options?.status,
           ),
-          error: wires(options?.errors),
+          error: wires(options?.error ?? options?.errors),
         },
       )
         .middleware(ContentNegotiation)
@@ -3961,7 +3978,7 @@ export const collectionAction = <
  *   "operations",
  *   // POST /operations with an atomic:operations document
  *   Endpoint.operations([Article, Comment], {
- *     errors: [OperationFailed]
+ *     error: [OperationFailed]
  *   })
  * )
  * // payload:  { "atomic:operations": [{ op: "add", data: {...} }, ...] }
@@ -3973,7 +3990,7 @@ export const collectionAction = <
  */
 export const operations = <
   const Resources extends ReadonlyArray<Any>,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Name extends string = "operations",
   const Path extends `/${string}` = "/operations",
   DocMeta extends Schema.Top = typeof AnyMeta,
@@ -4071,7 +4088,7 @@ export const operations = <
           options?.status,
           (schema, _profiles, status) => asJsonApiAtomic(schema, status),
         ),
-        error: wires(options?.errors),
+        error: wires(options?.error ?? options?.errors),
       },
     )
       .annotate(EndpointExtensions, [Atomic.EXTENSION_URI])
@@ -4142,7 +4159,9 @@ export type MetaOption<Meta extends Schema.Top> = Schema.Top | ((base: Meta) => 
 export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
   readonly name?: string;
   readonly path?: `/${string}`;
-  readonly errors?: ReadonlyArray<ErrorClass>;
+  readonly error?: ErrorOption;
+  /** @deprecated Use `error`. */
+  readonly errors?: ErrorOption;
   /**
    * Enable `?include=`. `true` legalises the resource's whole relationship
    * graph to a depth of 2; a `Query.IncludeOptions` object constrains that to
@@ -4207,7 +4226,9 @@ export interface ListConfig<Res extends Any, Meta extends Schema.Top> extends Ge
 export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> {
   readonly name?: string;
   readonly path?: `/${string}`;
-  readonly errors?: ReadonlyArray<ErrorClass>;
+  readonly error?: ErrorOption;
+  /** @deprecated Use `error`. */
+  readonly errors?: ErrorOption;
   readonly meta?: MetaOption<Meta>;
   /**
    * Enable `?include=` on this write's response, as {@link create} and
@@ -4292,7 +4313,9 @@ export interface CreateConfig<Meta extends Schema.Top, Res extends Any = Any> ex
 export interface DeleteConfig {
   readonly name?: string;
   readonly path?: `/${string}`;
-  readonly errors?: ReadonlyArray<ErrorClass>;
+  readonly error?: ErrorOption;
+  /** @deprecated Use `error`. */
+  readonly errors?: ErrorOption;
   /**
    * Override the success response schema. Defaults to `HttpApiSchema.NoContent`
    * (204, empty body); pass the resource's `document()` for a soft delete that
@@ -4343,7 +4366,9 @@ export interface EndpointsOption<Res extends Any, Meta extends Schema.Top> {
  * @category models
  */
 export interface RelationshipConfig<Res extends Any = Any, Name extends string = string> {
-  readonly errors?: ReadonlyArray<ErrorClass>;
+  readonly error?: ErrorOption;
+  /** @deprecated Use `error`. */
+  readonly errors?: ErrorOption;
   /**
    * The generated `updateRelationship` endpoint's options, as
    * {@link updateRelationship} takes them: its response (`success`,
@@ -4455,6 +4480,9 @@ type ConfigObject<E, Op extends string> = E extends undefined
 
 // Field `K` of config object `C`, else fallback `F`.
 type FieldOr<C, K extends string, F> = K extends keyof C ? Exclude<C[K], undefined> : F;
+
+// A config's errors: its `error`, else its deprecated `errors`, else `F`.
+type ErrorsOf<C, F> = FieldOr<C, "error", FieldOr<C, "errors", F>>;
 
 // Whether CRUD op `Op` is emitted: absent → emit; `false` → omit; else emit.
 type EmitOp<E, Op extends string> = E extends undefined
@@ -4574,7 +4602,7 @@ type GeneratedGet<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   E,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GInclude extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   GFields extends boolean,
   GMeta,
@@ -4588,9 +4616,7 @@ type GeneratedGet<
           Rels,
           Meta,
           IdSchema,
-          FieldOr<C, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-            ? FieldOr<C, "errors", GErrors>
-            : GErrors,
+          ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           FieldOr<C, "name", "get"> extends string ? FieldOr<C, "name", "get"> : "get",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
@@ -4634,7 +4660,7 @@ type GeneratedList<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   E,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GInclude extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   GFields extends boolean,
   GSort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
@@ -4651,9 +4677,7 @@ type GeneratedList<
           Rels,
           Meta,
           IdSchema,
-          FieldOr<C, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-            ? FieldOr<C, "errors", GErrors>
-            : GErrors,
+          ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           FieldOr<C, "name", "list"> extends string ? FieldOr<C, "name", "list"> : "list",
           FieldOr<C, "path", `/${Type}`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}`>
@@ -4703,7 +4727,7 @@ type GeneratedCreate<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   E,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GMeta,
   GIdem extends Idempotency.Option,
   C = ConfigObject<E, "create">,
@@ -4716,9 +4740,7 @@ type GeneratedCreate<
           Rels,
           Meta,
           IdSchema,
-          FieldOr<C, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-            ? FieldOr<C, "errors", GErrors>
-            : GErrors,
+          ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           FieldOr<C, "name", "create"> extends string ? FieldOr<C, "name", "create"> : "create",
           FieldOr<C, "path", `/${Type}`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}`>
@@ -4765,7 +4787,7 @@ type GeneratedUpdate<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   E,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GMeta,
   GIdem extends Idempotency.Option,
   C = ConfigObject<E, "update">,
@@ -4778,9 +4800,7 @@ type GeneratedUpdate<
           Rels,
           Meta,
           IdSchema,
-          FieldOr<C, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-            ? FieldOr<C, "errors", GErrors>
-            : GErrors,
+          ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           FieldOr<C, "name", "update"> extends string ? FieldOr<C, "name", "update"> : "update",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
@@ -4823,7 +4843,7 @@ type GeneratedDelete<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   E,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GIdem extends Idempotency.Option,
   C = ConfigObject<E, "delete">,
 > =
@@ -4835,9 +4855,7 @@ type GeneratedDelete<
           Rels,
           Meta,
           IdSchema,
-          FieldOr<C, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-            ? FieldOr<C, "errors", GErrors>
-            : GErrors,
+          ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           FieldOr<C, "name", "delete"> extends string ? FieldOr<C, "name", "delete"> : "delete",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
@@ -4849,10 +4867,8 @@ type GeneratedDelete<
     : never;
 
 // per-relationship effective option helpers
-type RelErrors<RC, GErrors extends ReadonlyArray<ErrorClass>> =
-  FieldOr<RC, "errors", GErrors> extends ReadonlyArray<ErrorClass>
-    ? FieldOr<RC, "errors", GErrors>
-    : GErrors;
+type RelErrors<RC, GErrors extends ErrorOption> =
+  ErrorsOf<RC, GErrors> extends ErrorOption ? ErrorsOf<RC, GErrors> : GErrors;
 type RelInclude<RC, GInclude extends boolean> =
   FieldOr<RC, "include", GInclude> extends boolean ? FieldOr<RC, "include", GInclude> : GInclude;
 type RelFields<RC, GFields extends boolean> =
@@ -4903,7 +4919,7 @@ type GeneratedRelated<
   IdSchema extends Schema.Codec<unknown, string>,
   K extends RelationshipName<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   RC,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GInclude extends boolean,
   GFields extends boolean,
   GSort,
@@ -4956,7 +4972,7 @@ type GeneratedRelationships<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   RO,
-  GErrors extends ReadonlyArray<ErrorClass>,
+  GErrors extends ErrorOption,
   GInclude extends boolean,
   GFields extends boolean,
   GSort,
@@ -5120,7 +5136,7 @@ export type ResourceEndpoint<
   IdSchema extends Schema.Codec<unknown, string>,
   Endpoints,
   RelationshipsOpt,
-  Errors extends ReadonlyArray<ErrorClass>,
+  Errors extends ErrorOption,
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
@@ -5180,7 +5196,7 @@ export type ResourceEndpoints<
   IdSchema extends Schema.Codec<unknown, string>,
   Endpoints,
   RelationshipsOpt,
-  Errors extends ReadonlyArray<ErrorClass>,
+  Errors extends ErrorOption,
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
@@ -5233,7 +5249,7 @@ export interface ResourceOptions<
   IdSchema extends Schema.Codec<unknown, string>,
   Endpoints extends EndpointsOption<Resource<Type, Attributes, Rels, Meta, IdSchema>, Meta>,
   RelationshipsOpt extends RelationshipsOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
-  Errors extends ReadonlyArray<ErrorClass>,
+  Errors extends ErrorOption,
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
@@ -5248,7 +5264,9 @@ export interface ResourceOptions<
   readonly endpoints?: Endpoints;
   /** Which relationships' endpoints to emit. `true` (all, default) / `false` (none) or a per-relationship object. */
   readonly relationships?: RelationshipsOpt;
-  /** `ApiError` classes applied to every generated endpoint (overridable per endpoint / relationship). */
+  /** Errors applied to every generated endpoint (overridable per endpoint / relationship): one error schema or a list. */
+  readonly error?: Errors;
+  /** @deprecated Use `error`. */
   readonly errors?: Errors;
   /**
    * Enable `?include=` on the collection-bearing endpoints. Defaults to `true`
@@ -5407,7 +5425,7 @@ interface OpConfig {
  *   - emits every relationship's endpoints (configure with `relationships`)
  *   - enables `include`, `fields` and `sort` (derived from the graph & attributes)
  *   - leaves `page` and `filter` off (their semantics are application-defined)
- *   - applies `errors` to every generated endpoint, overridable per endpoint / relationship
+ *   - applies `error` to every generated endpoint, overridable per endpoint / relationship
  *   - leaves `include` and `fields` off on the `getRelationship` endpoints
  *     (turn them on with `relationshipInclude` and `relationshipFields`,
  *     top-level or per relationship)
@@ -5441,7 +5459,7 @@ interface OpConfig {
  * const articles = Group.make(
  *   Article,
  *   ...Endpoint.resource(Article, {
- *     errors: [ArticleNotFound],
+ *     error: [ArticleNotFound],
  *     page: Query.Page.Offset,
  *     // compound relationship documents on the generated relationship
  *     // endpoints: GET /articles/:id/relationships/author?include=author,
@@ -5451,7 +5469,7 @@ interface OpConfig {
  *     relationshipFields: true,
  *     // per-endpoint config overrides the top-level defaults:
  *     endpoints: {
- *       create: { errors: [TitleTaken] },
+ *       create: { error: [TitleTaken] },
  *       list: { filter: { author: Schema.optionalKey(Schema.String) } }
  *     }
  *   })
@@ -5474,7 +5492,7 @@ export const resource = <
   const RelationshipsOpt extends RelationshipsOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>
   > = true,
-  const Errors extends ReadonlyArray<ErrorClass> = readonly [],
+  const Errors extends ErrorOption = readonly [],
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
     true,
   const Fields extends boolean = true,
@@ -5533,7 +5551,7 @@ export const resource = <
   const gPage = options?.page;
   const gFilter = options?.filter;
   const gMeta = options?.meta;
-  const gErrors = options?.errors;
+  const gErrors = options?.error ?? options?.errors;
   const gIdem = options?.idempotency;
   // An absent `endpoints` map configures nothing: every op is emitted.
   const endpointsOpt = { ...options?.endpoints };
@@ -5559,8 +5577,8 @@ export const resource = <
   // The shared name / path / errors (and, optionally, meta) overrides of an op.
   const commonOpts = (config: R.ReadonlyRecord<string, unknown>, withMeta: boolean) => {
     const out: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-    const errors = pick(config, "errors", gErrors);
-    if (errors !== undefined) out.errors = errors;
+    const errors = pick(config, "error", pick(config, "errors", gErrors));
+    if (errors !== undefined) out.error = errors;
     if ("name" in config) out.name = config.name;
     if ("path" in config) out.path = config.path;
     if (withMeta) {
@@ -5710,8 +5728,8 @@ export const resource = <
       const fields = pick(relConfig, "fields", gFields);
       const sortOpt = pick(relConfig, "sort", gSort);
       const page = pick(relConfig, "page", gPage);
-      const errors = pick(relConfig, "errors", gErrors);
-      const errorOpt = errors !== undefined ? { errors } : {};
+      const errors = pick(relConfig, "error", pick(relConfig, "errors", gErrors));
+      const errorOpt = errors !== undefined ? { error: errors } : {};
       const relatedSort = sortOpt !== false;
 
       endpoints.push(
