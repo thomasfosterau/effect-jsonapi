@@ -37,6 +37,7 @@ import type { HttpApiEndpoint } from "effect/http-api";
 import { HttpApiGroup } from "effect/http-api";
 import * as Endpoint from "./Endpoint.js";
 import { definedMember } from "./internal/members.js";
+import type { PageOption } from "./internal/pagination.js";
 import type { DataDocument } from "./Document.js";
 import type * as Idempotency from "./Idempotency.js";
 import type { AnySurface } from "./Include.js";
@@ -175,8 +176,8 @@ export const resource = <
   const Sort extends
     | boolean
     | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>> = true,
-  const Page extends Schema.Struct.Fields = never,
-  const Filter extends Schema.Struct.Fields = never,
+  const Page extends PageOption = never,
+  const Filter extends Query.FilterOption = never,
   const GMeta extends Schema.Top = Meta,
   const GIdem extends Idempotency.Option = false,
   const GRelInclude extends Endpoint.ResourceRelationshipIncludeOption = false,

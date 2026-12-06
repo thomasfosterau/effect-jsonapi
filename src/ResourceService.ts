@@ -21,9 +21,12 @@ import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiBuilder } from "effect/http-api";
 import * as Handlers from "./Handlers.js";
 import { declarationError } from "./internal/errors.js";
+import { definedMember } from "./internal/members.js";
+import { EndpointPaging } from "./internal/pagination.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
 import { forResource } from "./internal/erasedService.js";
+import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import type * as Resource from "./Resource.js";
@@ -116,6 +119,15 @@ export interface ListQuery extends ReadQuery {
   readonly sort?: ReadonlyArray<{ readonly field: string; readonly direction: "asc" | "desc" }>;
   readonly page?: R.ReadonlyRecord<string, string | number>;
   readonly filter?: R.ReadonlyRecord<string, unknown>;
+  /**
+   * The page the endpoint's `Pagination.Strategy` resolved from `page` and
+   * `sort` (a `Pagination.OffsetPage`, `NumberPage`, `CursorPage`, …), when
+   * the endpoint takes one as `page`: what to fetch, with the strategy's
+   * defaults applied. Absent for bare page fields, which stay in `page`.
+   *
+   * @since 0.25.0
+   */
+  readonly pagination?: unknown;
 }
 
 /**
@@ -127,7 +139,19 @@ export interface ListQuery extends ReadQuery {
  */
 export interface Page<A> {
   readonly items: ReadonlyArray<A>;
-  readonly total: number;
+  /**
+   * The collection's unpaged total. The offset and page-number links need
+   * it; a cursor page can leave it out.
+   */
+  readonly total?: number;
+  /**
+   * What the endpoint's `Pagination.Strategy` writes its links and `meta`
+   * from (its `Served`, such as `Pagination.CursorServed`). Defaults to
+   * `{ total }`, which is the offset and page-number strategies' `Served`.
+   *
+   * @since 0.25.0
+   */
+  readonly served?: unknown;
 }
 
 /**
@@ -360,6 +384,13 @@ const loadAll = (
 const pathFor = (endpoint: HttpApiEndpoint.Top, id: string): string =>
   endpoint.path.replace(":id", encodeURIComponent(id));
 
+// The request's canonical query pairs, which every link carries.
+const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery) =>
+  P.isUndefined(endpoint.query)
+    ? []
+    : // SAFETY: every `Endpoint.*` read declares its query through `Query.schema`.
+      Query.canonicalPairs(endpoint.query as Query.FlatQuerySchema)(query);
+
 // A numeric bound of a decoded `page` member, by name.
 const bound = (query: ListQuery, key: string): Option.Option<number> =>
   Option.filter(Option.fromUndefinedOr(query.page?.[key]), P.isNumber);
@@ -367,18 +398,16 @@ const bound = (query: ListQuery, key: string): Option.Option<number> =>
 const member = (key: string, value: Option.Option<number>): R.ReadonlyRecord<string, number> =>
   Option.match(value, { onNone: () => ({}), onSome: (n) => ({ [key]: n }) });
 
-// The links of a collection document at `path`: the pagination links of the
-// strategy the decoded `page` member names, or `self` alone.
-const collectionLinks = (
+// The links of a collection document at `path` paged by bare page fields:
+// the pagination links of the style the decoded `page` member names, or
+// `self` alone.
+const fieldLinks = (
   path: string,
   endpoint: HttpApiEndpoint.Top,
   query: ListQuery,
   total: Option.Option<number>,
 ): Handlers.LinksValue => {
-  const pairs = P.isUndefined(endpoint.query)
-    ? []
-    : // SAFETY: every `Endpoint.*` read declares its query through `Query.schema`.
-      Query.canonicalPairs(endpoint.query as Query.FlatQuerySchema)(query);
+  const pairs = canonicalPairs(endpoint, query);
   const offset = bound(query, "offset");
   const limit = bound(query, "limit");
   const number = bound(query, "number");
@@ -405,6 +434,66 @@ const collectionLinks = (
             )
           : self,
   });
+};
+
+// The endpoint's pagination strategy, when its `page` option is one.
+const strategyOf = (endpoint: HttpApiEndpoint.Top): Option.Option<AnyStrategy> =>
+  Option.filter(
+    Option.flatten(Context.getOption(endpoint.annotations, EndpointPaging)),
+    Pagination.isStrategy,
+  );
+
+type AnyStrategy = Pagination.Strategy<Schema.Struct.Fields, unknown, unknown>;
+
+// The page a collection endpoint's strategy resolves the request to, added to
+// the query as `pagination`; the query unchanged without a strategy.
+const resolvedPage = (
+  endpoint: HttpApiEndpoint.Top,
+  query: ListQuery,
+): Effect.Effect<ListQuery, unknown> =>
+  Option.match(strategyOf(endpoint), {
+    onNone: () => Effect.succeed(query),
+    onSome: (strategy) =>
+      Effect.map(
+        strategy.resolve({
+          ...definedMember("page", query.page),
+          ...definedMember("sort", query.sort),
+        }),
+        (pagination): ListQuery => ({ ...query, pagination }),
+      ),
+  });
+
+// The `links` and `meta` of a collection document at `path` serving `page`:
+// through the endpoint's strategy when it has one, else the bare-field links.
+const pagedMembers = (
+  path: string,
+  endpoint: HttpApiEndpoint.Top,
+  query: ListQuery,
+  page: Option.Option<Page<unknown>>,
+): { readonly links: Handlers.LinksValue; readonly meta?: Handlers.MetaValue } => {
+  const total = Option.flatMap(page, (served) => Option.fromUndefinedOr(served.total));
+  return Option.match(
+    Option.all({
+      strategy: strategyOf(endpoint),
+      page,
+      pagination: Option.fromUndefinedOr(query.pagination),
+    }),
+    {
+      onNone: () => ({ links: fieldLinks(path, endpoint, query, total) }),
+      onSome: ({ strategy, page: served, pagination }) => {
+        const value = served.served ?? { total: served.total };
+        return {
+          links: strategy.links(path, pagination, value, {
+            query: canonicalPairs(endpoint, query),
+          }),
+          ...Option.match(strategy.meta(pagination, value), {
+            onNone: () => ({}),
+            onSome: (meta) => ({ meta }),
+          }),
+        };
+      },
+    },
+  );
 };
 
 // What every handler of one endpoint closes over.
@@ -492,13 +581,15 @@ const resourceHandler = (
         ),
       ),
     list: ({ query }) =>
-      Effect.flatMap(call("list")(query), (page) =>
-        Effect.map(included(page.items, query), (members) =>
-          Handlers.collection(page.items, {
-            ...members,
-            links: collectionLinks(endpoint.path, endpoint, query, Option.some(page.total)),
-            onResource: project(query),
-          }),
+      Effect.flatMap(resolvedPage(endpoint, query), (paged) =>
+        Effect.flatMap(call("list")(paged), (page) =>
+          Effect.map(included(page.items, paged), (members) =>
+            Handlers.collection(page.items, {
+              ...members,
+              ...pagedMembers(endpoint.path, endpoint, paged, Option.some(page)),
+              onResource: project(paged),
+            }),
+          ),
         ),
       ),
     create: ({ payload }) =>
@@ -540,28 +631,33 @@ const relationshipHandler = (
 
   // The relationship's linkage and members: inline from `find`, or one page
   // of them from the service.
-  const page = (id: string, query: ListQuery) =>
+  // `query` is the request's, with the page the endpoint's strategy resolved.
+  const page = (id: string, request: ListQuery) =>
     inline
       ? Effect.flatMap(service.find(id, {}), (value) => {
           const linkage = linkageOf(value, relationship);
           return Effect.map(loadAll(identifiersOf(linkage), targets), (items) => ({
             linkage,
             items,
-            total: Option.none<number>(),
+            served: Option.none<Page<unknown>>(),
+            query: request,
           }));
         })
-      : Effect.map(call("related")(id, relationship, query), (page) => ({
-          linkage: Arr.map(page.items, (item): Identifier => ({ type: item.type, id: item.id })),
-          items: page.items,
-          total: Option.some(page.total),
-        }));
-  const linkageDocument = (id: string, query: ListQuery) =>
-    Effect.flatMap(page(id, query), (members) =>
-      Effect.map(included(members.items, query), (compound) =>
+      : Effect.flatMap(resolvedPage(endpoint, request), (query) =>
+          Effect.map(call("related")(id, relationship, query), (page) => ({
+            linkage: Arr.map(page.items, (item): Identifier => ({ type: item.type, id: item.id })),
+            items: page.items,
+            served: Option.some<Page<unknown>>(page),
+            query,
+          })),
+        );
+  const linkageDocument = (id: string, request: ListQuery) =>
+    Effect.flatMap(page(id, request), (members) =>
+      Effect.map(included(members.items, members.query), (compound) =>
         Handlers.linkage(members.linkage, {
           ...compound,
-          links: collectionLinks(pathFor(endpoint, id), endpoint, query, members.total),
-          onResource: project(query),
+          ...pagedMembers(pathFor(endpoint, id), endpoint, members.query, members.served),
+          onResource: project(members.query),
         }),
       ),
     );
@@ -578,13 +674,13 @@ const relationshipHandler = (
               })
             : Handlers.collection(members.items, {
                 ...compound,
-                links: collectionLinks(
+                ...pagedMembers(
                   pathFor(endpoint, params.id),
                   endpoint,
-                  query,
-                  members.total,
+                  members.query,
+                  members.served,
                 ),
-                onResource: project(query),
+                onResource: project(members.query),
               }),
         ),
       ),
@@ -657,8 +753,12 @@ const endpointHandler = (
  * Reads resolve `?include=` through the batched include walk (the service's
  * own loader plus {@link LayerOptions.include}), project `?fields[TYPE]=`,
  * and build `self` and pagination links from the endpoint's path and the
- * request's canonical query (`page[offset]` / `page[limit]` or
- * `page[number]` / `page[size]`). Writes answer the endpoints' default
+ * request's canonical query. An endpoint paged by a `Pagination.Strategy`
+ * resolves the request's page with it, hands the service the result as
+ * {@link ListQuery.pagination} and writes the strategy's links and `meta`
+ * from what the service's {@link Page} serves; bare page fields get offset
+ * or page-number links from `page[offset]` / `page[limit]` or
+ * `page[number]` / `page[size]`. Writes answer the endpoints' default
  * statuses: 201 with the created resource, 200 with the updated one or the
  * new linkage, 204 for a delete.
  *

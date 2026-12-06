@@ -1034,6 +1034,12 @@ const paginationLinks = (pagination: Pagination<string>): Handlers.LinksValue =>
  * passes `linkTotal = offset + page.length + (hasMore ? 1 : 0)` so `next`
  * exists exactly when there is more (the second example).
  *
+ * The page math is offset pagination's. For another style, such as a
+ * `Pagination.cursor` endpoint, assemble the page with
+ * {@link unpaginatedCollection}, passing the strategy's `meta(page, served)`
+ * as `meta`, and set the document's `links` to the strategy's
+ * `links(path, page, served)`.
+ *
  * @example
  * ```ts
  * import { Effect } from "effect"

@@ -1,3 +1,5 @@
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
 
 // The parts of a `Pagination.Strategy` the query and endpoint derivations
@@ -42,3 +44,17 @@ export const errorsOf = (page: PageOption): ReadonlyArray<ErrorWire> =>
 
 export const profilesOf = (page: PageOption): ReadonlyArray<string> =>
   isPageStrategy(page) ? page.profiles : [];
+
+/**
+ * The strategy a paged endpoint was built with, as an endpoint annotation the
+ * generic handlers (`ResourceService.layer`) read to resolve a request's page
+ * and write its links and `meta`. `Option.none()` for bare page fields or no
+ * `page` at all.
+ */
+export class EndpointPaging extends Context.Service<EndpointPaging, Option.Option<PageStrategy>>()(
+  "effect-jsonapi/EndpointPaging",
+) {}
+
+/** The {@link EndpointPaging} annotation of a `page` option. */
+export const pagingOf = (page?: PageOption): Option.Option<PageStrategy> =>
+  Option.filter(Option.fromUndefinedOr(page), isPageStrategy);

@@ -8,7 +8,13 @@
  */
 import * as Schema from "effect/Schema";
 import type { HttpApiEndpoint } from "effect/http-api";
-import { CursorPagination, Endpoint, Pagination, Resource } from "@thomasfosterau/effect-jsonapi";
+import {
+  CursorPagination,
+  Endpoint,
+  Pagination,
+  Relationship,
+  Resource,
+} from "@thomasfosterau/effect-jsonapi";
 
 const Article = Resource.make("articles", { attributes: { title: Schema.String } });
 
@@ -34,3 +40,23 @@ export const unsupportedSort: ErrorOf<typeof byCursor> = new CursorPagination.Un
 export const undeclared: ErrorOf<typeof byFields> = new CursorPagination.UnsupportedSort();
 // @ts-expect-error — nor does an offset strategy
 export const offsetErrors: ErrorOf<typeof byOffset> = new CursorPagination.UnsupportedSort();
+
+// ---------------------------------------------------------------------------
+// Through Endpoint.resource / Group.resource
+// ---------------------------------------------------------------------------
+
+const Comment = Resource.make("comments", { attributes: { body: Schema.String } });
+const Post = Resource.make("posts", {
+  attributes: { title: Schema.String },
+  relationships: { comments: Relationship.paginated(() => Comment) },
+});
+const generated = Endpoint.resource(Post, { page: Pagination.cursor({ defaultSize: 10 }) });
+type Generated<N extends string> = Extract<(typeof generated)[number], { readonly identifier: N }>;
+
+// The strategy's errors reach the generated list and paged relationship endpoints…
+export const listError: ErrorOf<Generated<"list">> = new CursorPagination.UnsupportedSort();
+export const relatedError: ErrorOf<Generated<"comments">> = new CursorPagination.UnsupportedSort();
+export const linkageError: ErrorOf<Generated<"commentsRelationship">> =
+  new CursorPagination.UnsupportedSort();
+// @ts-expect-error — but not an endpoint that doesn't page
+export const getError: ErrorOf<Generated<"get">> = new CursorPagination.UnsupportedSort();
