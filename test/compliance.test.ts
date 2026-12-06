@@ -74,10 +74,10 @@ const Api = HttpApi.make("compliance")
   .add(
     Group.make(
       Article,
-      Endpoint.get(Article, { include: true, fields: true, errors: [ArticleNotFound] }),
+      Endpoint.get(Article, { include: true, fields: true, error: [ArticleNotFound] }),
       Endpoint.list(Article, { sort: ["title"], page: Query.Page.Offset }),
       Endpoint.create(Article),
-      Endpoint.update(Article, { errors: [ApiError.Conflict] }),
+      Endpoint.update(Article, { error: [ApiError.Conflict] }),
       Endpoint.delete(Article),
       Endpoint.related(Article, "author"),
       Endpoint.related(Article, "comments", { page: Query.Page.Offset }),

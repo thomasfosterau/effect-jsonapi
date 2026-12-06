@@ -25,8 +25,8 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 }) {}
 
 const Api = HttpApi.make("blog").add(
-  Group.resource(Article, { errors: [ArticleNotFound] }).add(
-    Endpoint.action(Article, "publish", { errors: [ArticleNotFound] }),
+  Group.resource(Article, { error: [ArticleNotFound] }).add(
+    Endpoint.action(Article, "publish", { error: [ArticleNotFound] }),
   ),
 );
 

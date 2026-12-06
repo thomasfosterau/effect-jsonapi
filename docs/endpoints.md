@@ -33,6 +33,13 @@ One declaration gives you all of:
 
 `ApiError.BadRequest` (400), `ApiError.NotAcceptable` (406), `ApiError.UnsupportedMediaType` (415), `ApiError.Forbidden` (403) and `ApiError.Conflict` (409) are predefined.
 
+Every endpoint constructor takes its errors as `error`, the way `HttpApiEndpoint` does: one error schema or a list. `ApiError` classes answer with error documents, and any other error schema, such as `HttpApiError.Forbidden`, answers as it declares. `errors` is the deprecated name for the same option.
+
+```ts skip-type-checking
+Endpoint.get(Article, { error: ArticleNotFound });
+Endpoint.delete(Article, { error: [ArticleNotFound, HttpApiError.Forbidden] });
+```
+
 The rest of the error object is optional too. `id` names this occurrence (a correlation or trace id), `links` carries `type` (the kind of error, the way a profile brands its errors) and `about`, and `meta` reshapes the error object's `meta`, which otherwise holds the fields. Give `fromMeta` when the shaped `meta` no longer holds each field under its own name, so a client can still reconstruct the error:
 
 ```ts
@@ -64,7 +71,7 @@ const articles = Group.make(
   Endpoint.get(Article, {
     include: true,
     fields: true,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // GET /articles?sort=-createdAt&page[offset]=0&page[limit]=10&filter[author]=9
   // (`filter[f]=v` is `eq`, `filter[f]=a,b` is `in`, `filter[f][gt]=v` an operator)
@@ -76,18 +83,18 @@ const articles = Group.make(
     meta: Schema.Struct({ total: Schema.Int }),
   }),
   // POST /articles → 201 (client may send a lid; the required author relationship must be present)
-  Endpoint.create(Article, { errors: [TitleTaken] }),
+  Endpoint.create(Article, { error: [TitleTaken] }),
   // PATCH /articles/:id (partial attributes)
-  Endpoint.update(Article, { errors: [ArticleNotFound] }),
+  Endpoint.update(Article, { error: [ArticleNotFound] }),
   // DELETE /articles/:id → 204
-  Endpoint.delete(Article, { errors: [ArticleNotFound] }),
+  Endpoint.delete(Article, { error: [ArticleNotFound] }),
   // GET /articles/:id/comments — the paginated related collection
   Endpoint.related(Article, "comments", {
     page: Query.Page.Offset,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // PATCH /articles/:id/relationships/author — replace the author
-  Endpoint.updateRelationship(Article, "author", { errors: [ArticleNotFound] }),
+  Endpoint.updateRelationship(Article, "author", { error: [ArticleNotFound] }),
 );
 
 const Api = HttpApi.make("blog").add(articles);
@@ -112,7 +119,7 @@ With neither link the header is omitted, and so is a link that isn't a URI-refer
 
 ```ts
 // POST /articles with { data: { type: "articles", id: "…", attributes: … } }
-Endpoint.create(Article, { clientId: "optional", errors: [ApiError.DuplicateId] });
+Endpoint.create(Article, { clientId: "optional", error: [ApiError.DuplicateId] });
 ```
 
 `"optional"` lets the server assign an id when the client sends none; `"required"` insists on one. The id is decoded with the resource's `Id` schema, and every other member is the default payload's, so an undeclared attribute is still a 400. A handler answers a taken id with `ApiError.DuplicateId`, the spec's 409, whose `source.pointer` is `/data/id`. For a narrower id schema (a UUID), build the payload with `Resource.clientIdPayload(Article, { id })` and pass it as `payload`.
@@ -129,7 +136,7 @@ Endpoint.create(Article, { payload: Article.createInput });
 
 // PATCH /articles/:id with a flat body: { id, title?, body? }
 // (the payload's `id` stays the validation authority; the path `:id` is the routing key)
-Endpoint.update(Article, { payload: Article.updateInput, errors: [ArticleNotFound] });
+Endpoint.update(Article, { payload: Article.updateInput, error: [ArticleNotFound] });
 ```
 
 Any schema works, not just the derived projections — reach for your own when the create needs fields the resource doesn't carry:
@@ -167,7 +174,7 @@ const WireArticle = Schema.Struct({
 });
 
 // GET /articles/:id → 200, { data: { …, links: { self: "https://…" } } } — `self` a string
-Endpoint.get(Article, { success: Document.DataDocument(WireArticle), errors: [ArticleNotFound] });
+Endpoint.get(Article, { success: Document.DataDocument(WireArticle), error: [ArticleNotFound] });
 
 // GET /articles → 200, the collection of the same
 Endpoint.list(Article, {
@@ -231,7 +238,7 @@ Pass `status` to say so. It defaults to today's 201 / 200 — including when `su
 Endpoint.create(Article, { status: 200 });
 
 // PATCH /articles/:id → 202, an update accepted but not yet applied
-Endpoint.update(Article, { status: 202, errors: [ArticleNotFound] });
+Endpoint.update(Article, { status: 202, error: [ArticleNotFound] });
 ```
 
 The same option is available per-endpoint when generating a whole group:
@@ -278,7 +285,7 @@ Pass `success` to supply that response schema — it defaults to the 204, so exi
 
 ```ts
 // DELETE /articles/:id → 200, { data: { type: "articles", ... } }
-Endpoint.delete(Article, { success: Article.document(), errors: [ArticleNotFound] });
+Endpoint.delete(Article, { success: Article.document(), error: [ArticleNotFound] });
 
 // …or an asynchronous deletion that has been accepted but not yet performed
 Endpoint.delete(Article, { success: Article.document(), status: 202 });
@@ -375,12 +382,12 @@ Writing out every endpoint is explicit, but repetitive — a resource definition
 // CRUD + every relationship endpoint, fully typed — equivalent to spelling out
 // get / list / create / update / delete and each relationship endpoint by hand:
 const articles = Group.resource(Article, {
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
   page: Query.Page.Offset,
   // Per-endpoint config overrides the top-level defaults; the keys are the CRUD
   // operations, the values a boolean (emit / omit) or that endpoint's options.
   endpoints: {
-    create: { errors: [TitleTaken] },
+    create: { error: [TitleTaken] },
     list: { filter: { author: Schema.optionalKey(Schema.String) } },
   },
 });
@@ -395,7 +402,7 @@ const people = Group.resource(Person, {
 const issues = Group.resource(Issue, {
   relationships: {
     comments: false, // omit this relationship's endpoints
-    assignee: { errors: [UserNotFound] }, // configure that relationship's endpoints
+    assignee: { error: [UserNotFound] }, // configure that relationship's endpoints
   },
   // `meta` may be a function, *extending* the resource's base meta rather than
   // replacing it:
@@ -403,7 +410,7 @@ const issues = Group.resource(Issue, {
 });
 ```
 
-Defaults emit all five CRUD operations and every relationship's endpoints with `include` / `fields` / `sort` enabled; `page` and `filter` stay opt-in (their semantics are application-defined), as do compound relationship documents (`relationshipInclude`) and their sparse fieldsets (`relationshipFields`), and `errors` is applied to every generated endpoint. Every default is overridable, globally or per endpoint / relationship — see `Endpoint.ResourceOptions`.
+Defaults emit all five CRUD operations and every relationship's endpoints with `include` / `fields` / `sort` enabled; `page` and `filter` stay opt-in (their semantics are application-defined), as do compound relationship documents (`relationshipInclude`) and their sparse fieldsets (`relationshipFields`), and `error` is applied to every generated endpoint. Every default is overridable, globally or per endpoint / relationship — see `Endpoint.ResourceOptions`.
 
 The write options of the constructors carry over per generated endpoint. `create` takes `clientId` ([Client-generated ids](#client-generated-ids)), and each relationship takes an `update`, `add` and `remove` config with the options `updateRelationship` / `addRelationship` / `removeRelationship` take: `success`, `status`, `payloadMediaType`, `idempotency`, and on `update` / `add` the `include` / `fields` of a [compound write](#compound-documents-from-a-write). The generated endpoints' types follow each option.
 
@@ -439,7 +446,7 @@ For finer control — adding a heterogeneous `search`, dropping or replacing an 
 ```ts
 const articles = Group.make(
   Article,
-  ...Endpoint.resource(Article, { errors: [ArticleNotFound] }),
+  ...Endpoint.resource(Article, { error: [ArticleNotFound] }),
   // …plus anything else this group should serve
   Endpoint.list(Article, {
     name: "search",
@@ -599,7 +606,7 @@ An operation that isn't CRUD, such as publishing an article or importing a batch
 Group.make(
   Article,
   // POST /articles/:id/publish → 200 with the article's document; params.id is an Article.Id
-  Endpoint.action(Article, "publish", { errors: [AlreadyPublished] }),
+  Endpoint.action(Article, "publish", { error: [AlreadyPublished] }),
   // PUT /articles/:id/title with a payload of your own
   Endpoint.action(Article, "rename", {
     method: "PUT",
@@ -619,8 +626,8 @@ Group.make(
 A group `Group.resource` generates takes actions too, through `HttpApiGroup`'s own `add`, which appends them beside the generated endpoints:
 
 ```ts
-const articles = Group.resource(Article, { errors: [ArticleNotFound] }).add(
-  Endpoint.action(Article, "publish", { errors: [AlreadyPublished] }),
+const articles = Group.resource(Article, { error: [ArticleNotFound] }).add(
+  Endpoint.action(Article, "publish", { error: [AlreadyPublished] }),
   Endpoint.collectionAction(Article, "reindex", { success: HttpApiSchema.NoContent }),
 );
 ```
@@ -665,7 +672,7 @@ The `included` union spans every searched resource's non-`paginated` relationshi
 const operations = Group.make(
   "operations",
   // POST /operations with an atomic:operations document
-  Endpoint.operations([Article, Comment], { errors: [OperationFailed] }),
+  Endpoint.operations([Article, Comment], { error: [OperationFailed] }),
 );
 
 const Api = HttpApi.make("blog").add(articles).add(operations);
@@ -781,7 +788,7 @@ An `add` operation's `data` declares no `id`, as `createPayload`'s doesn't, so t
 To support client ids, pass `Endpoint.operations` `clientId: "optional"` (or `"required"`), as `Endpoint.create` takes it. Every `add` then decodes `data.id` with its resource's `Id` schema, the rest of the operation is unchanged (an undeclared attribute is still a 400), and the handler receives the id. Answering a duplicate with 409 (`ApiError.DuplicateId`) is the handler's to do:
 
 ```ts
-Endpoint.operations([Article], { clientId: "optional", errors: [ApiError.DuplicateId] });
+Endpoint.operations([Article], { clientId: "optional", error: [ApiError.DuplicateId] });
 ```
 
 `Atomic.AddOperation`, `Atomic.Operations` and `Atomic.RequestDocument` take the same option, for a request document built by hand.

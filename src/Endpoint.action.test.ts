@@ -26,7 +26,7 @@ class AlreadyPublished extends ApiError.make<AlreadyPublished>()("AlreadyPublish
 
 const ImportPayload = Schema.Struct({ urls: Schema.Array(Schema.String) });
 
-const publish = Endpoint.action(Article, "publish", { errors: [AlreadyPublished] });
+const publish = Endpoint.action(Article, "publish", { error: [AlreadyPublished] });
 
 const Api = HttpApi.make("blog").add(
   Group.make(

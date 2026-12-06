@@ -30,7 +30,7 @@ export const generated = Group.resource(Article);
 export const included = Group.resource(Article, {
   include: true,
   fields: false,
-  errors: [ArticleNotFound],
+  error: [ArticleNotFound],
 });
 export const tuned = Group.resource(Article, { include: true, fields: true, idempotency: true });
 

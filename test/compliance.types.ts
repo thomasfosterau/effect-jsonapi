@@ -31,12 +31,10 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
   status: 404,
 }) {}
 
-// Only `ApiError.make` classes can be declared as an endpoint's errors, so
-// every error body is an error document.
-export const declaredError = Endpoint.get(Article, { errors: [ArticleNotFound] });
-const PlainError = Schema.Struct({ message: Schema.String });
-// rejects: a plain schema is no JSON:API error
-export const plainError = Endpoint.get(Article, { errors: [PlainError] });
+// An endpoint declares `ApiError.make` classes, whose bodies are error
+// documents, one or a list.
+export const declaredError = Endpoint.get(Article, { error: ArticleNotFound });
+export const declaredErrors = Endpoint.get(Article, { error: [ArticleNotFound] });
 
 // A success document holds `data` and never `errors`; an error document the reverse.
 // rejects: no `errors` member beside `data`

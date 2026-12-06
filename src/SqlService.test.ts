@@ -47,14 +47,14 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 const Api = HttpApi.make("blog")
   .add(
     Group.resource(Article, {
-      errors: [NotFound],
+      error: [NotFound],
       page: Query.Page.Offset,
       endpoints: { list: { filter: { author: Schema.optionalKey(Schema.String) } } },
     }),
   )
   .add(
     Group.resource(Person, {
-      errors: [NotFound],
+      error: [NotFound],
       endpoints: { create: false, update: false, delete: false },
       relationships: false,
     }),

@@ -59,7 +59,7 @@ export type FieldsOf<P> = internal.FieldsOf<P>;
 
 /**
  * The error classes a `page` option's strategy declares, which an endpoint
- * taking it adds to its own `errors`; none for bare fields.
+ * taking it adds to its own `error`; none for bare fields.
  *
  * @since 0.25.0
  * @category type-level
@@ -67,15 +67,13 @@ export type FieldsOf<P> = internal.FieldsOf<P>;
 export type ErrorsOf<P> = internal.ErrorsOf<P>;
 
 /**
- * An error class a strategy declares: an `ApiError.make` class.
+ * An error a strategy declares: an `ApiError.make` class or any other error
+ * schema.
  *
  * @since 0.25.0
  * @category models
  */
-export interface ErrorClass {
-  readonly wire: Schema.Top;
-  readonly status: number;
-}
+export type ErrorClass = Schema.Top;
 
 /**
  * The error a strategy's {@link Strategy.resolve} fails with: an instance of
@@ -108,7 +106,7 @@ export interface Request<Fields extends Schema.Struct.Fields> {
  *
  * - `fields` are its `page[*]` query parameters, which an endpoint taking the
  *   strategy as `page` declares.
- * - `errors` and `profiles` are added to the endpoint's own `errors` and
+ * - `errors` and `profiles` are added to the endpoint's own `error` and
  *   `profiles`.
  * - `resolve` turns a decoded request into the `Page` the handler fetches,
  *   filling in defaults and failing with the strategy's errors.

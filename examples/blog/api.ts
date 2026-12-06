@@ -62,7 +62,7 @@ export const articles = Group.make(
   Endpoint.get(Article, {
     include: true,
     fields: true,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // GET /articles?sort=-createdAt&page[offset]=0&page[limit]=10&filter[author]=9
   Endpoint.list(Article, {
@@ -74,20 +74,20 @@ export const articles = Group.make(
   }),
   // POST /articles (payload may carry a client-generated lid; author is required)
   Endpoint.create(Article, {
-    errors: [TitleTaken],
+    error: [TitleTaken],
   }),
   // PATCH /articles/:id (partial attributes)
   Endpoint.update(Article, {
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // DELETE /articles/:id → 204
   Endpoint.delete(Article, {
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // --- Related resource endpoints --------------------------------------------
   // GET /articles/:id/author — the article's author, as a full resource
   Endpoint.related(Article, "author", {
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // GET /articles/:id/comments?page[offset]=0&page[limit]=10&include=author —
   // the paginated comment collection that `relationships.comments.links.related`
@@ -96,7 +96,7 @@ export const articles = Group.make(
     include: true,
     page: Pages,
     meta: PageMeta,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // --- Relationship (linkage) endpoints ---------------------------------------
   // GET /articles/:id/relationships/comments?include=comments.author — comment
@@ -107,7 +107,7 @@ export const articles = Group.make(
   Endpoint.getRelationship(Article, "comments", {
     page: Pages,
     include: true,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // GET /articles/:id/relationships/tags?include=tags&fields[tags]=name — a
   // compound relationship document: the tag identifiers as `data`, the tags
@@ -118,19 +118,19 @@ export const articles = Group.make(
   Endpoint.getRelationship(Article, "tags", {
     include: true,
     fields: true,
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
   // PATCH /articles/:id/relationships/author — replace the author (never null: `one`)
   Endpoint.updateRelationship(Article, "author", {
-    errors: [ArticleNotFound, PersonNotFound],
+    error: [ArticleNotFound, PersonNotFound],
   }),
   // POST /articles/:id/relationships/comments — attach existing comments
   Endpoint.addRelationship(Article, "comments", {
-    errors: [ArticleNotFound, CommentNotFound],
+    error: [ArticleNotFound, CommentNotFound],
   }),
   // DELETE /articles/:id/relationships/comments — detach comments → 204
   Endpoint.removeRelationship(Article, "comments", {
-    errors: [ArticleNotFound],
+    error: [ArticleNotFound],
   }),
 );
 
@@ -158,7 +158,7 @@ export const operations = Group.make(
   "operations",
   // POST /operations with an atomic:operations document
   Endpoint.operations([Article, Comment], {
-    errors: [OperationFailed, PersonNotFound, CommentNotFound, TagNotFound],
+    error: [OperationFailed, PersonNotFound, CommentNotFound, TagNotFound],
   }),
 );
 
