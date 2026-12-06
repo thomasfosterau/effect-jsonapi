@@ -89,7 +89,16 @@ const articles =
 - **Columns.** A row has an `id` column (or `options.id`) and one column per attribute, named by `options.columns`, then a `sqlColumn` annotation on the attribute's schema, then the attribute's own name. A cell holds the attribute's JSON encoding, so a `Schema.Date` is ISO text. A to-one is a column holding the target id (`ToOneStorage`, else the relationship's `key`, else its name); a to-many is a join table (`ToManyStorage`), required for each one.
 - **Reads.** `find` and `findMany` load a batch with one statement per table. `list` turns an equality filter map or a `Filter` grammar tree into a `WHERE` clause with bound parameters, sorts with the id as tie-break, and pages by offset or number with a `COUNT(*)` total. The text operators are case-sensitive, through `instr`/`substr` on SQLite and `strpos`/`left`/`right` elsewhere. A custom operator (`Filter.operator`) needs its SQL in `options.operators`, by name, such as ``{ like: (sql, column, value) => sql`${column} LIKE ${value}` }``.
 - **Writes.** `create` inserts with `RETURNING` and writes join-table members in one transaction; `update`, `delete` and the relationship writes do the same.
-- **Not supported.** Cursor pages and a paged to-many (`related`) die: wrap the service to add them. A SQL error is a defect.
+- **Pagination strategies.** An endpoint paged by a `Pagination` strategy hands the service its resolved page: offset and page-number pages with the strategy's defaults, and cursor pages by keyset in the sort order (a cursor is the id of the item it points at). `invalidCursor` is the failure for a cursor naming no row.
+- **Paginated relationships.** A `Relationship.paginated` relationship's members are paged in SQL from their own table, given a `PaginatedStorage`: the target's table and columns as `make` takes them, and the `owner` that ties a member to the resource, a column of the target's table (`{ column }`) or a join table (`{ table, from, to }`). With no `?sort=`, they come in the relationship's declared `order`. Paging one with no storage dies.
+
+  ```ts skip-type-checking
+  relationships: {
+    comments: { target: { table: "comments" }, owner: { column: "article_id" } },
+  }
+  ```
+
+- **Defects.** A SQL error is a defect.
 
 ## Resolving `included` — one batch per level
 
