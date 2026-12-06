@@ -403,7 +403,11 @@ export const MAX_INCLUDE_DEPTH = 3;
  * @category models
  */
 export interface Options<V = unknown, Targets extends Handlers.IncludeTargets = never> {
-  /** The current request's viewer, as the application's auth layer produced it. */
+  /**
+   * The current request's viewer, as the application's auth layer produced it.
+   * It alone sets `V`: omitted, `capabilities` is handed `undefined`, so its
+   * viewer parameter must accept that.
+   */
   readonly viewer?: V;
   /**
    * Sparse fieldsets keyed by resource `type` to the field names —
@@ -442,7 +446,7 @@ export interface Options<V = unknown, Targets extends Handlers.IncludeTargets = 
    * included alike, keyed by resource rather than by handler, so a compound
    * document mixing families stamps each member honestly. Omit for no stamp.
    */
-  readonly capabilities?: CapabilitiesHook<V>;
+  readonly capabilities?: CapabilitiesHook<NoInfer<V>>;
   /**
    * Whether `included` members are stamped with the {@link capabilities}
    * rule too. Defaults to `true` — every emitted resource, primary and
@@ -466,7 +470,7 @@ export interface Options<V = unknown, Targets extends Handlers.IncludeTargets = 
  * @category models
  */
 export interface CollectionOptions<
-  V = unknown,
+  V = undefined,
   Targets extends Handlers.IncludeTargets = never,
   X extends ResourceLike = never,
 > extends Options<V, Targets> {
@@ -493,7 +497,7 @@ export interface CollectionOptions<
  * @category models
  */
 export interface UnpaginatedCollectionOptions<
-  V = unknown,
+  V = undefined,
   Targets extends Handlers.IncludeTargets = never,
   Self extends string = never,
   M extends Handlers.MetaValue = never,
@@ -853,9 +857,9 @@ const hasAttributes = <A>(
   P.hasProperty(resource, "attributes") && P.isReadonlyObject(resource.attributes);
 
 /** The resource-level transform every emitted resource goes through. */
-const onResourceFor = <V>(
+const onResourceFor = (
   options: Pick<
-    Options<V, Handlers.IncludeTargets>,
+    Options<unknown, Handlers.IncludeTargets>,
     "capabilities" | "capabilitiesOnIncluded" | "viewer" | "fields"
   >,
   primary: ReadonlyArray<ResourceLike>,
@@ -876,8 +880,8 @@ const onResourceFor = <V>(
         (primaryKeys !== undefined && !HashSet.has(primaryKeys, `${resource.type}\0${resource.id}`))
         ? undefined
         : // The viewer is handed to the hook exactly as it was given: an
-          // omitted option is `undefined`, which is then what `V` is.
-          options.capabilities(resourceLike(resource), options.viewer as V),
+          // omitted option is `undefined`, which `V` then admits.
+          options.capabilities(resourceLike(resource), options.viewer),
     ),
   );
   return Handlers.compose(stamp, Handlers.project(options.fields));
@@ -1004,7 +1008,7 @@ export type IncludeError = ApiError.UnsupportedIncludeDepth | ApiError.Unsupport
  */
 export function resource<
   Res extends ResourceLike,
-  V = unknown,
+  V = undefined,
   Targets extends Handlers.IncludeTargets = never,
 >(
   resource: Res,
@@ -1190,7 +1194,7 @@ const paginationLinks = (pagination: Pagination<string>): Handlers.LinksValue =>
  */
 export const collection = <
   Res extends ResourceLike,
-  V = unknown,
+  V = undefined,
   Targets extends Handlers.IncludeTargets = never,
   X extends ResourceLike = never,
   Total extends string = "totalCount",
@@ -1287,7 +1291,7 @@ export const collection = <
  */
 export const unpaginatedCollection = <
   Res extends ResourceLike,
-  V = unknown,
+  V = undefined,
   Targets extends Handlers.IncludeTargets = never,
   Self extends string = never,
   const M extends Handlers.MetaValue = never,
@@ -1338,7 +1342,7 @@ export interface RelationshipInput<Res extends ResourceLike, I extends ResourceL
   /** The relationship key under `parent.relationships`. */
   readonly key: string;
   readonly viewer?: V;
-  readonly capabilities?: CapabilitiesHook<V>;
+  readonly capabilities?: CapabilitiesHook<NoInfer<V>>;
   /** As {@link Options.capabilitiesOnIncluded}: `false` leaves `included` unstamped. */
   readonly capabilitiesOnIncluded?: boolean;
   /**
@@ -1417,7 +1421,7 @@ export interface RelationshipInput<Res extends ResourceLike, I extends ResourceL
  * @since 0.16.0 (`fields` since 0.18.0)
  * @category constructors
  */
-export function relationship<Res extends ResourceLike, I extends ResourceLike = Res, V = unknown>(
+export function relationship<Res extends ResourceLike, I extends ResourceLike = Res, V = undefined>(
   input: RelationshipInput<Res, I, V>,
 ): RelationshipDocument<Res, I>;
 // The implementation is typed over the erased resources: `included` holds the
@@ -1488,7 +1492,7 @@ export function relationship(
  */
 export const edgePage = <
   Res extends ResourceLike,
-  V = unknown,
+  V = undefined,
   Total extends string = "totalCount",
 >(
   segment: string,
