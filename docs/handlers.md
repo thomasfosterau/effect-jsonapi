@@ -56,7 +56,16 @@ const ArticlesLive = ResourceService.layer(Api, "articles", Article, ArticleServ
 ```
 
 - **The service.** A `ResourceService.Service<typeof Article, E, R>` has `find` and, for each endpoint the group declares, the member it calls: `list` (answering a `Page` of items and the unpaged total), `create`, `update`, `delete`, `related` for a to-many it pages itself, and `setRelationship` / `addToRelationship` / `removeFromRelationship`. `findMany` is the batch loader `included` resolution calls; it defaults to `find` per id. Building the layer dies when a member an endpoint calls is missing.
-- **Dispatch.** Every `Endpoint.*` constructor annotates the endpoint with the operation it implements, so `layer` serves a group from `Group.resource` or one assembled with `Group.make`, renamed and re-pathed endpoints included. An endpoint no constructor built (an `Endpoint.action`) is a defect: implement that group with `HttpApiBuilder.group`.
+- **Dispatch.** Every `Endpoint.*` constructor annotates the endpoint with the operation it implements, so `layer` serves a group from `Group.resource` or one assembled with `Group.make`, renamed and re-pathed endpoints included. An endpoint no constructor built (an `Endpoint.action`) is a defect unless the `handlers` option implements it.
+- **Hand-written endpoints.** `handlers` receives the group's `HttpApiBuilder` handlers, as `HttpApiBuilder.group` hands them; every endpoint it handles is left to it, and the rest are served over the service. Use it for actions, and for an endpoint whose `success` is overridden, since the generic handlers answer each endpoint with its default document. What its handlers require joins the layer's requirements.
+
+```ts
+const ArticlesLive = ResourceService.layer(Api, "articles", Article, ArticleService, {
+  handlers: (handlers) =>
+    handlers.handle("publish", ({ params }) => publish(params.id).pipe(Effect.map(Handlers.data))),
+});
+```
+
 - **Errors.** The service fails with the group's own errors, and the layer's type refuses one the group does not declare. The layer never invents a 404: `find` fails with the group's not-found error. `missingTarget` checks every identifier a write carries through the include targets and answers the first missing one with the error it builds.
 - **Reads.** `?include=` goes through the batched walk of [Resolving `included`](#resolving-included--one-batch-per-level) with the service's own loader and the `include` targets; `?fields[TYPE]=` is projected; collections carry offset or number pagination links built from the request's canonical query.
 - **Policy as wrappers.** Authorisation, field visibility and lifecycle hooks wrap a service rather than configure the layer: build a new `Service` from an existing one with `Effect.tap` before a write or `Effect.map` over what a read answers.

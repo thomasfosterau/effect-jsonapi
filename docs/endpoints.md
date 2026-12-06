@@ -611,7 +611,7 @@ const articles = Group.resource(Article, { errors: [ArticleNotFound] }).add(
 );
 ```
 
-`ResourceService.layer` serves only the operations the `Endpoint.*` CRUD and relationship constructors build, so implement a group with actions with `HttpApiBuilder.group`.
+`ResourceService.layer` serves the operations the `Endpoint.*` CRUD and relationship constructors build over the service; implement the actions through its `handlers` option (see [Serving a group from a service](handlers.md#serving-a-group-from-a-service-resourceservice)).
 
 ## Heterogeneous endpoints (search, feeds)
 
