@@ -239,10 +239,13 @@ export interface ReadOnlyConfig<
   readonly listQuery: ListQuery<TQuery>;
   /** The absolute origin the links are built under (`"https://example.test"`). */
   readonly linkBase: Effect.Effect<string, never, RL>;
-  /** The request's viewer, for the capability hook. Omit for none. */
+  /**
+   * The request's viewer, for the capability hook. It alone sets `V`: omitted,
+   * the hook is handed `undefined`, so its viewer parameter must accept that.
+   */
   readonly viewer?: Effect.Effect<V, never, RV>;
   /** The capability rule every emitted resource is stamped with. Omit for no stamp. */
-  readonly capabilities?: Assemble.CapabilitiesHook<V>;
+  readonly capabilities?: Assemble.CapabilitiesHook<NoInfer<V>>;
   /** `false` stamps the primary data only, leaving `included` members unstamped. Defaults to `true`. */
   readonly capabilitiesOnIncluded?: boolean;
   /** Read-through on `get`; write-through and eviction on the writes. */
@@ -514,7 +517,19 @@ export const assertIdMatchesPath = (
 
 const identityTransact: Transact<never, never, never> = (effect) => effect;
 
-const none = Effect.undefined;
+/**
+ * The configured viewer, or `undefined` when none is. `V` is inferred from
+ * the `viewer` option alone (the capability hooks take `NoInfer<V>`), so a
+ * configuration without one has `V = undefined`, which is what this yields.
+ */
+function viewerOf<V, RV>(config: {
+  readonly viewer?: Effect.Effect<V, never, RV>;
+}): Effect.Effect<V, never, RV>;
+function viewerOf(config: {
+  readonly viewer?: Effect.Effect<unknown, never, unknown>;
+}): Effect.Effect<unknown, never, unknown> {
+  return config.viewer ?? Effect.undefined;
+}
 
 /** A numeric member of a decoded list query (its page window), when it has one. */
 const numberMember = <Q>(query: Q, key: "limit" | "offset"): Option.Option<number> => {
@@ -578,7 +593,7 @@ export const readOnly = <
 ): NoInfer<ReadOnlyHandlers<TResource, TId, TQuery, E, R, RV, RL, RC, Targets, Total>> => {
   const { ops, segment, cache, include, capabilities, capabilitiesOnIncluded } = config;
   const maxPageLimit = config.maxPageLimit ?? 100;
-  const viewer = (config.viewer ?? none) as Effect.Effect<V, never, RV>;
+  const viewer = viewerOf(config);
   // Built once per family: `Query.canonicalPairs` returns the encoder-bound
   // function, and nothing about it varies by request.
   const linkPairs = Query.canonicalPairs(config.listQuery);
@@ -758,7 +773,7 @@ export const make = <
   >
 > => {
   const { ops, segment, cache, capabilities, capabilitiesOnIncluded } = config;
-  const viewer = (config.viewer ?? none) as Effect.Effect<V, never, RV>;
+  const viewer = viewerOf(config);
   const transact = (config.transact ?? identityTransact) as Transact<Tx, ET, RT>;
   const hidden = config.hiddenWrite;
   const evict = (id: TId) => (cache === undefined ? Effect.void : cache.delete(id));
@@ -807,15 +822,18 @@ export const make = <
           // Whatever the re-read's failure, the cached entry may now be stale.
           yield* evict(result.id);
           if (hidden !== undefined && isHidden(reread.cause, hidden.when))
-            return committedDocument(hidden.type, result, config.metaNames?.version);
+            return committedDocument(hidden.type, result, config);
           return yield* Effect.failCause(reread.cause);
         }
         if (cache !== undefined) yield* cache.set(result.id, reread.value);
-        return yield* Assemble.resource(reread.value, {
-          ...definedMember("capabilities", capabilities),
-          ...definedMember("capabilitiesOnIncluded", capabilitiesOnIncluded),
-          viewer: yield* viewer,
-        });
+        // No `include` is passed, so the walk can't fail.
+        return yield* Effect.orDie(
+          Assemble.resource(reread.value, {
+            ...definedMember("capabilities", capabilities),
+            ...definedMember("capabilitiesOnIncluded", capabilitiesOnIncluded),
+            viewer: yield* viewer,
+          }),
+        );
       }),
     );
 
@@ -859,25 +877,7 @@ export const make = <
     create,
     update,
     delete: remove,
-  } as CrudHandlers<
-    TCreate,
-    TUpdate,
-    TResource,
-    TId,
-    TQuery,
-    E,
-    R,
-    RW,
-    RV,
-    RL,
-    RC,
-    Targets,
-    Tx,
-    ET,
-    RT,
-    Committed<HType, TId, Version>,
-    Total
-  >;
+  };
 };
 
 /** What a hidden-write rule naming `HType` adds to a write's success: nothing without one. */
@@ -908,17 +908,27 @@ const wireVersion = ({ version }: WriteResult<string>): Option.Option<string | n
       : Option.none();
 
 /** The {@link CommittedDocument} a hidden write answers. */
-const committedDocument = <TId extends string>(
-  type: string,
+function committedDocument<HType extends string, TId extends string, Version extends string>(
+  type: HType,
   result: WriteResult<TId>,
-  versionName = "version",
-): CommittedDocument<string, TId, string> => ({
-  data: Option.match(wireVersion(result), {
-    onNone: () => ({ type, id: result.id }),
-    onSome: (version) => ({ type, id: result.id, meta: { [versionName]: version } }),
-  }),
-  jsonapi: Assemble.JSONAPI_MEMBER,
-});
+  config: { readonly metaNames?: MetaNames<string, Version> },
+): Committed<HType, TId, Version>;
+// The implementation is typed over the erased names: `Version` is inferred from
+// `metaNames.version` alone, so without one it is the default `"version"`.
+function committedDocument(
+  type: string,
+  result: WriteResult<string>,
+  config: { readonly metaNames?: MetaNames<string, string> },
+): CommittedDocument<string, string, string> {
+  const versionName = config.metaNames?.version ?? "version";
+  return {
+    data: Option.match(wireVersion(result), {
+      onNone: () => ({ type, id: result.id }),
+      onSome: (version) => ({ type, id: result.id, meta: { [versionName]: version } }),
+    }),
+    jsonapi: Assemble.JSONAPI_MEMBER,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // §7.4 related-resource fetch
@@ -963,7 +973,7 @@ export interface RelatedConfig<
   readonly listQuery?: ListQuery<unknown>;
   readonly linkBase: Effect.Effect<string, never, RL>;
   readonly viewer?: Effect.Effect<V, never, RV>;
-  readonly capabilities?: Assemble.CapabilitiesHook<V>;
+  readonly capabilities?: Assemble.CapabilitiesHook<NoInfer<V>>;
   /** `false` stamps the primary data only, leaving `included` members unstamped. Defaults to `true`. */
   readonly capabilitiesOnIncluded?: boolean;
   /** The to-many page size when the caller names none. Defaults to `50`. */
@@ -1081,7 +1091,7 @@ export const related = <
   E | Assemble.IncludeError | Handlers.IncludeTargetError<Targets>,
   R | RV | RL | Handlers.IncludeTargetServices<Targets>
 >) => {
-  const viewer = (config.viewer ?? none) as Effect.Effect<V, never, RV>;
+  const viewer = viewerOf(config);
   const capabilities = {
     ...definedMember("capabilities", config.capabilities),
     ...definedMember("capabilitiesOnIncluded", config.capabilitiesOnIncluded),
