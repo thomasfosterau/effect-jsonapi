@@ -1,5 +1,12 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.28.0
+
+### Minor Changes
+
+- 3bd6f97: A capability hook's viewer type now comes from the `viewer` option alone, in `Assemble` and in `ResourceHandlers.readOnly`, `make` and `related`. Without a `viewer`, the hook is handed `undefined`, as it always was at runtime, and its viewer parameter must now accept that: a hook typed `(resource, viewer: Admin)` no longer compiles without a `viewer`. Give the parameter as `viewer?: Admin`, or pass a `viewer`. The viewer type parameter defaults to `undefined` throughout.
+- ec7d82e: `ResourceService.layer` and `ResourceService.operationsLayer` pass `missingTarget` the identifier's JSON pointer in the request as a second argument, for the error's `source.pointer`. `operationsLayer` no longer checks the linkage of a relationship `remove` operation, since removing an absent member succeeds, and `ResourceService.writes` given a service value now infers no build error or requirement when written inline in the list.
+
 ## 0.27.0
 
 ### Minor Changes
