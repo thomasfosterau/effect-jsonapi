@@ -10,6 +10,7 @@ import * as ApiError from "./ApiError.js";
 import * as Conformance from "./Conformance.js";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
+import * as JsonApiConfig from "./JsonApiConfig.js";
 import * as Middleware from "./Middleware.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
@@ -252,7 +253,7 @@ describe("ResourceService.layer", () => {
 });
 
 // A fresh in-process server: the blog over new in-memory stores.
-const live = Effect.fn("live")(function* () {
+const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApiConfig.strict) {
   const peopleLive = yield* ResourceService.memory(Person, {
     notFound: (id) => new PersonNotFound({ id }),
     initial: people,
@@ -279,11 +280,11 @@ const live = Effect.fn("live")(function* () {
       },
     ),
     ResourceService.layer(Api, "people", Person, peopleLive),
-  ).pipe(Layer.provideMerge(Middleware.layer));
+  ).pipe(Layer.provideMerge(Middleware.layer), Layer.provide(JsonApiConfig.layer(policy)));
 });
 
-const failedRules = (options: Conformance.Options) =>
-  Effect.flatMap(live(), (layer) =>
+const failedRules = (options: Conformance.Options, policy?: JsonApiConfig.Policy) =>
+  Effect.flatMap(live(policy), (layer) =>
     // SAFETY: `layer` and `Middleware.layer` provide every service the router
     // needs; the platform services `verify` names are never used.
     (
@@ -321,6 +322,19 @@ describe("ResourceService.layer under the conformance kit", () => {
           },
         },
       }),
+      (failed) => expect(failed).toEqual([]),
+    ),
+  );
+
+  // Each of these is a choice the specification leaves to the server, so the
+  // spec tier holds under it too. (`unknownQueryParameters: "ignore"` is not:
+  // §Query Parameters requires the 400.)
+  it.effect("passes every spec read rule under the permissive policies", () =>
+    Effect.map(
+      failedRules(
+        {},
+        JsonApiConfig.make({ acceptWithoutJsonApi: "serve", unknownFieldsetMembers: "ignore" }),
+      ),
       (failed) => expect(failed).toEqual([]),
     ),
   );

@@ -149,6 +149,7 @@ import { clientIdPayload, directTargets, memberNames } from "./Resource.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
+import { EndpointExtensions } from "./internal/extensions.js";
 import { errorsOf as pageErrors, profilesOf as pageProfiles } from "./internal/pagination.js";
 
 // The name relationship `name` of `resource` carries on the wire, and so in
@@ -3825,10 +3826,10 @@ export const collectionAction = <
  * declares (a 204 when no operation returns data).
  *
  * Spec-compliant clients send the JSON:API media type with the
- * `ext="https://jsonapi.org/ext/atomic"` parameter — provide the
- * content-negotiation middleware via
- * `Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })` so those
- * requests are accepted.
+ * `ext="https://jsonapi.org/ext/atomic"` parameter. The endpoint declares the
+ * extension as its own ({@link withExtensions}), so the content-negotiation
+ * middleware accepts those requests here and nowhere else, with no
+ * api-wide `extensions` option.
  *
  * The default request document does not support client-generated ids: an
  * `add` operation carrying a `data.id` is answered with 403 Forbidden,
@@ -3974,10 +3975,42 @@ export const operations = <
         error: wires(options?.errors),
       },
     )
+      .annotate(EndpointExtensions, [Atomic.EXTENSION_URI])
       .middleware(ContentNegotiation)
       .middleware(SchemaErrors),
     options?.idempotency,
   );
+
+/**
+ * Declares JSON:API extensions an endpoint supports on top of the api-wide
+ * ones (`JsonApiConfig`'s / `Middleware.layerWith`'s `extensions`): the
+ * content-negotiation middleware accepts a `Content-Type` or `Accept` naming
+ * them on this endpoint alone, and answers 415 / 406 elsewhere.
+ * {@link operations} declares the atomic extension this way. Repeated calls
+ * replace the endpoint's list.
+ *
+ * @example
+ * ```ts
+ * import { Schema } from "effect"
+ * import { Endpoint, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ *
+ * // an extension of the api's own, served by `POST /articles` only
+ * const create = Endpoint.withExtensions(Endpoint.create(Article), ["https://example.com/ext/bulk"])
+ * console.log(create.path)
+ * // → /articles
+ * ```
+ *
+ * @since 0.25.0
+ * @category combinators
+ */
+export const withExtensions = <E extends HttpApiEndpoint.Top>(
+  endpoint: E,
+  extensions: ReadonlyArray<string>,
+): E =>
+  // SAFETY: `annotate` returns the same endpoint type with one more annotation.
+  endpoint.annotate(EndpointExtensions, extensions) as E;
 
 // ---------------------------------------------------------------------------
 // resource — generate an entire endpoint set from a resource definition

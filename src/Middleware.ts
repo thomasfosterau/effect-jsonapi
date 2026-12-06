@@ -138,10 +138,13 @@ import {
   admitsNoValue,
   definesMembers,
   type Family,
+  fieldsetType,
+  fieldsetValues,
   isFamily,
   isFamilyMember,
 } from "./internal/vocabulary.js";
 import { isMemberName } from "./internal/memberName.js";
+import { EndpointExtensions } from "./internal/extensions.js";
 import { errorResponse, SERVER_ERROR } from "./ServerErrors.js";
 import { someMember } from "./internal/members.js";
 import {
@@ -149,6 +152,7 @@ import {
   defaults,
   JsonApiConfig,
   type SparseFieldsets,
+  type UnknownFieldsetMembers,
   type UnknownQueryParameters,
 } from "./JsonApiConfig.js";
 import { render } from "./internal/json.js";
@@ -808,6 +812,24 @@ export interface SchemaErrorsOptions extends QueryParameterOptions, VaryOptions 
    * @since 0.23.0
    */
   readonly sparseFieldsets?: SparseFieldsets;
+  /**
+   * What the middleware does with a sparse fieldset the endpoint cannot
+   * honour as written.
+   *
+   * - `"reject"` (the default): an unknown field name in `fields[TYPE]`, or a
+   *   `fields[TYPE]` for a type the endpoint never returns, is a 400 naming
+   *   it.
+   * - `"ignore"`: the unknown names are dropped before the query is decoded
+   *   (a fieldset left with none selects no fields), and so is a
+   *   `fields[TYPE]` for a type the endpoint never returns. An endpoint that
+   *   declares no sparse fieldsets at all still answers every `fields[TYPE]`
+   *   with the 400: it would answer with fields the request excludes.
+   *
+   * Falls back to `JsonApiConfig.unknownFieldsetMembers`.
+   *
+   * @since 0.25.0
+   */
+  readonly unknownFieldsetMembers?: UnknownFieldsetMembers;
 }
 
 /**
@@ -1217,12 +1239,21 @@ export const contentNegotiationLayer = (
         acceptWithoutJsonApi: options?.acceptWithoutJsonApi ?? config.acceptWithoutJsonApi,
         varyAccept: options?.varyAccept ?? config.varyAccept,
       };
-      return Effect.fnUntraced(function* (httpEffect) {
+      return Effect.fnUntraced(function* (httpEffect, { endpoint }) {
         const request = yield* HttpServerRequest;
         // Registered before anything can fail, so a 406 / 415, a handler's
         // error and a success all carry it.
         yield* registerVaryAccept(resolved.varyAccept !== false);
-        const error = yield* Effect.sync(() => negotiate(request.headers, resolved)).pipe(
+        // The api's extensions, and those the endpoint declares as its own.
+        const own = Context.getOption(endpoint.annotations, EndpointExtensions);
+        const negotiated = Option.match(own, {
+          onNone: () => resolved,
+          onSome: (extensions) => ({
+            ...resolved,
+            extensions: Arr.dedupe([...(resolved.extensions ?? []), ...extensions]),
+          }),
+        });
+        const error = yield* Effect.sync(() => negotiate(request.headers, negotiated)).pipe(
           Effect.tap((error) =>
             Effect.annotateCurrentSpan(
               Option.match(error, {
@@ -1562,6 +1593,7 @@ export const schemaErrorsLayer = (options?: SchemaErrorsOptions): Layer.Layer<Sc
         checkLinkage: options?.checkLinkage ?? config.checkLinkage,
         varyAccept: options?.varyAccept ?? config.varyAccept,
         sparseFieldsets: options?.sparseFieldsets ?? config.sparseFieldsets,
+        unknownFieldsetMembers: options?.unknownFieldsetMembers ?? config.unknownFieldsetMembers,
       }),
     ),
   );
@@ -1575,7 +1607,39 @@ interface SchemaErrorsPolicy {
   readonly checkLinkage: boolean;
   readonly varyAccept: boolean;
   readonly sparseFieldsets: SparseFieldsets;
+  readonly unknownFieldsetMembers: UnknownFieldsetMembers;
 }
+
+// The request's query parameters with every sparse fieldset the endpoint can
+// honour narrowed to the names it declares, and every `fields[TYPE]` it
+// can't dropped: `unknownFieldsetMembers: "ignore"`. An endpoint that
+// declares no fieldset keeps them all, for the 400.
+const honouredFieldsets = (
+  endpoint: HttpApiEndpoint.Top,
+  declared: ReadonlyArray<string>,
+  params: typeof ParsedSearchParams.Service,
+): typeof ParsedSearchParams.Service => {
+  const query = endpoint.query;
+  if (query === undefined || !Arr.some(declared, (name) => Option.isSome(fieldsetType(name)))) {
+    return params;
+  }
+  return R.filterMap(params, (value, name) =>
+    Option.match(fieldsetType(name), {
+      onNone: () => Result.succeed(value),
+      onSome: (type) =>
+        !declared.includes(name)
+          ? Result.failVoid
+          : Option.match(fieldsetValues(query.ast, type), {
+              onNone: () => Result.succeed(value),
+              onSome: (known) => {
+                const narrow = (one: string) =>
+                  Arr.filter(one.split(","), (field) => known.includes(field)).join(",");
+                return Result.succeed(P.isString(value) ? narrow(value) : Arr.map(value, narrow));
+              },
+            }),
+    }),
+  );
+};
 
 const schemaErrorsMiddleware = ({
   allowedQueryParameters,
@@ -1583,12 +1647,22 @@ const schemaErrorsMiddleware = ({
   checkLinkage,
   varyAccept,
   sparseFieldsets,
+  unknownFieldsetMembers,
 }: SchemaErrorsPolicy): typeof SchemaErrors.Service =>
   // Untraced: the middleware's span surface is `Span.schemaError` alone.
-  Effect.fnUntraced(function* (httpEffect, { endpoint }) {
+  Effect.fnUntraced(function* (requested, { endpoint }) {
     yield* registerVaryAccept(varyAccept);
     const declared = declaredFor(endpoint);
-    const params = yield* ParsedSearchParams;
+    const received = yield* ParsedSearchParams;
+    const params =
+      unknownFieldsetMembers === "ignore" && Option.isSome(declared)
+        ? honouredFieldsets(endpoint, declared.value, received)
+        : received;
+    // The handler decodes the narrowed query, when there is one.
+    const httpEffect =
+      params === received
+        ? requested
+        : Effect.provideService(requested, ParsedSearchParams, params);
     if (Option.isSome(declared)) {
       const rejected = rejectQueryParameters(
         R.keys(params),

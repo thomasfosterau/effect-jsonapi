@@ -718,7 +718,7 @@ const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers) =>
     })))
 ```
 
-Because the extension uses the JSON:API media type with an `ext` parameter, provide the middleware with the extension declared:
+The extension uses the JSON:API media type with an `ext` parameter. `Endpoint.operations` declares it as the endpoint's own, so the content-negotiation middleware accepts it on `/operations` and refuses it (415 / 406) everywhere else, with no option. `Endpoint.withExtensions(endpoint, uris)` declares an extension on any other endpoint the same way. A client that sends the `ext` parameter on every request (`Client.make(Api, { extensions: [Atomic.EXTENSION_URI] })`) needs the api to support it everywhere, so declare it api-wide too:
 
 ```ts
 Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] }));

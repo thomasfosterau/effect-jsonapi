@@ -140,6 +140,7 @@ const HTTP_TIER = [
   "internal/define.ts",
   "internal/erasedService.ts",
   "internal/errorMeta.ts",
+  "internal/extensions.ts",
   "internal/httpMedia.ts",
   "internal/linkRoutes.ts",
   "internal/linkage.ts",
