@@ -570,3 +570,28 @@ assertType<SuccessOf<SparseGroupTracks>>(projected);
 assertType<
   HasFields<Extract<SparseGroupEndpoints, { readonly identifier: "curatorRelationship" }>>
 >(false);
+
+// ---------------------------------------------------------------------------
+// The linkage-answering relationship writes take the same options
+// ---------------------------------------------------------------------------
+
+// Off: no query declared, the plain linkage document.
+export const addPlain = Endpoint.addRelationship(Playlist, "tracks");
+assertType<HasIncluded<typeof addPlain>>(false);
+assertType<Equals<HttpApiEndpoint.Query<typeof addPlain>, never>>(true);
+
+export const addTracks = Endpoint.addRelationship(Playlist, "tracks", {
+  include: true,
+  fields: true,
+});
+assertType<Equals<IncludeOf<typeof addTracks>, ReadonlyArray<"tracks" | "tracks.artist">>>(true);
+assertType<HasIncluded<typeof addTracks>>(true);
+assertType<SuccessOf<typeof addTracks>>(Handlers.linkage(trackIds, { included: [artist] }));
+
+export const updateCurator = Endpoint.updateRelationship(Playlist, "curator", { include: true });
+assertType<Equals<IncludeOf<typeof updateCurator>, ReadonlyArray<"curator" | "curator.label">>>(
+  true,
+);
+assertType<Equals<IncludedOf<typeof updateCurator>, typeof Artist.Type | typeof Label.Type>>(true);
+// @ts-expect-error `include` is rooted at the relationship: a sibling's path is not one
+Endpoint.updateRelationship(Playlist, "curator", { include: { paths: ["tracks"] } });
