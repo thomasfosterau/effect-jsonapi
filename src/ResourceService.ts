@@ -17,6 +17,7 @@ import type * as Ordering from "effect/Ordering";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import type * as Schema from "effect/Schema";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -266,6 +267,13 @@ export interface LayerOptions<Targets extends Handlers.IncludeTargets, NE = neve
    * the service's job.
    */
   readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue) => NE;
+  /**
+   * The top-level `jsonapi` object every document the layer answers with
+   * carries, e.g. `Document.v1_1`. Omitted by default.
+   *
+   * @since 0.26.0
+   */
+  readonly jsonapi?: Handlers.JsonApiObjectValue;
 }
 
 /**
@@ -520,6 +528,8 @@ interface Wiring {
   readonly service: ErasedService;
   readonly targets: Handlers.IncludeTargets;
   readonly options: LayerOptions<Handlers.IncludeTargets, unknown>;
+  // The path of each relationship's related endpoint the group declares.
+  readonly related: R.ReadonlyRecord<string, string>;
 }
 
 // The `included` member of a read's document: absent without `?include=`.
@@ -541,6 +551,9 @@ const includedFor =
     );
 
 const project = (query: ReadQuery) => Handlers.project(query.fields);
+
+// The `jsonapi` member of every document, when the layer was given one.
+const versionOf = ({ options }: Wiring) => definedMember("jsonapi", options.jsonapi);
 
 const caller =
   (service: ErasedService) =>
@@ -585,6 +598,7 @@ const resourceHandler = (
 ): Handler => {
   const { endpoint, service } = wiring;
   const included = includedFor(wiring);
+  const version = versionOf(wiring);
   const call = caller(service);
   const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
     get: ({ params, query }) =>
@@ -592,6 +606,7 @@ const resourceHandler = (
         Effect.map(included(value, query), (members) =>
           Handlers.data(value, {
             ...members,
+            ...version,
             self: pathFor(endpoint, value.id),
             onResource: project(query),
           }),
@@ -603,6 +618,7 @@ const resourceHandler = (
           Effect.map(included(page.items, paged), (members) =>
             Handlers.collection(page.items, {
               ...members,
+              ...version,
               ...pagedMembers(endpoint.path, endpoint, paged, Option.some(page)),
               onResource: project(paged),
             }),
@@ -617,7 +633,7 @@ const resourceHandler = (
         ),
         (value) => {
           const self = `${endpoint.path}/${encodeURIComponent(value.id)}`;
-          return Handlers.data({ ...value, links: { self } }, { self });
+          return Handlers.data({ ...value, links: { self } }, { ...version, self });
         },
       ),
     update: ({ params, payload }) =>
@@ -626,7 +642,7 @@ const resourceHandler = (
           checked(wiring, payloadIdentifiers(payload.data)),
           call("update")(params.id, payload.data),
         ),
-        (value) => Handlers.data(value, { self: pathFor(endpoint, value.id) }),
+        (value) => Handlers.data(value, { ...version, self: pathFor(endpoint, value.id) }),
       ),
     delete: ({ params }) => call("delete")(params.id),
   };
@@ -641,6 +657,7 @@ const relationshipHandler = (
 ): Handler => {
   const { endpoint, resource, service, targets } = wiring;
   const included = includedFor(wiring);
+  const version = versionOf(wiring);
   const call = caller(service);
   const descriptor = Option.fromUndefinedOr(resource.relationships[relationship]);
   const inline = Option.exists(descriptor, Relationship.isLinkable);
@@ -668,15 +685,42 @@ const relationshipHandler = (
             query,
           })),
         );
+  // The `included` member of a linkage document: its include paths are
+  // rooted at the relationship, so its name is the members themselves.
+  const rooted = (items: ReadonlyArray<Value>, query: ReadQuery) =>
+    Option.match(Option.fromUndefinedOr(query.include), {
+      onNone: () => Effect.succeed({}),
+      onSome: (paths) => {
+        const prefix = `${relationship}.`;
+        const own = Arr.some(paths, (path) => path === relationship || path.startsWith(prefix));
+        const further = Arr.filterMap(paths, (path) =>
+          path.startsWith(prefix) ? Result.succeed(path.slice(prefix.length)) : Result.failVoid,
+        );
+        return Effect.map(
+          Handlers.resolveIncluded(items, Option.some(further), targets, wiring.options.resolve),
+          (resolved) => ({
+            included: [...(own ? items : []), ...Option.getOrElse(resolved, () => [])],
+          }),
+        );
+      },
+    });
+  const relatedLink = (id: string) =>
+    Option.match(R.get(wiring.related, relationship), {
+      onNone: () => ({}),
+      onSome: (path) => ({ related: path.replace(":id", encodeURIComponent(id)) }),
+    });
   const linkageDocument = (id: string, request: ListQuery) =>
     Effect.flatMap(page(id, request), (members) =>
-      Effect.map(included(members.items, members.query), (compound) =>
-        Handlers.linkage(members.linkage, {
+      Effect.map(rooted(members.items, members.query), (compound) => {
+        const paged = pagedMembers(pathFor(endpoint, id), endpoint, members.query, members.served);
+        return Handlers.linkage(members.linkage, {
           ...compound,
-          ...pagedMembers(pathFor(endpoint, id), endpoint, members.query, members.served),
+          ...version,
+          ...paged,
+          links: { ...paged.links, ...relatedLink(id) },
           onResource: project(members.query),
-        }),
-      ),
+        });
+      }),
     );
 
   const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
@@ -686,11 +730,13 @@ const relationshipHandler = (
           toOne
             ? Handlers.data(Option.getOrNull(Arr.head(members.items)), {
                 ...compound,
+                ...version,
                 self: pathFor(endpoint, params.id),
                 onResource: project(query),
               })
             : Handlers.collection(members.items, {
                 ...compound,
+                ...version,
                 ...pagedMembers(
                   pathFor(endpoint, params.id),
                   endpoint,
@@ -871,6 +917,20 @@ export function layer(
           () => ({}),
         ),
       );
+      const related = R.fromEntries(
+        Arr.filterMap(endpoints, (endpoint) =>
+          Result.fromOption(
+            Option.flatMap(Context.getOption(endpoint.annotations, Operation), (operation) =>
+              P.isTagged(operation, "related") &&
+              "relationship" in operation &&
+              operation.type === resource.type
+                ? Option.some([operation.relationship, endpoint.path] as const)
+                : Option.none(),
+            ),
+            () => undefined,
+          ),
+        ),
+      );
       const targets: Handlers.IncludeTargets = {
         ...options?.include,
         [resource.type]: includeTarget(resolved),
@@ -890,6 +950,7 @@ export function layer(
                 service: resolved,
                 targets,
                 options: options ?? {},
+                related,
               }),
             { concurrency: "unbounded" },
           );

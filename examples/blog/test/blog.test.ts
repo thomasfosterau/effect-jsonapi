@@ -457,7 +457,10 @@ layer(Provided, { buildPerTest: true })((it) => {
         expect(document.data).toEqual(
           sampleComments.map((comment) => ({ type: "comments", id: comment.id })),
         );
-        expect(document.links?.self).toBe("/articles/1/relationships/comments");
+        // `self` is the page served, as the `Pages` strategy spells it.
+        expect(document.links?.self).toBe(
+          "/articles/1/relationships/comments?page[offset]=0&page[limit]=2",
+        );
         expect(document.links?.related).toBe("/articles/1/comments");
         expect(document.meta?.total).toBe(2);
       }),
@@ -531,7 +534,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             readonly slug?: string;
           }>();
           expect(compound.included).toEqual([sampleTag]);
-          expect(compound.links?.self).toBe("/articles/1/relationships/tags");
+          expect(compound.links?.self).toBe("/articles/1/relationships/tags?include=tags");
         }),
     );
 

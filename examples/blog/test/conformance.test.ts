@@ -24,11 +24,10 @@ import { BlogLive, discardArticle } from "../handlers.js";
 /**
  * The rules this example is known to break, each with the issue tracking it.
  * Remove an entry when its issue is fixed; the test will tell you to. The read
- * rules are clean: the handlers of the reads that declare `fields`
- * (`GET /articles/:id`, `/search` and `GET /articles/:id/relationships/tags`)
- * project `?fields[TYPE]=` with `onResource: Handlers.project(query.fields)`
- * and stamp `jsonapi: Document.v1_1` on every `Handlers.data` / `collection` /
- * `linkage` document (the `Atomic.results` answer carries none). The write
+ * rules are clean: `ResourceService.layer` projects `?fields[TYPE]=` on the
+ * article reads and stamps `jsonapi: Document.v1_1` on their documents, and
+ * the `/search` handler does both itself (the `Atomic.results` answer carries
+ * no `jsonapi`). The write
  * rules are clean too: a resource object of another `type` is answered with
  * 409, and a client-generated id that `Endpoint.create` or an atomic `add`
  * does not support with 403.

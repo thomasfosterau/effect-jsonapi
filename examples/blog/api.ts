@@ -3,9 +3,10 @@
  * query parameters and JSON:API error documents — composed into a vanilla
  * `HttpApi`.
  */
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpApi } from "effect/http-api";
-import { Endpoint, Group, Query } from "@thomasfosterau/effect-jsonapi";
+import { Endpoint, Group, Pagination, Query } from "@thomasfosterau/effect-jsonapi";
 import {
   ArticleNotFound,
   CommentNotFound,
@@ -29,50 +30,30 @@ export const PageMeta = Schema.Struct({
 export type PageMeta = typeof PageMeta.Type;
 
 /**
- * Offset/limit pagination capped at 100 rows — a shared DoS guard.
- *
- * `Query.Page.offset(...)` is the bounded, configurable variant of the
- * `Query.Page.Offset` constant; defining it once and reusing it keeps the cap
- * (and the `page[offset]` / `page[limit]` keys) consistent across every
- * paginated endpoint, so the input and the emitted pagination links can't drift.
+ * Offset/limit pagination capped at 100 rows — a shared DoS guard — as a
+ * `Pagination` strategy. Defined once and reused, it keeps the cap and the
+ * `page[offset]` / `page[limit]` keys consistent across every paginated
+ * article endpoint. `ResourceService.layer` resolves each request's page
+ * through it for the service, and writes the pagination links and
+ * `meta.total` from what the service served.
  */
-export const Pagination = Query.Page.offset({ maxLimit: 100 });
-
-// ---------------------------------------------------------------------------
-// Paginated query schemas
-// ---------------------------------------------------------------------------
-//
-// Each paginated endpoint's query schema is built once, here, and shared with
-// its handler, which spells the pagination links from it:
-// `Handlers.offsetPaginationLinks(path, page, total, { query:
-// Query.canonicalPairs(ArticlesQuery)(query) })`. A link's query and the query
-// the endpoint decodes then come from one schema, so `next` is the same
-// `sort` / `filter` / `include` / `fields` on the next page. A list endpoint
-// takes the schema as its `query`; the related and search endpoints take no
-// `query` override, so they are handed the same options object the schema is
-// built from and derive the identical schema.
-
-const articlesQueryOptions = {
-  include: true,
-  sort: ["createdAt", "title"],
-  page: Pagination,
-  filter: { author: Schema.optionalKey(Schema.String) },
-} as const;
-/** The query `GET /articles` decodes. */
-export const ArticlesQuery = Query.schema(Article, articlesQueryOptions);
-
-const articleCommentsQueryOptions = { include: true, page: Pagination } as const;
-/** The query `GET /articles/:id/comments` decodes. */
-export const ArticleCommentsQuery = Query.schema(Comment, articleCommentsQueryOptions);
+export const Pages = Pagination.make({
+  ...Pagination.offset({ maxLimit: 100 }),
+  meta: (_, served) => Option.some({ total: served.total }),
+});
 
 const searchResources = [Article, Person] as const;
 const searchQueryOptions = {
   filter: { q: Schema.String },
   include: true,
   fields: true,
-  page: Pagination,
+  page: Query.Page.offset({ maxLimit: 100 }),
 } as const;
-/** The query `GET /search` decodes. */
+/**
+ * The query `GET /search` decodes, shared with its hand-written handler,
+ * which spells the pagination links from it: `next` is then the same
+ * `filter` / `include` / `fields` on the next page.
+ */
 export const SearchQuery = Query.schema(searchResources, searchQueryOptions);
 
 export const articles = Group.make(
@@ -85,8 +66,10 @@ export const articles = Group.make(
   }),
   // GET /articles?sort=-createdAt&page[offset]=0&page[limit]=10&filter[author]=9
   Endpoint.list(Article, {
-    ...articlesQueryOptions,
-    query: ArticlesQuery,
+    include: true,
+    sort: ["createdAt", "title"],
+    page: Pages,
+    filter: { author: Schema.optionalKey(Schema.String) },
     meta: PageMeta,
   }),
   // POST /articles (payload may carry a client-generated lid; author is required)
@@ -110,7 +93,8 @@ export const articles = Group.make(
   // the paginated comment collection that `relationships.comments.links.related`
   // points at
   Endpoint.related(Article, "comments", {
-    ...articleCommentsQueryOptions,
+    include: true,
+    page: Pages,
     meta: PageMeta,
     errors: [ArticleNotFound],
   }),
@@ -121,7 +105,7 @@ export const articles = Group.make(
   // no include path of the article, but on its own relationship endpoint its
   // name and the paths rooted at it are legal.
   Endpoint.getRelationship(Article, "comments", {
-    page: Pagination,
+    page: Pages,
     include: true,
     errors: [ArticleNotFound],
   }),
