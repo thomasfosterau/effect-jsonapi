@@ -690,6 +690,29 @@ const operations = Group.make(
 const Api = HttpApi.make("blog").add(articles).add(operations);
 ```
 
+### One operation per write (`Group.operations`)
+
+Most apis want the atomic endpoint to accept exactly the writes their REST endpoints accept, one at a time. `Group.operations` derives it from the groups instead of a list of resources:
+
+```ts
+const articles = Group.resource(Article, {
+  error: [ArticleNotFound],
+  endpoints: { delete: { atomic: false } }, // served over REST only
+});
+const comments = Group.resource(Comment);
+
+const Api = HttpApi.make("blog")
+  .add(articles)
+  .add(comments)
+  .add(Group.operations([articles, comments])); // POST /operations
+```
+
+Each write endpoint, counted by the `Endpoint.*` constructor that built it (so a renamed or re-pathed one still counts), contributes one operation: `create` an `add` with the same `clientId`, `update` an `update`, `delete` a `remove`, and `updateRelationship` / `addRelationship` / `removeRelationship` the relationship's `update` / `add` / `remove`. The payload's operation union is derived at the type level too, and the endpoint declares the errors of every write it corresponds to besides its own `error`.
+
+Leave a write out with `atomic: false`, on its constructor or in `Group.resource`'s config (`relationships: { tags: { remove: { atomic: false } } }`), and a whole resource by leaving its group out. `Endpoint.operations(resources)` stays for an atomic endpoint chosen by hand.
+
+### The operations of a resource
+
 Like everything else, the operations a resource supports are **derived** from its definition — `Atomic.operationsFor(Article)` exposes them as a named record of schemas:
 
 | Derived operation | Wire form |

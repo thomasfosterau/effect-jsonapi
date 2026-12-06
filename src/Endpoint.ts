@@ -105,7 +105,7 @@ import {
   relationshipSelf,
   resourceSelf,
 } from "./internal/linkRoutes.js";
-import { Operation } from "./internal/operation.js";
+import { AtomicOperation, Operation } from "./internal/operation.js";
 import { PathIdentified, ServedTypes } from "./internal/servedTypes.js";
 import { ContentNegotiation, CreatedLocation, SchemaErrors } from "./Middleware.js";
 import * as Query from "./Query.js";
@@ -202,6 +202,101 @@ export type Wires<Errors extends ErrorOption> = Errors extends ReadonlyArray<inf
  * @category models
  */
 export type Override<Derived, S> = S | ((derived: Derived) => S);
+
+// ---------------------------------------------------------------------------
+// Atomic correspondence
+// ---------------------------------------------------------------------------
+
+/**
+ * The atomic operation a write endpoint corresponds to: what
+ * `Group.operations` accepts in `atomic:operations` for it. `create` is an
+ * `add` (with its `clientId`), `update` an `update`, `delete` a `remove`, and
+ * a relationship write the relationship's `update`, `add` or `remove`.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export type AtomicCorrespondence =
+  | {
+      readonly op: "add";
+      readonly resource: Any;
+      readonly clientId: false | ClientIdPresence;
+    }
+  | { readonly op: "update" | "remove"; readonly resource: Any }
+  | {
+      readonly op: "update" | "add" | "remove";
+      readonly resource: Any;
+      readonly relationship: string;
+    };
+
+/**
+ * The type-only member that marks a write endpoint with the atomic operation
+ * it corresponds to, which `Group.operations` derives its payload from. It is
+ * never present at runtime.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export interface Corresponds<C extends AtomicCorrespondence> {
+  readonly "~effect-jsonapi/atomic"?: C;
+}
+
+/**
+ * A write endpoint's type, marked with its atomic operation unless it was
+ * built with `atomic: false`.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type Corresponding<E, Atomic extends boolean, C extends AtomicCorrespondence> = [
+  Atomic,
+] extends [false]
+  ? E
+  : E & Corresponds<C>;
+
+/**
+ * The `atomic` option of the write constructors.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface AtomicOption<Atomic extends boolean = boolean> {
+  /**
+   * Whether `Group.operations` accepts this write as an atomic operation.
+   * Defaults to `true`, so the atomic endpoint corresponds 1:1 with the
+   * api's writes; pass `false` for a write served over REST alone. Pass a
+   * literal: a `boolean` the compiler can't narrow counts as `true` in the
+   * operations endpoint's type.
+   *
+   * @since 0.27.0
+   */
+  readonly atomic?: Atomic;
+}
+
+// Marks an endpoint with its atomic operation: the annotation
+// `Group.operations` reads, and the type-only member its type reads.
+const corresponding = <
+  E extends HttpApiEndpoint.Top,
+  Atomic extends boolean,
+  C extends AtomicCorrespondence,
+>(
+  built: E,
+  options: AtomicOption<Atomic> & {
+    readonly error?: ErrorOption;
+    readonly errors?: ErrorOption;
+  } = {},
+  correspondence: C,
+): Corresponding<E, Atomic, C> =>
+  // SAFETY: `annotate` returns the same endpoint with one more annotation;
+  // the marker it gains is a type-only optional member.
+  cast<HttpApiEndpoint.Top, Corresponding<E, Atomic, C>>(
+    options.atomic === false
+      ? built
+      : built.annotate(AtomicOperation, {
+          ...correspondence,
+          errors: Arr.ensure(options.error ?? options.errors ?? []),
+        }),
+  );
 
 // Resolves an `Override`: the default when absent, a function of it, or the
 // replacement. A schema class is a function too, so a schema is checked first.
@@ -1486,144 +1581,150 @@ export const create = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
-    /** Override the success document's `meta` schema. */
-    readonly meta?: DocMeta;
-    /**
-     * Enable `?include=` on the response, as {@link get} takes it: `POST
-     * /articles?include=author` answers with the created resource and its
-     * author in one round trip. The default success document's `included`
-     * then admits every resource a legal path reaches. Off by default, so
-     * `include` is a 400.
-     *
-     * @since 0.23.0
-     */
-    readonly include?: Include;
-    /**
-     * Enable `?fields[TYPE]=` sparse fieldsets on the response, as
-     * {@link get} takes it; the handler projects with
-     * `Handlers.project(query.fields)`.
-     *
-     * @since 0.23.0
-     */
-    readonly fields?: Fields;
-    /**
-     * Override the query schema the `include` / `fields` options compose, or
-     * declare one on a write that has none; a function of the derived query
-     * extends it.
-     *
-     * @since 0.23.0
-     */
-    readonly query?: Override<
-      DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields>,
-      QuerySchema
-    >;
-    /**
-     * Override the request payload schema. Defaults to the resource's
-     * `createPayload` (the JSON:API envelope); pass `resource.createInput` for
-     * the flat command-input shape, or any schema of your own. A function of
-     * the derived payload extends it instead (since 0.23.0).
-     */
-    readonly payload?: Override<
-      DefaultCreatePayload<Type, Attributes, Rels, Meta, IdSchema, ClientId>,
-      Payload
-    >;
-    /**
-     * The media type the request payload is registered under, which the router
-     * matches a request's `Content-Type` against. Defaults to
-     * `application/vnd.api+json`; pass `"application/json"` for a host that
-     * negotiates §6 upstream and relabels dispatched writes.
-     *
-     * @since 0.11.0
-     */
-    readonly payloadMediaType?: string;
-    /**
-     * Accept a client-generated `data.id` (JSON:API 1.1 §Client-Generated
-     * IDs): `"optional"` or `"required"`, decoded with the resource's `Id`
-     * schema (`Resource.clientIdPayload`). Defaults to `false`, which
-     * answers a `data.id` with 403. Ignored when `payload` is given. Answer
-     * a taken id with `ApiError.DuplicateId` (409).
-     *
-     * @since 0.23.0
-     */
-    readonly clientId?: ClientId;
-    /**
-     * Override the success document schema. Defaults to the resource's
-     * `document()` (which `meta` then tunes); pass a wire variant of the
-     * resource, or any schema of your own — it is served as
-     * `application/vnd.api+json`, at the same status as the default. A
-     * function of the derived document extends it instead (since 0.23.0). A
-     * list of {@link Responses} declares several, served as given: a 201
-     * document and `HttpApiSchema.NoContent` for a create that answers 204
-     * when it accepted a client-generated id unchanged (since 0.23.0).
-     *
-     * @since 0.10.0
-     */
-    readonly success?: Override<
-      DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, DocMeta, Include, Fields>,
-      Success
-    >;
-    /**
-     * The success status. Defaults to 201 — the spec's recommendation for a
-     * creation answering with the created resource — whether or not `success`
-     * is given. Pass 200 for an api whose creations answer with it.
-     *
-     * @since 0.11.0
-     */
-    readonly status?: number;
-    /**
-     * Declare the `Idempotency-Key` request header and honour it: `true` to
-     * accept a key, `"required"` to insist on one. Off by default. Opting in
-     * attaches `Idempotency.Middleware`, so the api cannot be built without an
-     * `Idempotency.layer(store)`.
-     *
-     * @since 0.15.0
-     */
-    readonly idempotency?: Idem;
-  },
+  options?: AtomicOption<Atomic> &
+    CommonOptions<Name, Path, Errors, Params, Headers> & {
+      /** Override the success document's `meta` schema. */
+      readonly meta?: DocMeta;
+      /**
+       * Enable `?include=` on the response, as {@link get} takes it: `POST
+       * /articles?include=author` answers with the created resource and its
+       * author in one round trip. The default success document's `included`
+       * then admits every resource a legal path reaches. Off by default, so
+       * `include` is a 400.
+       *
+       * @since 0.23.0
+       */
+      readonly include?: Include;
+      /**
+       * Enable `?fields[TYPE]=` sparse fieldsets on the response, as
+       * {@link get} takes it; the handler projects with
+       * `Handlers.project(query.fields)`.
+       *
+       * @since 0.23.0
+       */
+      readonly fields?: Fields;
+      /**
+       * Override the query schema the `include` / `fields` options compose, or
+       * declare one on a write that has none; a function of the derived query
+       * extends it.
+       *
+       * @since 0.23.0
+       */
+      readonly query?: Override<
+        DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields>,
+        QuerySchema
+      >;
+      /**
+       * Override the request payload schema. Defaults to the resource's
+       * `createPayload` (the JSON:API envelope); pass `resource.createInput` for
+       * the flat command-input shape, or any schema of your own. A function of
+       * the derived payload extends it instead (since 0.23.0).
+       */
+      readonly payload?: Override<
+        DefaultCreatePayload<Type, Attributes, Rels, Meta, IdSchema, ClientId>,
+        Payload
+      >;
+      /**
+       * The media type the request payload is registered under, which the router
+       * matches a request's `Content-Type` against. Defaults to
+       * `application/vnd.api+json`; pass `"application/json"` for a host that
+       * negotiates §6 upstream and relabels dispatched writes.
+       *
+       * @since 0.11.0
+       */
+      readonly payloadMediaType?: string;
+      /**
+       * Accept a client-generated `data.id` (JSON:API 1.1 §Client-Generated
+       * IDs): `"optional"` or `"required"`, decoded with the resource's `Id`
+       * schema (`Resource.clientIdPayload`). Defaults to `false`, which
+       * answers a `data.id` with 403. Ignored when `payload` is given. Answer
+       * a taken id with `ApiError.DuplicateId` (409).
+       *
+       * @since 0.23.0
+       */
+      readonly clientId?: ClientId;
+      /**
+       * Override the success document schema. Defaults to the resource's
+       * `document()` (which `meta` then tunes); pass a wire variant of the
+       * resource, or any schema of your own — it is served as
+       * `application/vnd.api+json`, at the same status as the default. A
+       * function of the derived document extends it instead (since 0.23.0). A
+       * list of {@link Responses} declares several, served as given: a 201
+       * document and `HttpApiSchema.NoContent` for a create that answers 204
+       * when it accepted a client-generated id unchanged (since 0.23.0).
+       *
+       * @since 0.10.0
+       */
+      readonly success?: Override<
+        DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, DocMeta, Include, Fields>,
+        Success
+      >;
+      /**
+       * The success status. Defaults to 201 — the spec's recommendation for a
+       * creation answering with the created resource — whether or not `success`
+       * is given. Pass 200 for an api whose creations answer with it.
+       *
+       * @since 0.11.0
+       */
+      readonly status?: number;
+      /**
+       * Declare the `Idempotency-Key` request header and honour it: `true` to
+       * accept a key, `"required"` to insist on one. Off by default. Opting in
+       * attaches `Idempotency.Middleware`, so the api cannot be built without an
+       * `Idempotency.layer(store)`.
+       *
+       * @since 0.15.0
+       */
+      readonly idempotency?: Idem;
+    },
 ) =>
-  Idempotency.applied(
-    endpoint("POST")(
-      identifierOr("create", options) as Name,
-      (options?.path ?? `/${resource.type}`) as Path,
-      {
-        params: extraParams(options),
-        // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-        query: Option.getOrUndefined(
-          writeQuery(resource, options as WriteQueryOptions),
-        ) as QuerySchema,
-        headers: withHeaders(options),
-        payload: asMediaType(
-          override(
-            Option.fromUndefinedOr(options?.payload),
-            () =>
-              // SAFETY: `defaultCreatePayload` builds the schema `DefaultCreatePayload` names.
-              defaultCreatePayload(resource, options?.clientId) as never,
-          ) as Payload,
-          options?.payloadMediaType ?? MEDIA_TYPE,
-        ),
-        success: served(
-          override(
-            Option.fromUndefinedOr(options?.success),
-            () => defaultDocument(resource, "document", options) as never,
-          ) as Success,
-          profilesOf(options),
-          options?.status ?? 201,
-        ),
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "create", type: resource.type })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors)
-      // Before `Idempotency.applied`, so inside its middleware: the recorded
-      // 201 carries `Location`, and a replay returns it.
-      .middleware(CreatedLocation)
-      // `SchemaErrors` answers a `data.type` of another type with 409.
-      .annotate(ServedTypes, [resource.type]),
-    options?.idempotency,
+  corresponding(
+    Idempotency.applied(
+      endpoint("POST")(
+        identifierOr("create", options) as Name,
+        (options?.path ?? `/${resource.type}`) as Path,
+        {
+          params: extraParams(options),
+          // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
+          query: Option.getOrUndefined(
+            writeQuery(resource, options as WriteQueryOptions),
+          ) as QuerySchema,
+          headers: withHeaders(options),
+          payload: asMediaType(
+            override(
+              Option.fromUndefinedOr(options?.payload),
+              () =>
+                // SAFETY: `defaultCreatePayload` builds the schema `DefaultCreatePayload` names.
+                defaultCreatePayload(resource, options?.clientId) as never,
+            ) as Payload,
+            options?.payloadMediaType ?? MEDIA_TYPE,
+          ),
+          success: served(
+            override(
+              Option.fromUndefinedOr(options?.success),
+              () => defaultDocument(resource, "document", options) as never,
+            ) as Success,
+            profilesOf(options),
+            options?.status ?? 201,
+          ),
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, { _tag: "create", type: resource.type })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors)
+        // Before `Idempotency.applied`, so inside its middleware: the recorded
+        // 201 carries `Location`, and a replay returns it.
+        .middleware(CreatedLocation)
+        // `SchemaErrors` answers a `data.type` of another type with 409.
+        .annotate(ServedTypes, [resource.type]),
+      options?.idempotency,
+    ),
+    options,
+    { op: "add", resource, clientId: (options?.clientId ?? false) as ClientId },
   );
 
 // ---------------------------------------------------------------------------
@@ -1728,133 +1829,139 @@ export const update = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
-    /** Override the success document's `meta` schema. */
-    readonly meta?: DocMeta;
-    /**
-     * Enable `?include=` on the response, as {@link get} takes it: `POST
-     * /articles?include=author` answers with the created resource and its
-     * author in one round trip. The default success document's `included`
-     * then admits every resource a legal path reaches. Off by default, so
-     * `include` is a 400.
-     *
-     * @since 0.23.0
-     */
-    readonly include?: Include;
-    /**
-     * Enable `?fields[TYPE]=` sparse fieldsets on the response, as
-     * {@link get} takes it; the handler projects with
-     * `Handlers.project(query.fields)`.
-     *
-     * @since 0.23.0
-     */
-    readonly fields?: Fields;
-    /**
-     * Override the query schema the `include` / `fields` options compose, or
-     * declare one on a write that has none; a function of the derived query
-     * extends it.
-     *
-     * @since 0.23.0
-     */
-    readonly query?: Override<
-      DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields>,
-      QuerySchema
-    >;
-    /**
-     * Override the request payload schema. Defaults to the resource's
-     * `updatePayload` (the JSON:API envelope); pass `resource.updateInput` for
-     * the flat command-input shape, or any schema of your own. A function of
-     * the derived payload extends it instead (since 0.23.0).
-     */
-    readonly payload?: Override<
-      Resource<Type, Attributes, Rels, Meta, IdSchema>["updatePayload"],
-      Payload
-    >;
-    /**
-     * The media type the request payload is registered under, which the router
-     * matches a request's `Content-Type` against. Defaults to
-     * `application/vnd.api+json`; pass `"application/json"` for a host that
-     * negotiates §6 upstream and relabels dispatched writes.
-     *
-     * @since 0.11.0
-     */
-    readonly payloadMediaType?: string;
-    /**
-     * Override the success document schema. Defaults to the resource's
-     * `document()` (which `meta` then tunes); pass a wire variant of the
-     * resource, or any schema of your own — it is served as
-     * `application/vnd.api+json`. A function of the derived document extends
-     * it instead (since 0.23.0). A list of {@link Responses} declares several,
-     * served as given: a 200 document and `HttpApiSchema.NoContent` for an
-     * update that answers 204 when the server changed nothing else (since
-     * 0.23.0).
-     *
-     * @since 0.10.0
-     */
-    readonly success?: Override<
-      DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, DocMeta, Include, Fields>,
-      Success
-    >;
-    /**
-     * The success status. Defaults to 200 — the status `HttpApi` gives a
-     * success schema carrying a body — whether or not `success` is given.
-     *
-     * @since 0.11.0
-     */
-    readonly status?: number;
-    /**
-     * Declare the `Idempotency-Key` request header and honour it: `true` to
-     * accept a key, `"required"` to insist on one. Off by default. Opting in
-     * attaches `Idempotency.Middleware`, so the api cannot be built without an
-     * `Idempotency.layer(store)`.
-     *
-     * @since 0.15.0
-     */
-    readonly idempotency?: Idem;
-  },
+  options?: AtomicOption<Atomic> &
+    CommonOptions<Name, Path, Errors, Params, Headers> & {
+      /** Override the success document's `meta` schema. */
+      readonly meta?: DocMeta;
+      /**
+       * Enable `?include=` on the response, as {@link get} takes it: `POST
+       * /articles?include=author` answers with the created resource and its
+       * author in one round trip. The default success document's `included`
+       * then admits every resource a legal path reaches. Off by default, so
+       * `include` is a 400.
+       *
+       * @since 0.23.0
+       */
+      readonly include?: Include;
+      /**
+       * Enable `?fields[TYPE]=` sparse fieldsets on the response, as
+       * {@link get} takes it; the handler projects with
+       * `Handlers.project(query.fields)`.
+       *
+       * @since 0.23.0
+       */
+      readonly fields?: Fields;
+      /**
+       * Override the query schema the `include` / `fields` options compose, or
+       * declare one on a write that has none; a function of the derived query
+       * extends it.
+       *
+       * @since 0.23.0
+       */
+      readonly query?: Override<
+        DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields>,
+        QuerySchema
+      >;
+      /**
+       * Override the request payload schema. Defaults to the resource's
+       * `updatePayload` (the JSON:API envelope); pass `resource.updateInput` for
+       * the flat command-input shape, or any schema of your own. A function of
+       * the derived payload extends it instead (since 0.23.0).
+       */
+      readonly payload?: Override<
+        Resource<Type, Attributes, Rels, Meta, IdSchema>["updatePayload"],
+        Payload
+      >;
+      /**
+       * The media type the request payload is registered under, which the router
+       * matches a request's `Content-Type` against. Defaults to
+       * `application/vnd.api+json`; pass `"application/json"` for a host that
+       * negotiates §6 upstream and relabels dispatched writes.
+       *
+       * @since 0.11.0
+       */
+      readonly payloadMediaType?: string;
+      /**
+       * Override the success document schema. Defaults to the resource's
+       * `document()` (which `meta` then tunes); pass a wire variant of the
+       * resource, or any schema of your own — it is served as
+       * `application/vnd.api+json`. A function of the derived document extends
+       * it instead (since 0.23.0). A list of {@link Responses} declares several,
+       * served as given: a 200 document and `HttpApiSchema.NoContent` for an
+       * update that answers 204 when the server changed nothing else (since
+       * 0.23.0).
+       *
+       * @since 0.10.0
+       */
+      readonly success?: Override<
+        DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, DocMeta, Include, Fields>,
+        Success
+      >;
+      /**
+       * The success status. Defaults to 200 — the status `HttpApi` gives a
+       * success schema carrying a body — whether or not `success` is given.
+       *
+       * @since 0.11.0
+       */
+      readonly status?: number;
+      /**
+       * Declare the `Idempotency-Key` request header and honour it: `true` to
+       * accept a key, `"required"` to insist on one. Off by default. Opting in
+       * attaches `Idempotency.Middleware`, so the api cannot be built without an
+       * `Idempotency.layer(store)`.
+       *
+       * @since 0.15.0
+       */
+      readonly idempotency?: Idem;
+    },
 ) =>
-  Idempotency.applied(
-    endpoint("PATCH")(
-      identifierOr("update", options) as Name,
-      (options?.path ?? `/${resource.type}/:id`) as Path,
-      {
-        params: withParams({ id: resource.Id }, options),
-        // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-        query: Option.getOrUndefined(
-          writeQuery(resource, options as WriteQueryOptions),
-        ) as QuerySchema,
-        headers: withHeaders(options),
-        payload: asMediaType(
-          override(
-            Option.fromUndefinedOr(options?.payload),
-            () => resource.updatePayload,
-          ) as Payload,
-          options?.payloadMediaType ?? MEDIA_TYPE,
+  corresponding(
+    Idempotency.applied(
+      endpoint("PATCH")(
+        identifierOr("update", options) as Name,
+        (options?.path ?? `/${resource.type}/:id`) as Path,
+        {
+          params: withParams({ id: resource.Id }, options),
+          // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
+          query: Option.getOrUndefined(
+            writeQuery(resource, options as WriteQueryOptions),
+          ) as QuerySchema,
+          headers: withHeaders(options),
+          payload: asMediaType(
+            override(
+              Option.fromUndefinedOr(options?.payload),
+              () => resource.updatePayload,
+            ) as Payload,
+            options?.payloadMediaType ?? MEDIA_TYPE,
+          ),
+          success: served(
+            override(
+              Option.fromUndefinedOr(options?.success),
+              () => defaultDocument(resource, "document", options) as never,
+            ) as Success,
+            profilesOf(options),
+            options?.status,
+          ),
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, { _tag: "update", type: resource.type })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors)
+        // `SchemaErrors` answers a `data.type` of another type with 409, and,
+        // for the resource's own payload, a `data.id` other than `:id`; a
+        // `payload` override's id is the application's.
+        .annotate(ServedTypes, [resource.type])
+        .pipe((endpoint) =>
+          options?.payload === undefined ? endpoint.annotate(PathIdentified, "id") : endpoint,
         ),
-        success: served(
-          override(
-            Option.fromUndefinedOr(options?.success),
-            () => defaultDocument(resource, "document", options) as never,
-          ) as Success,
-          profilesOf(options),
-          options?.status,
-        ),
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "update", type: resource.type })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors)
-      // `SchemaErrors` answers a `data.type` of another type with 409, and,
-      // for the resource's own payload, a `data.id` other than `:id`; a
-      // `payload` override's id is the application's.
-      .annotate(ServedTypes, [resource.type])
-      .pipe((endpoint) =>
-        options?.payload === undefined ? endpoint.annotate(PathIdentified, "id") : endpoint,
-      ),
-    options?.idempotency,
+      options?.idempotency,
+    ),
+    options,
+    { op: "update", resource },
   );
 
 // ---------------------------------------------------------------------------
@@ -1938,52 +2045,58 @@ const deleteEndpoint = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
-    /**
-     * Override the success response schema. Defaults to
-     * `HttpApiSchema.NoContent` (204, empty body); pass the resource's
-     * `document()` for a soft delete that answers with the tombstone
-     * resource, or any schema of your own — it is served as
-     * `application/vnd.api+json`.
-     */
-    readonly success?: Success;
-    /**
-     * The success status. Defaults to 204 for the no-content default, 200 for
-     * a `success` override.
-     */
-    readonly status?: number;
-    /**
-     * Declare the `Idempotency-Key` request header and honour it: `true` to
-     * accept a key, `"required"` to insist on one. Off by default. Opting in
-     * attaches `Idempotency.Middleware`, so the api cannot be built without an
-     * `Idempotency.layer(store)`.
-     *
-     * @since 0.15.0
-     */
-    readonly idempotency?: Idem;
-  },
+  options?: AtomicOption<Atomic> &
+    CommonOptions<Name, Path, Errors, Params, Headers> & {
+      /**
+       * Override the success response schema. Defaults to
+       * `HttpApiSchema.NoContent` (204, empty body); pass the resource's
+       * `document()` for a soft delete that answers with the tombstone
+       * resource, or any schema of your own — it is served as
+       * `application/vnd.api+json`.
+       */
+      readonly success?: Success;
+      /**
+       * The success status. Defaults to 204 for the no-content default, 200 for
+       * a `success` override.
+       */
+      readonly status?: number;
+      /**
+       * Declare the `Idempotency-Key` request header and honour it: `true` to
+       * accept a key, `"required"` to insist on one. Off by default. Opting in
+       * attaches `Idempotency.Middleware`, so the api cannot be built without an
+       * `Idempotency.layer(store)`.
+       *
+       * @since 0.15.0
+       */
+      readonly idempotency?: Idem;
+    },
 ) =>
-  Idempotency.applied(
-    endpoint("DELETE")(
-      identifierOr("delete", options) as Name,
-      (options?.path ?? `/${resource.type}/:id`) as Path,
-      {
-        params: withParams({ id: resource.Id }, options),
-        headers: withHeaders(options),
-        success: noContentSuccess(
-          Option.fromUndefinedOr(options?.success),
-          profilesOf(options),
-          options?.status,
-        ) as Success,
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "delete", type: resource.type })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  corresponding(
+    Idempotency.applied(
+      endpoint("DELETE")(
+        identifierOr("delete", options) as Name,
+        (options?.path ?? `/${resource.type}/:id`) as Path,
+        {
+          params: withParams({ id: resource.Id }, options),
+          headers: withHeaders(options),
+          success: noContentSuccess(
+            Option.fromUndefinedOr(options?.success),
+            profilesOf(options),
+            options?.status,
+          ) as Success,
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, { _tag: "delete", type: resource.type })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    options,
+    { op: "remove", resource },
   );
 
 export type {
@@ -3538,10 +3651,12 @@ export const updateRelationship = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
+  options?: AtomicOption<Atomic> &
+    CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem> &
     RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
@@ -3557,35 +3672,43 @@ export const updateRelationship = <
   const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
   const success = reading.success;
 
-  return Idempotency.applied(
-    endpoint("PATCH")(
-      (options?.identifier ??
-        options?.name ??
-        `update${capitalize(name)}Relationship`) as EndpointName,
-      (options?.path ??
-        `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
-      {
-        params: withParams({ id: resource.Id }, options),
-        // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
-        query: Option.getOrUndefined(
-          relationshipWriteQuery(reading, options?.fields),
-        ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-        headers: withHeaders(options),
-        payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-        // SAFETY: `Success` is inferred from `options.success` when one is
-        // passed, and otherwise defaults to the linkage document built here.
-        success: served(
-          (options?.success ?? success) as Success,
-          profilesOf(options),
-          options?.status,
-        ),
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "updateRelationship", type: resource.type, relationship: name })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return corresponding(
+    Idempotency.applied(
+      endpoint("PATCH")(
+        (options?.identifier ??
+          options?.name ??
+          `update${capitalize(name)}Relationship`) as EndpointName,
+        (options?.path ??
+          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        {
+          params: withParams({ id: resource.Id }, options),
+          // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
+          query: Option.getOrUndefined(
+            relationshipWriteQuery(reading, options?.fields),
+          ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
+          headers: withHeaders(options),
+          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+          // SAFETY: `Success` is inferred from `options.success` when one is
+          // passed, and otherwise defaults to the linkage document built here.
+          success: served(
+            (options?.success ?? success) as Success,
+            profilesOf(options),
+            options?.status,
+          ),
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, {
+          _tag: "updateRelationship",
+          type: resource.type,
+          relationship: name,
+        })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    options,
+    { op: "update", resource, relationship: name },
   );
 };
 
@@ -3670,10 +3793,12 @@ export const addRelationship = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
+  options?: AtomicOption<Atomic> &
+    CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem> &
     RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
@@ -3689,34 +3814,38 @@ export const addRelationship = <
   const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
   const success = reading.success;
 
-  return Idempotency.applied(
-    endpoint("POST")(
-      (options?.identifier ??
-        options?.name ??
-        `add${capitalize(name)}Relationship`) as EndpointName,
-      (options?.path ??
-        `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
-      {
-        params: withParams({ id: resource.Id }, options),
-        // SAFETY: as in `updateRelationship`.
-        query: Option.getOrUndefined(
-          relationshipWriteQuery(reading, options?.fields),
-        ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-        headers: withHeaders(options),
-        payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-        // SAFETY: as in `updateRelationship`.
-        success: served(
-          (options?.success ?? success) as Success,
-          profilesOf(options),
-          options?.status,
-        ),
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "addRelationship", type: resource.type, relationship: name })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return corresponding(
+    Idempotency.applied(
+      endpoint("POST")(
+        (options?.identifier ??
+          options?.name ??
+          `add${capitalize(name)}Relationship`) as EndpointName,
+        (options?.path ??
+          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        {
+          params: withParams({ id: resource.Id }, options),
+          // SAFETY: as in `updateRelationship`.
+          query: Option.getOrUndefined(
+            relationshipWriteQuery(reading, options?.fields),
+          ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
+          headers: withHeaders(options),
+          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+          // SAFETY: as in `updateRelationship`.
+          success: served(
+            (options?.success ?? success) as Success,
+            profilesOf(options),
+            options?.status,
+          ),
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, { _tag: "addRelationship", type: resource.type, relationship: name })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    options,
+    { op: "add", resource, relationship: name },
   );
 };
 
@@ -3788,10 +3917,12 @@ export const removeRelationship = <
   const Idem extends Idempotency.Option = false,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
+  options?: AtomicOption<Atomic> &
+    CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem>,
 ) => {
   type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
@@ -3802,29 +3933,37 @@ export const removeRelationship = <
     data: Schema.Array(target.identifier),
   }) as LinkagePayload<Res, Name>;
 
-  return Idempotency.applied(
-    endpoint("DELETE")(
-      (options?.identifier ??
-        options?.name ??
-        `remove${capitalize(name)}Relationship`) as EndpointName,
-      (options?.path ??
-        `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
-      {
-        params: withParams({ id: resource.Id }, options),
-        headers: withHeaders(options),
-        payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-        success: noContentSuccess(
-          Option.fromUndefinedOr(options?.success),
-          profilesOf(options),
-          options?.status,
-        ) as Success,
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
-      .annotate(Operation, { _tag: "removeRelationship", type: resource.type, relationship: name })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return corresponding(
+    Idempotency.applied(
+      endpoint("DELETE")(
+        (options?.identifier ??
+          options?.name ??
+          `remove${capitalize(name)}Relationship`) as EndpointName,
+        (options?.path ??
+          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        {
+          params: withParams({ id: resource.Id }, options),
+          headers: withHeaders(options),
+          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+          success: noContentSuccess(
+            Option.fromUndefinedOr(options?.success),
+            profilesOf(options),
+            options?.status,
+          ) as Success,
+          error: wires(options?.error ?? options?.errors),
+        },
+      )
+        .annotate(Operation, {
+          _tag: "removeRelationship",
+          type: resource.type,
+          relationship: name,
+        })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    options,
+    { op: "remove", resource, relationship: name },
   );
 };
 
@@ -4118,6 +4257,59 @@ export const collectionAction = <
 // ---------------------------------------------------------------------------
 
 /**
+ * The options {@link operations} and `Group.operations` share: the
+ * endpoint's name, path, errors, success response and idempotency.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface OperationsOptions<
+  Name extends string,
+  Path extends `/${string}`,
+  Errors,
+  DocMeta extends Schema.Top,
+  Idem extends Idempotency.Option,
+  Success extends Responses,
+  Params extends Schema.Struct.Fields = Record<never, never>,
+  Headers extends Schema.Struct.Fields = Record<never, never>,
+> extends CommonOptions<Name, Path, Errors, Params, Headers> {
+  /** Override the result document's `meta` schema. */
+  readonly meta?: DocMeta;
+  /**
+   * Declare the `Idempotency-Key` request header and honour it. One key
+   * covers the **whole** request — the extension's own unit of atomicity —
+   * and replays the whole `atomic:results` document.
+   *
+   * @since 0.15.0
+   */
+  readonly idempotency?: Idem;
+  /**
+   * Override the success response. Defaults to the `atomic:results`
+   * document (200). Pass `HttpApiSchema.NoContent` for an api whose
+   * operations never return data (the extension's 204), or a list of
+   * {@link Responses} — the results document and `HttpApiSchema.NoContent`
+   * — to answer 204 when no operation returned data. A single schema is
+   * served under the atomic media type.
+   *
+   * @since 0.23.0
+   */
+  readonly success?: Success;
+  /**
+   * The success status of a single `success` schema.
+   *
+   * @since 0.23.0
+   */
+  readonly status?: number;
+  /**
+   * The media type the request payload is registered under. Defaults to
+   * `application/vnd.api+json`; see {@link create}'s.
+   *
+   * @since 0.23.0
+   */
+  readonly payloadMediaType?: string;
+}
+
+/**
  * `POST /operations` (path configurable) — the
  * {@link https://jsonapi.org/ext/atomic/ atomic operations extension}: a
  * single request carrying an ordered list of operations — creating, updating
@@ -4144,6 +4336,10 @@ export const collectionAction = <
  * "optional"` (or `"required"`) to accept them, decoded with each resource's
  * `Id` schema; answering a duplicate with 409 (`ApiError.DuplicateId`) is
  * then the handler's to do.
+ *
+ * It accepts every operation of the given resources. For an endpoint that
+ * accepts exactly the operations of the api's write endpoints, one per
+ * write, use `Group.operations`.
  *
  * @example
  * ```ts
@@ -4201,9 +4397,7 @@ export const operations = <
   const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resources: Resources,
-  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
-    /** Override the result document's `meta` schema. */
-    readonly meta?: DocMeta;
+  options?: OperationsOptions<Name, Path, Errors, DocMeta, Idem, Success, Params, Headers> & {
     /**
      * Whether an `add` operation accepts a client-generated `data.id`,
      * decoded with its resource's `Id` schema: `"optional"`, `"required"`, or
@@ -4224,38 +4418,6 @@ export const operations = <
      * @since 0.18.0
      */
     readonly payload?: Payload;
-    /**
-     * Declare the `Idempotency-Key` request header and honour it. One key
-     * covers the **whole** request — the extension's own unit of atomicity —
-     * and replays the whole `atomic:results` document.
-     *
-     * @since 0.15.0
-     */
-    readonly idempotency?: Idem;
-    /**
-     * Override the success response. Defaults to the `atomic:results`
-     * document (200). Pass `HttpApiSchema.NoContent` for an api whose
-     * operations never return data (the extension's 204), or a list of
-     * {@link Responses} — the results document and `HttpApiSchema.NoContent`
-     * — to answer 204 when no operation returned data. A single schema is
-     * served under the atomic media type.
-     *
-     * @since 0.23.0
-     */
-    readonly success?: Success;
-    /**
-     * The success status of a single `success` schema.
-     *
-     * @since 0.23.0
-     */
-    readonly status?: number;
-    /**
-     * The media type the request payload is registered under. Defaults to
-     * `application/vnd.api+json`; see {@link create}'s.
-     *
-     * @since 0.23.0
-     */
-    readonly payloadMediaType?: string;
   },
 ) =>
   Idempotency.applied(
@@ -4438,7 +4600,7 @@ export interface ListConfig<Res extends Any, Meta extends Schema.Top> extends Ge
  * @since 0.1.0
  * @category models
  */
-export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> {
+export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> extends AtomicOption {
   /** The endpoint's identifier within its group (since 0.27.0). */
   readonly identifier?: string;
   /** @deprecated Use `identifier`. */
@@ -4532,7 +4694,7 @@ export interface CreateConfig<Meta extends Schema.Top, Res extends Any = Any> ex
  * @since 0.1.0
  * @category models
  */
-export interface DeleteConfig {
+export interface DeleteConfig extends AtomicOption {
   /** The endpoint's identifier within its group (since 0.27.0). */
   readonly identifier?: string;
   /** @deprecated Use `identifier`. */
@@ -4620,7 +4782,7 @@ export interface RelationshipConfig<Res extends Any = Any, Name extends string =
    *
    * @since 0.25.0
    */
-  readonly remove?: RelationshipWriteOptions<Responses, Idempotency.Option>;
+  readonly remove?: RelationshipWriteOptions<Responses, Idempotency.Option> & AtomicOption;
   readonly include?: boolean;
   readonly fields?: boolean;
   readonly sort?: boolean;
@@ -4657,6 +4819,7 @@ export interface RelationshipConfig<Res extends Any = Any, Name extends string =
  */
 export interface RelationshipWriteConfig<Res extends Any = Any, Name extends string = string>
   extends
+    AtomicOption,
     RelationshipWriteOptions<Responses, Idempotency.Option>,
     RelationshipWriteReadOptions<RelationshipIncludeOption<Res, Name>, boolean> {}
 
@@ -5023,7 +5186,8 @@ type GeneratedCreate<
           >,
           EffIdem<C, GIdem>,
           EffFields<C, "params", GParams>,
-          EffFields<C, "headers", GHeaders>
+          EffFields<C, "headers", GHeaders>,
+          EffAtomic<C>
         >
       >
     : never;
@@ -5083,7 +5247,8 @@ type GeneratedUpdate<
           >,
           EffIdem<C, GIdem>,
           EffFields<C, "params", GParams>,
-          EffFields<C, "headers", GHeaders>
+          EffFields<C, "headers", GHeaders>,
+          EffAtomic<C>
         >
       >
     : never;
@@ -5117,7 +5282,8 @@ type GeneratedDelete<
           EffSuccess<C, HttpApiSchema.NoContent>,
           EffIdem<C, GIdem>,
           EffFields<C, "params", GParams>,
-          EffFields<C, "headers", GHeaders>
+          EffFields<C, "headers", GHeaders>,
+          EffAtomic<C>
         >
       >
     : never;
@@ -5160,6 +5326,9 @@ type RelWriteFields<W> =
   FieldOr<W, "fields", false> extends boolean ? FieldOr<W, "fields", false> : false;
 type RelWriteSuccess<W, Default extends Responses> =
   FieldOr<W, "success", Default> extends infer S ? (S extends Responses ? S : Default) : Default;
+// A generated write's `atomic` option: `true` unless its config sets one.
+type EffAtomic<C> = FieldOr<C, "atomic", true> extends infer A extends boolean ? A : true;
+
 type RelWriteIdem<W> =
   FieldOr<W, "idempotency", false> extends Idempotency.Option
     ? FieldOr<W, "idempotency", false>
@@ -5325,7 +5494,8 @@ type GeneratedRelationships<
                 >,
                 RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>,
                 GParams,
-                GHeaders
+                GHeaders,
+                EffAtomic<RelWriteObject<RelConfigObject<RO, K>, "update">>
               >
             >
         : never;
@@ -5369,7 +5539,8 @@ type GeneratedRelationships<
                 >,
                 RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "add">>,
                 GParams,
-                GHeaders
+                GHeaders,
+                EffAtomic<RelWriteObject<RelConfigObject<RO, K>, "add">>
               >
             >
           | ReturnType<
@@ -5389,7 +5560,8 @@ type GeneratedRelationships<
                 >,
                 RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "remove">>,
                 GParams,
-                GHeaders
+                GHeaders,
+                EffAtomic<RelWriteObject<RelConfigObject<RO, K>, "remove">>
               >
             >
         : never;
@@ -5731,6 +5903,7 @@ const relationshipWriteOpts = (
       status: config.status,
       payloadMediaType: config.payloadMediaType,
       idempotency: config.idempotency,
+      atomic: config.atomic,
       include: config.include,
       fields: config.fields,
     },
@@ -6018,6 +6191,10 @@ export const resource = <
     return idempotency !== undefined ? { idempotency } : {};
   };
 
+  // A write's `atomic` opt-out, absent unless its config sets one.
+  const atomicOpt = (config: R.ReadonlyRecord<string, unknown>): AtomicOption =>
+    P.isBoolean(config.atomic) ? { atomic: config.atomic } : {};
+
   const payloadOpt = (config: R.ReadonlyRecord<string, unknown>) => ({
     ...definedMember("payload", config.payload),
     ...definedMember("payloadMediaType", config.payloadMediaType),
@@ -6041,6 +6218,7 @@ export const resource = <
         ...successOpt(createOp.config),
         ...statusOpt(createOp.config),
         ...idempotencyOpt(createOp.config),
+        ...atomicOpt(createOp.config),
       } as never),
     );
   }
@@ -6054,6 +6232,7 @@ export const resource = <
         ...successOpt(updateOp.config),
         ...statusOpt(updateOp.config),
         ...idempotencyOpt(updateOp.config),
+        ...atomicOpt(updateOp.config),
       } as never),
     );
   }
@@ -6065,6 +6244,7 @@ export const resource = <
         ...successOpt(deleteOp.config),
         ...statusOpt(deleteOp.config),
         ...idempotencyOpt(deleteOp.config),
+        ...atomicOpt(deleteOp.config),
       }),
     );
   }
