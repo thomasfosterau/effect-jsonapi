@@ -391,7 +391,7 @@ export const search = Group.make(
   // GET /search?filter[q]=chai&include=category&page[offset]=0&page[limit]=10
   Endpoint.collection(searchResources, {
     ...searchQueryOptions,
-    name: "search",
+    identifier: "search",
     path: "/search",
     meta: PageMeta,
   }),

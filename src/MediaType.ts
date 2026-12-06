@@ -10,7 +10,9 @@
  *
  * @since 0.15.0
  */
-import type * as Schema from "effect/Schema";
+import { dual } from "effect/Function";
+import * as P from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import { HttpApiSchema } from "effect/http-api";
 import { MEDIA_TYPE } from "./internal/media.js";
 
@@ -56,10 +58,35 @@ import { MEDIA_TYPE } from "./internal/media.js";
  * @since 0.15.0
  * @category combinators
  */
-export const asJsonApi = <S extends Schema.Top>(schema: S, status?: number) => {
-  const body = schema.pipe(HttpApiSchema.asJson({ contentType: MEDIA_TYPE }));
-  return status === undefined ? body : body.pipe(HttpApiSchema.status(status));
-};
+export const asJsonApi: {
+  /**
+   * Data-last, for `pipe`: `schema.pipe(MediaType.asJsonApi({ status: 201 }))`.
+   *
+   * @since 0.27.0
+   */
+  (
+    options?: AsJsonApiOptions,
+  ): <S extends Schema.Top>(schema: S) => S["Rebuild"] | S["Rebuild"]["Rebuild"];
+  <S extends Schema.Top>(schema: S, status?: number): S["Rebuild"] | S["Rebuild"]["Rebuild"];
+} = dual(
+  (args) => Schema.isSchema(args[0]),
+  <S extends Schema.Top>(schema: S, status?: number | AsJsonApiOptions) => {
+    const code = P.isNumber(status) ? status : status?.status;
+    const body = schema.pipe(HttpApiSchema.asJson({ contentType: MEDIA_TYPE }));
+    return code === undefined ? body : body.pipe(HttpApiSchema.status(code));
+  },
+);
+
+/**
+ * Options of {@link asJsonApi}'s data-last form.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface AsJsonApiOptions {
+  /** The HTTP status the schema is answered with, as `HttpApiSchema.status` sets it. */
+  readonly status?: number;
+}
 
 /**
  * Marks a schema as a body at an arbitrary media type.
@@ -98,5 +125,14 @@ export const asJsonApi = <S extends Schema.Top>(schema: S, status?: number) => {
  * @since 0.15.0
  * @category combinators
  */
-export const asMediaType = <S extends Schema.Top>(schema: S, contentType: string) =>
-  schema.pipe(HttpApiSchema.asJson({ contentType }));
+export const asMediaType: {
+  /**
+   * Data-last, for `pipe`: `schema.pipe(MediaType.asMediaType("application/json"))`.
+   *
+   * @since 0.27.0
+   */
+  (contentType: string): <S extends Schema.Top>(schema: S) => S["Rebuild"];
+  <S extends Schema.Top>(schema: S, contentType: string): S["Rebuild"];
+} = dual(2, <S extends Schema.Top>(schema: S, contentType: string): S["Rebuild"] =>
+  schema.pipe(HttpApiSchema.asJson({ contentType })),
+);
