@@ -40,6 +40,16 @@ Endpoint.get(Article, { error: ArticleNotFound });
 Endpoint.delete(Article, { error: [ArticleNotFound, HttpApiError.Forbidden] });
 ```
 
+They also take `params` and `headers` as `HttpApiEndpoint` does, as fields. `params` adds path parameters beside the derived `:id` for a custom `path`. `headers` declares request headers, named in lower case, and is merged with `Idempotency-Key` where `idempotency` is on. Handlers receive both typed, the derived client sends them, and OpenAPI documents them. `Endpoint.resource` and `Group.resource` take both resource-wide and per CRUD endpoint, where the endpoint's replaces the resource-wide one.
+
+```ts skip-type-checking
+Endpoint.get(Article, {
+  path: "/tenants/:tenant/articles/:id",
+  params: { tenant: Schema.String },
+  headers: { "if-none-match": Schema.optionalKey(Schema.String) },
+});
+```
+
 The rest of the error object is optional too. `id` names this occurrence (a correlation or trace id), `links` carries `type` (the kind of error, the way a profile brands its errors) and `about`, and `meta` reshapes the error object's `meta`, which otherwise holds the fields. Give `fromMeta` when the shaped `meta` no longer holds each field under its own name, so a client can still reconstruct the error:
 
 ```ts

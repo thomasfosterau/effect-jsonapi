@@ -338,6 +338,95 @@ const relationshipWriteQuery = (
     ),
   );
 
+/**
+ * An endpoint's path parameters: the ones its operation derives, with the
+ * `params` option's beside them.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type ParamsWith<
+  Derived extends Schema.Struct.Fields,
+  Params extends Schema.Struct.Fields,
+> = Schema.Struct<[keyof Params] extends [never] ? Derived : Params & Derived>;
+
+/**
+ * The path parameters of an endpoint that derives none: the `params`
+ * option's, if any.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type ExtraParams<Params extends Schema.Struct.Fields> = [keyof Params] extends [never]
+  ? never
+  : Schema.Struct<Params>;
+
+/**
+ * An endpoint's request headers: the `headers` option's, with
+ * `Idempotency-Key` where `idempotency` is on.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type HeadersWith<Idem extends Idempotency.Option, Headers extends Schema.Struct.Fields> = [
+  keyof Headers,
+] extends [never]
+  ? Idempotency.HeadersFor<Idem>
+  : Schema.Struct<
+      Headers &
+        ([Idem] extends [false] ? Record<never, never> : Idempotency.HeadersFor<Idem>["fields"])
+    >;
+
+const withParams = <
+  const Derived extends Schema.Struct.Fields,
+  Params extends Schema.Struct.Fields = Record<never, never>,
+>(
+  derived: Derived,
+  options?: { readonly params?: Params },
+): ParamsWith<Derived, Params> =>
+  // The struct of both field sets, the derived ones last: what `ParamsWith` names.
+  cast<Schema.Top, ParamsWith<Derived, Params>>(Schema.Struct({ ...options?.params, ...derived }));
+
+// The given fields, when there are any.
+const someFields = (fields?: Schema.Struct.Fields): Option.Option<Schema.Struct.Fields> =>
+  Option.filter(Option.fromUndefinedOr(fields), (given) => !R.isEmptyRecord(given));
+
+const extraParams = <Params extends Schema.Struct.Fields = Record<never, never>>(options?: {
+  readonly params?: Params;
+}): ExtraParams<Params> =>
+  // No struct where no field is given: the `never` `ExtraParams` names.
+  Option.getOrUndefined(
+    Option.map(someFields(options?.params), (given) => Schema.Struct(given)),
+  ) as ExtraParams<Params>;
+
+const withHeaders = <
+  Idem extends Idempotency.Option = false,
+  Headers extends Schema.Struct.Fields = Record<never, never>,
+>(options?: {
+  readonly idempotency?: Idem;
+  readonly headers?: Headers;
+}): HeadersWith<Idem, Headers> => {
+  const idem = Idempotency.headersFor(options?.idempotency);
+  // The idempotency struct alone, or both field sets in one struct, as
+  // `HeadersWith` names; no struct where neither is given.
+  return Option.getOrUndefined(
+    Option.match(someFields(options?.headers), {
+      onNone: () => idem,
+      onSome: (given) =>
+        Option.some(
+          Schema.Struct({
+            ...given,
+            ...Option.match(idem, {
+              onNone: () => ({}),
+              onSome: (schema) =>
+                cast<Schema.Top, Schema.Struct<Schema.Struct.Fields>>(schema).fields,
+            }),
+          }),
+        ),
+    }),
+  ) as HeadersWith<Idem, Headers>;
+};
+
 const wires = <const Errors extends ErrorOption, Page extends PageOption = never>(
   errors?: Errors,
   page?: Page,
@@ -366,11 +455,33 @@ const wires = <const Errors extends ErrorOption, Page extends PageOption = never
  * @since 0.1.0
  * @category models
  */
-export interface CommonOptions<Name extends string, Path extends `/${string}`, Errors> {
+export interface CommonOptions<
+  Name extends string,
+  Path extends `/${string}`,
+  Errors,
+  Params extends Schema.Struct.Fields = Record<never, never>,
+  Headers extends Schema.Struct.Fields = Record<never, never>,
+> {
   /** Endpoint name within its group. Defaults to the operation name (`"get"`, `"list"`, …). */
   readonly name?: Name;
   /** Route path. Defaults to the conventional JSON:API path for the operation. */
   readonly path?: Path;
+  /**
+   * Path parameters beyond the ones the operation derives (`:id`), for a
+   * custom `path` such as `/tenants/:tenant/articles/:id`: fields, as
+   * `HttpApiEndpoint`'s `params` takes them. The derived ones win a clash.
+   *
+   * @since 0.27.0
+   */
+  readonly params?: Params;
+  /**
+   * Request headers the endpoint decodes (`if-match`, a tenant or locale
+   * header): fields, as `HttpApiEndpoint`'s `headers` takes them, named in
+   * lower case. Merged with `Idempotency-Key` where `idempotency` is on.
+   *
+   * @since 0.27.0
+   */
+  readonly headers?: Headers;
   /**
    * The errors this endpoint can fail with: one error schema or a list, as
    * `HttpApiEndpoint`'s `error` takes them. `ApiError.make` classes answer
@@ -797,9 +908,11 @@ export const get = <
     Include,
     Fields
   >,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /**
      * Enable the `?include=` query parameter: `true` for the resource's graph
      * at depth 2, a `Query.IncludeOptions` object to constrain it, or an
@@ -857,7 +970,8 @@ export const get = <
     (options?.name ?? "get") as Name,
     (options?.path ?? `/${resource.type}/:id`) as Path,
     {
-      params: Schema.Struct({ id: resource.Id }),
+      headers: withHeaders(options),
+      params: withParams({ id: resource.Id }, options),
       query: override(Option.fromUndefinedOr(options?.query), () =>
         Query.schema(
           resource,
@@ -1036,9 +1150,11 @@ export const list = <
     Include,
     Fields
   >,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /**
      * Enable the `?include=` query parameter: `true` for the resource's graph
      * at depth 2, a `Query.IncludeOptions` object to constrain it, or an
@@ -1116,6 +1232,8 @@ export const list = <
     (options?.name ?? "list") as Name,
     (options?.path ?? `/${resource.type}`) as Path,
     {
+      params: extraParams(options),
+      headers: withHeaders(options),
       query: override(Option.fromUndefinedOr(options?.query), () =>
         Query.schema(
           resource,
@@ -1327,9 +1445,11 @@ export const create = <
     Fields
   >,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
     /**
@@ -1430,13 +1550,12 @@ export const create = <
       (options?.name ?? "create") as Name,
       (options?.path ?? `/${resource.type}`) as Path,
       {
+        params: extraParams(options),
         // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
         query: Option.getOrUndefined(
           writeQuery(resource, options as WriteQueryOptions),
         ) as QuerySchema,
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        headers: withHeaders(options),
         payload: asMediaType(
           override(
             Option.fromUndefinedOr(options?.payload),
@@ -1568,9 +1687,11 @@ export const update = <
     Fields
   >,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
     /**
@@ -1660,14 +1781,12 @@ export const update = <
       (options?.name ?? "update") as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
-        params: Schema.Struct({ id: resource.Id }),
+        params: withParams({ id: resource.Id }, options),
         // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
         query: Option.getOrUndefined(
           writeQuery(resource, options as WriteQueryOptions),
         ) as QuerySchema,
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        headers: withHeaders(options),
         payload: asMediaType(
           override(
             Option.fromUndefinedOr(options?.payload),
@@ -1778,9 +1897,11 @@ const deleteEndpoint = <
   const Path extends `/${string}` = `/${Type}/:id`,
   Success extends Responses = HttpApiSchema.NoContent,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /**
      * Override the success response schema. Defaults to
      * `HttpApiSchema.NoContent` (204, empty body); pass the resource's
@@ -1810,10 +1931,8 @@ const deleteEndpoint = <
       (options?.name ?? "delete") as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
-        params: Schema.Struct({ id: resource.Id }),
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        params: withParams({ id: resource.Id }, options),
+        headers: withHeaders(options),
         success: noContentSuccess(
           Option.fromUndefinedOr(options?.success),
           profilesOf(options),
@@ -2267,9 +2386,11 @@ export const polymorphic = <
   const Include extends Query.IncludeOption<Members[number]> = false,
   const Fields extends boolean = false,
   DocMeta extends Schema.Top = typeof AnyMeta,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   family: Family<FamilyName, Members, Base>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /**
      * Enable the `?include=` query parameter (paths span all members'
      * graphs), or an `Include.Surface` over one of them — a declared surface,
@@ -2294,7 +2415,8 @@ export const polymorphic = <
     (options?.name ?? "get") as Name,
     (options?.path ?? `/${family.type}/:id`) as Path,
     {
-      params: Schema.Struct({ id: family.Id }),
+      headers: withHeaders(options),
+      params: withParams({ id: family.Id }, options),
       query: Query.schema(
         family.members as ReadonlyArray<Members[number]>,
         queryConfig(options) as {
@@ -2388,9 +2510,11 @@ export const polymorphicCreate = <
   const Name extends string = "create",
   const Path extends `/${string}` = `/${FamilyName}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   family: Family<FamilyName, Members, Base>,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
     /** The success status. Defaults to 201, as on {@link create}. */
@@ -2401,6 +2525,8 @@ export const polymorphicCreate = <
     (options?.name ?? "create") as Name,
     (options?.path ?? `/${family.type}`) as Path,
     {
+      params: extraParams(options),
+      headers: withHeaders(options),
       payload: asMediaType(
         // SAFETY: `Array.map` over the member tuple keeps its order, so the
         // union's members are the tuple's `createPayload`s, element for element.
@@ -2923,10 +3049,12 @@ export const related = <
   const PageFields extends PageOption = never,
   const FilterFields extends Query.FilterOption = never,
   DocMeta extends Schema.Top = typeof AnyMeta,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors> & {
+  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> & {
     /**
      * Enable the `?include=` query parameter (paths span the *target's*
      * graph). A declared `Include.Surface` over the target also derives this
@@ -2985,7 +3113,8 @@ export const related = <
     (options?.name ?? name) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`) as Path,
     {
-      params: Schema.Struct({ id: resource.Id }),
+      headers: withHeaders(options),
+      params: withParams({ id: resource.Id }, options),
       query: Query.schema(
         target as Target<Res, Name>,
         queryConfig(options) as {
@@ -3128,10 +3257,12 @@ export const getRelationship = <
     Name
   > = false,
   const Fields extends boolean = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors> & {
+  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> & {
     /** Enable `?page[*]=` pagination of the identifier collection (to-many linkage). */
     readonly page?: PageFields;
     /** Override the linkage document's `meta` schema. */
@@ -3173,7 +3304,8 @@ export const getRelationship = <
     (options?.name ?? `${name}Relationship`) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
     {
-      params: Schema.Struct({ id: resource.Id }),
+      headers: withHeaders(options),
+      params: withParams({ id: resource.Id }, options),
       query: Query.schema(
         // SAFETY: `Parameter` is the resource definition `Res` names, and
         // `base` its `RelationshipIncludeBase`. The query is the parent's:
@@ -3367,10 +3499,12 @@ export const updateRelationship = <
     Fields
   >,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors> &
+  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem> &
     RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
@@ -3392,14 +3526,12 @@ export const updateRelationship = <
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
-        params: Schema.Struct({ id: resource.Id }),
+        params: withParams({ id: resource.Id }, options),
         // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
         query: Option.getOrUndefined(
           relationshipWriteQuery(reading, options?.fields),
         ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        headers: withHeaders(options),
         payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
         // SAFETY: `Success` is inferred from `options.success` when one is
         // passed, and otherwise defaults to the linkage document built here.
@@ -3497,10 +3629,12 @@ export const addRelationship = <
     Fields
   >,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors> &
+  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem> &
     RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
@@ -3522,14 +3656,12 @@ export const addRelationship = <
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
-        params: Schema.Struct({ id: resource.Id }),
+        params: withParams({ id: resource.Id }, options),
         // SAFETY: as in `updateRelationship`.
         query: Option.getOrUndefined(
           relationshipWriteQuery(reading, options?.fields),
         ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        headers: withHeaders(options),
         payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
         // SAFETY: as in `updateRelationship`.
         success: served(
@@ -3613,10 +3745,13 @@ export const removeRelationship = <
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   Success extends Responses = HttpApiSchema.NoContent,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: CommonOptions<EndpointName, Path, Errors> & RelationshipWriteOptions<Success, Idem>,
+  options?: CommonOptions<EndpointName, Path, Errors, Params, Headers> &
+    RelationshipWriteOptions<Success, Idem>,
 ) => {
   type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
   const descriptor = descriptorFor(resource, name);
@@ -3632,10 +3767,8 @@ export const removeRelationship = <
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
-        params: Schema.Struct({ id: resource.Id }),
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        params: withParams({ id: resource.Id }, options),
+        headers: withHeaders(options),
         payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
         success: noContentSuccess(
           Option.fromUndefinedOr(options?.success),
@@ -3678,7 +3811,9 @@ export interface ActionOptions<
   Success extends Responses,
   QuerySchema extends Schema.Top,
   Idem extends Idempotency.Option,
-> extends CommonOptions<never, Path, Errors> {
+  Params extends Schema.Struct.Fields = Record<never, never>,
+  Headers extends Schema.Struct.Fields = Record<never, never>,
+> extends CommonOptions<never, Path, Errors, Params, Headers> {
   /** The HTTP method. Defaults to `"POST"`. */
   readonly method?: Method;
   /**
@@ -3821,10 +3956,22 @@ export const action = <
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: ActionOptions<Method, Path, Errors, Payload, Success, QuerySchema, Idem>,
+  options?: ActionOptions<
+    Method,
+    Path,
+    Errors,
+    Payload,
+    Success,
+    QuerySchema,
+    Idem,
+    Params,
+    Headers
+  >,
 ) =>
   Idempotency.applied(
     // SAFETY: every `ActionMethod` takes a body, so the endpoint built as a
@@ -3835,11 +3982,9 @@ export const action = <
         name,
         (options?.path ?? `/${resource.type}/:id/${name}`) as Path,
         {
-          params: Schema.Struct({ id: resource.Id }),
+          params: withParams({ id: resource.Id }, options),
           query: options?.query as QuerySchema,
-          headers: Option.getOrUndefined(
-            Idempotency.headersFor(options?.idempotency),
-          ) as Idempotency.HeadersFor<Idem>,
+          headers: withHeaders(options),
           payload: actionPayload<Payload>(options),
           // SAFETY: `Success` is inferred from `options.success` when one is
           // passed, and otherwise defaults to the resource's document.
@@ -3879,10 +4024,22 @@ export const collectionAction = <
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
   const Idem extends Idempotency.Option = false,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
-  options?: ActionOptions<Method, Path, Errors, Payload, Success, QuerySchema, Idem>,
+  options?: ActionOptions<
+    Method,
+    Path,
+    Errors,
+    Payload,
+    Success,
+    QuerySchema,
+    Idem,
+    Params,
+    Headers
+  >,
 ) =>
   Idempotency.applied(
     // SAFETY: every `ActionMethod` takes a body, so the endpoint built as a
@@ -3893,10 +4050,9 @@ export const collectionAction = <
         name,
         (options?.path ?? `/${resource.type}/${name}`) as Path,
         {
+          params: extraParams(options),
           query: options?.query as QuerySchema,
-          headers: Option.getOrUndefined(
-            Idempotency.headersFor(options?.idempotency),
-          ) as Idempotency.HeadersFor<Idem>,
+          headers: withHeaders(options),
           payload: actionPayload<Payload>(options),
           // SAFETY: `Success` is inferred from `options.success` when one is
           // passed, and otherwise defaults to the resource's document.
@@ -3998,9 +4154,11 @@ export const operations = <
   const ClientId extends false | ClientIdPresence = false,
   Payload extends Schema.Top = Atomic.RequestDocument<Resources[number], ClientId>,
   Success extends Responses = Atomic.ResultDocument<Resources[number], DocMeta>,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
 >(
   resources: Resources,
-  options?: CommonOptions<Name, Path, Errors> & {
+  options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
     /** Override the result document's `meta` schema. */
     readonly meta?: DocMeta;
     /**
@@ -4062,9 +4220,8 @@ export const operations = <
       (options?.name ?? "operations") as Name,
       (options?.path ?? "/operations") as Path,
       {
-        headers: Option.getOrUndefined(
-          Idempotency.headersFor(options?.idempotency),
-        ) as Idempotency.HeadersFor<Idem>,
+        params: extraParams(options),
+        headers: withHeaders(options),
         // SAFETY: `Payload` is inferred from `options.payload` when one is
         // passed, and otherwise defaults to the `Atomic.RequestDocument` built here.
         payload: asMediaType(
@@ -4162,6 +4319,10 @@ export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
+  readonly params?: Schema.Struct.Fields;
+  /** Request headers the endpoint decodes (since 0.27.0). */
+  readonly headers?: Schema.Struct.Fields;
   /**
    * Enable `?include=`. `true` legalises the resource's whole relationship
    * graph to a depth of 2; a `Query.IncludeOptions` object constrains that to
@@ -4229,6 +4390,10 @@ export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> {
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
+  readonly params?: Schema.Struct.Fields;
+  /** Request headers the endpoint decodes (since 0.27.0). */
+  readonly headers?: Schema.Struct.Fields;
   readonly meta?: MetaOption<Meta>;
   /**
    * Enable `?include=` on this write's response, as {@link create} and
@@ -4316,6 +4481,10 @@ export interface DeleteConfig {
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
+  readonly params?: Schema.Struct.Fields;
+  /** Request headers the endpoint decodes (since 0.27.0). */
+  readonly headers?: Schema.Struct.Fields;
   /**
    * Override the success response schema. Defaults to `HttpApiSchema.NoContent`
    * (204, empty body); pass the resource's `document()` for a soft delete that
@@ -4593,6 +4762,10 @@ type ListFilter<C, GFilter extends Query.FilterOption> =
     ? FieldOr<C, "filter", GFilter>
     : GFilter;
 
+// A config's `params` / `headers` fields, else the resource-wide ones.
+type EffFields<C, K extends "params" | "headers", G extends Schema.Struct.Fields> =
+  FieldOr<C, K, G> extends Schema.Struct.Fields ? FieldOr<C, K, G> : G;
+
 // --- the effective generated endpoint types --------------------------------
 
 type GeneratedGet<
@@ -4606,6 +4779,8 @@ type GeneratedGet<
   GInclude extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   GFields extends boolean,
   GMeta,
+  GParams extends Schema.Struct.Fields,
+  GHeaders extends Schema.Struct.Fields,
   C = ConfigObject<E, "get">,
 > =
   EmitOp<E, "get"> extends true
@@ -4648,7 +4823,9 @@ type GeneratedGet<
               ListInclude<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GInclude>,
               ListFields<C, GFields>
             >
-          >
+          >,
+          EffFields<C, "params", GParams>,
+          EffFields<C, "headers", GHeaders>
         >
       >
     : never;
@@ -4667,6 +4844,8 @@ type GeneratedList<
   GPage extends PageOption,
   GFilter extends Query.FilterOption,
   GMeta,
+  GParams extends Schema.Struct.Fields,
+  GHeaders extends Schema.Struct.Fields,
   C = ConfigObject<E, "list">,
 > =
   EmitOp<E, "list"> extends true
@@ -4715,7 +4894,9 @@ type GeneratedList<
               ListInclude<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GInclude>,
               ListFields<C, GFields>
             >
-          >
+          >,
+          EffFields<C, "params", GParams>,
+          EffFields<C, "headers", GHeaders>
         >
       >
     : never;
@@ -4730,6 +4911,8 @@ type GeneratedCreate<
   GErrors extends ErrorOption,
   GMeta,
   GIdem extends Idempotency.Option,
+  GParams extends Schema.Struct.Fields,
+  GHeaders extends Schema.Struct.Fields,
   C = ConfigObject<E, "create">,
 > =
   EmitOp<E, "create"> extends true
@@ -4775,7 +4958,9 @@ type GeneratedCreate<
               ListFields<C, false>
             >
           >,
-          EffIdem<C, GIdem>
+          EffIdem<C, GIdem>,
+          EffFields<C, "params", GParams>,
+          EffFields<C, "headers", GHeaders>
         >
       >
     : never;
@@ -4790,6 +4975,8 @@ type GeneratedUpdate<
   GErrors extends ErrorOption,
   GMeta,
   GIdem extends Idempotency.Option,
+  GParams extends Schema.Struct.Fields,
+  GHeaders extends Schema.Struct.Fields,
   C = ConfigObject<E, "update">,
 > =
   EmitOp<E, "update"> extends true
@@ -4831,7 +5018,9 @@ type GeneratedUpdate<
               ListFields<C, false>
             >
           >,
-          EffIdem<C, GIdem>
+          EffIdem<C, GIdem>,
+          EffFields<C, "params", GParams>,
+          EffFields<C, "headers", GHeaders>
         >
       >
     : never;
@@ -4845,6 +5034,8 @@ type GeneratedDelete<
   E,
   GErrors extends ErrorOption,
   GIdem extends Idempotency.Option,
+  GParams extends Schema.Struct.Fields,
+  GHeaders extends Schema.Struct.Fields,
   C = ConfigObject<E, "delete">,
 > =
   EmitOp<E, "delete"> extends true
@@ -4861,7 +5052,9 @@ type GeneratedDelete<
             ? FieldOr<C, "path", `/${Type}/:id`>
             : `/${Type}/:id`,
           EffSuccess<C, HttpApiSchema.NoContent>,
-          EffIdem<C, GIdem>
+          EffIdem<C, GIdem>,
+          EffFields<C, "params", GParams>,
+          EffFields<C, "headers", GHeaders>
         >
       >
     : never;
@@ -4924,6 +5117,8 @@ type GeneratedRelated<
   GFields extends boolean,
   GSort,
   GPage extends PageOption,
+  GParams extends Schema.Struct.Fields = Record<never, never>,
+  GHeaders extends Schema.Struct.Fields = Record<never, never>,
 > =
   Rels[K] extends Relationship.ToMany<Any>
     ? ReturnType<
@@ -4942,7 +5137,9 @@ type GeneratedRelated<
           EnabledSort<FieldOr<RC, "sort", GSort>>,
           RelPage<RC, GPage>,
           never,
-          typeof AnyMeta
+          typeof AnyMeta,
+          GParams,
+          GHeaders
         >
       >
     : ReturnType<
@@ -4961,7 +5158,9 @@ type GeneratedRelated<
           false,
           never,
           never,
-          typeof AnyMeta
+          typeof AnyMeta,
+          GParams,
+          GHeaders
         >
       >;
 
@@ -4979,6 +5178,8 @@ type GeneratedRelationships<
   GPage extends PageOption,
   GRelInclude = false,
   GRelFields extends boolean = false,
+  GParams extends Schema.Struct.Fields = Record<never, never>,
+  GHeaders extends Schema.Struct.Fields = Record<never, never>,
 > =
   | {
       readonly [K in RelationshipName<Resource<Type, Attributes, Rels, Meta, IdSchema>>]: EmitRel<
@@ -4997,7 +5198,9 @@ type GeneratedRelationships<
               GInclude,
               GFields,
               GSort,
-              GPage
+              GPage,
+              GParams,
+              GHeaders
             >
           | ReturnType<
               typeof getRelationship<
@@ -5020,7 +5223,9 @@ type GeneratedRelationships<
                   RelConfigObject<RO, K>,
                   GRelInclude
                 >,
-                RelRelationshipFields<RelConfigObject<RO, K>, GRelFields>
+                RelRelationshipFields<RelConfigObject<RO, K>, GRelFields>,
+                GParams,
+                GHeaders
               >
             >
           | ReturnType<
@@ -5055,7 +5260,9 @@ type GeneratedRelationships<
                     RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>
                   >
                 >,
-                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>,
+                GParams,
+                GHeaders
               >
             >
         : never;
@@ -5097,7 +5304,9 @@ type GeneratedRelationships<
                     RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "add">>
                   >
                 >,
-                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "add">>
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "add">>,
+                GParams,
+                GHeaders
               >
             >
           | ReturnType<
@@ -5115,7 +5324,9 @@ type GeneratedRelationships<
                   RelWriteObject<RelConfigObject<RO, K>, "remove">,
                   HttpApiSchema.NoContent
                 >,
-                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "remove">>
+                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "remove">>,
+                GParams,
+                GHeaders
               >
             >
         : never;
@@ -5146,8 +5357,23 @@ export type ResourceEndpoint<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
+  GParams extends Schema.Struct.Fields = Record<never, never>,
+  GHeaders extends Schema.Struct.Fields = Record<never, never>,
 > =
-  | GeneratedGet<Type, Attributes, Rels, Meta, IdSchema, Endpoints, Errors, Include, Fields, GMeta>
+  | GeneratedGet<
+      Type,
+      Attributes,
+      Rels,
+      Meta,
+      IdSchema,
+      Endpoints,
+      Errors,
+      Include,
+      Fields,
+      GMeta,
+      GParams,
+      GHeaders
+    >
   | GeneratedList<
       Type,
       Attributes,
@@ -5161,11 +5387,48 @@ export type ResourceEndpoint<
       Sort,
       Page,
       Filter,
-      GMeta
+      GMeta,
+      GParams,
+      GHeaders
     >
-  | GeneratedCreate<Type, Attributes, Rels, Meta, IdSchema, Endpoints, Errors, GMeta, GIdem>
-  | GeneratedUpdate<Type, Attributes, Rels, Meta, IdSchema, Endpoints, Errors, GMeta, GIdem>
-  | GeneratedDelete<Type, Attributes, Rels, Meta, IdSchema, Endpoints, Errors, GIdem>
+  | GeneratedCreate<
+      Type,
+      Attributes,
+      Rels,
+      Meta,
+      IdSchema,
+      Endpoints,
+      Errors,
+      GMeta,
+      GIdem,
+      GParams,
+      GHeaders
+    >
+  | GeneratedUpdate<
+      Type,
+      Attributes,
+      Rels,
+      Meta,
+      IdSchema,
+      Endpoints,
+      Errors,
+      GMeta,
+      GIdem,
+      GParams,
+      GHeaders
+    >
+  | GeneratedDelete<
+      Type,
+      Attributes,
+      Rels,
+      Meta,
+      IdSchema,
+      Endpoints,
+      Errors,
+      GIdem,
+      GParams,
+      GHeaders
+    >
   | GeneratedRelationships<
       Type,
       Attributes,
@@ -5179,7 +5442,9 @@ export type ResourceEndpoint<
       Sort,
       Page,
       GRelInclude,
-      GRelFields
+      GRelFields,
+      GParams,
+      GHeaders
     >;
 
 /**
@@ -5206,6 +5471,8 @@ export type ResourceEndpoints<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
+  GParams extends Schema.Struct.Fields = Record<never, never>,
+  GHeaders extends Schema.Struct.Fields = Record<never, never>,
 > = NonEmpty<
   ResourceEndpoint<
     Type,
@@ -5224,7 +5491,9 @@ export type ResourceEndpoints<
     GMeta,
     GIdem,
     GRelInclude,
-    GRelFields
+    GRelFields,
+    GParams,
+    GHeaders
   >
 >;
 
@@ -5259,6 +5528,8 @@ export interface ResourceOptions<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
+  GParams extends Schema.Struct.Fields = Record<never, never>,
+  GHeaders extends Schema.Struct.Fields = Record<never, never>,
 > {
   /** Which CRUD endpoints to emit and how to configure each. Defaults to all five. */
   readonly endpoints?: Endpoints;
@@ -5268,6 +5539,21 @@ export interface ResourceOptions<
   readonly error?: Errors;
   /** @deprecated Use `error`. */
   readonly errors?: Errors;
+  /**
+   * Path parameters beyond the derived ones, for every generated endpoint
+   * (overridable per CRUD endpoint), for custom paths that share a prefix
+   * such as `/tenants/:tenant`.
+   *
+   * @since 0.27.0
+   */
+  readonly params?: GParams;
+  /**
+   * Request headers every generated endpoint decodes (overridable per CRUD
+   * endpoint), merged with `Idempotency-Key` where `idempotency` is on.
+   *
+   * @since 0.27.0
+   */
+  readonly headers?: GHeaders;
   /**
    * Enable `?include=` on the collection-bearing endpoints. Defaults to `true`
    * — the resource's whole relationship graph at depth 2. A
@@ -5505,6 +5791,8 @@ export const resource = <
   const GIdem extends Idempotency.Option = false,
   const GRelInclude extends ResourceRelationshipIncludeOption = false,
   const GRelFields extends boolean = false,
+  const GParams extends Schema.Struct.Fields = Record<never, never>,
+  const GHeaders extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: ResourceOptions<
@@ -5524,7 +5812,9 @@ export const resource = <
     GMeta,
     GIdem,
     GRelInclude,
-    GRelFields
+    GRelFields,
+    GParams,
+    GHeaders
   >,
 ): ResourceEndpoints<
   Type,
@@ -5543,7 +5833,9 @@ export const resource = <
   GMeta,
   GIdem,
   GRelInclude,
-  GRelFields
+  GRelFields,
+  GParams,
+  GHeaders
 > => {
   const gInclude = options?.include ?? true;
   const gFields = options?.fields ?? true;
@@ -5552,6 +5844,8 @@ export const resource = <
   const gFilter = options?.filter;
   const gMeta = options?.meta;
   const gErrors = options?.error ?? options?.errors;
+  const gParams = options?.params;
+  const gHeaders = options?.headers;
   const gIdem = options?.idempotency;
   // An absent `endpoints` map configures nothing: every op is emitted.
   const endpointsOpt = { ...options?.endpoints };
@@ -5579,6 +5873,10 @@ export const resource = <
     const out: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
     const errors = pick(config, "error", pick(config, "errors", gErrors));
     if (errors !== undefined) out.error = errors;
+    const params = pick(config, "params", gParams);
+    if (params !== undefined) out.params = params;
+    const headers = pick(config, "headers", gHeaders);
+    if (headers !== undefined) out.headers = headers;
     if ("name" in config) out.name = config.name;
     if ("path" in config) out.path = config.path;
     if (withMeta) {
@@ -5729,7 +6027,10 @@ export const resource = <
       const sortOpt = pick(relConfig, "sort", gSort);
       const page = pick(relConfig, "page", gPage);
       const errors = pick(relConfig, "error", pick(relConfig, "errors", gErrors));
-      const errorOpt = errors !== undefined ? { error: errors } : {};
+      const errorOpt: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
+      if (errors !== undefined) errorOpt.error = errors;
+      if (gParams !== undefined) errorOpt.params = gParams;
+      if (gHeaders !== undefined) errorOpt.headers = gHeaders;
       const relatedSort = sortOpt !== false;
 
       endpoints.push(
@@ -5757,26 +6058,23 @@ export const resource = <
         ),
       );
       endpoints.push(
-        updateRelationship(
-          resource,
-          name as never,
-          { ...relationshipWriteOpts(relConfig.update), ...errorOpt } as never,
-        ),
+        updateRelationship(resource, name as never, {
+          ...relationshipWriteOpts(relConfig.update),
+          ...errorOpt,
+        }),
       );
       if (toMany) {
         endpoints.push(
-          addRelationship(
-            resource,
-            name as never,
-            { ...relationshipWriteOpts(relConfig.add), ...errorOpt } as never,
-          ),
+          addRelationship(resource, name as never, {
+            ...relationshipWriteOpts(relConfig.add),
+            ...errorOpt,
+          }),
         );
         endpoints.push(
-          removeRelationship(
-            resource,
-            name as never,
-            { ...relationshipWriteOpts(relConfig.remove), ...errorOpt } as never,
-          ),
+          removeRelationship(resource, name as never, {
+            ...relationshipWriteOpts(relConfig.remove),
+            ...errorOpt,
+          }),
         );
       }
     });

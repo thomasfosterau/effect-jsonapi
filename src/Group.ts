@@ -185,6 +185,8 @@ export const resource = <
   const GIdem extends Idempotency.Option = false,
   const GRelInclude extends Endpoint.ResourceRelationshipIncludeOption = false,
   const GRelFields extends boolean = false,
+  const GParams extends Schema.Struct.Fields = Record<never, never>,
+  const GHeaders extends Schema.Struct.Fields = Record<never, never>,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: Endpoint.ResourceOptions<
@@ -204,7 +206,9 @@ export const resource = <
     GMeta,
     GIdem,
     GRelInclude,
-    GRelFields
+    GRelFields,
+    GParams,
+    GHeaders
   >,
 ): HttpApiGroup.HttpApiGroup<
   Type,
@@ -225,7 +229,9 @@ export const resource = <
     GMeta,
     GIdem,
     GRelInclude,
-    GRelFields
+    GRelFields,
+    GParams,
+    GHeaders
   >
 > =>
   make(
@@ -247,7 +253,9 @@ export const resource = <
       GMeta,
       GIdem,
       GRelInclude,
-      GRelFields
+      GRelFields,
+      GParams,
+      GHeaders
     >(resource, options),
   );
 
