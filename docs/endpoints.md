@@ -602,6 +602,17 @@ Group.make(
 
 `method` defaults to `POST`. `success` defaults to the resource's `document()` and takes any schema or list of `Responses`, as a write does. `query` declares query parameters.
 
+A group `Group.resource` generates takes actions too, through `HttpApiGroup`'s own `add`, which appends them beside the generated endpoints:
+
+```ts
+const articles = Group.resource(Article, { errors: [ArticleNotFound] }).add(
+  Endpoint.action(Article, "publish", { errors: [AlreadyPublished] }),
+  Endpoint.collectionAction(Article, "reindex", { success: HttpApiSchema.NoContent }),
+);
+```
+
+`ResourceService.layer` serves only the operations the `Endpoint.*` CRUD and relationship constructors build, so implement a group with actions with `HttpApiBuilder.group`.
+
 ## Heterogeneous endpoints (search, feeds)
 
 `Endpoint.collection` builds collection endpoints whose `data` mixes several resource types, discriminated by their `type` tags — the natural fit for search results, feeds and timelines. A polymorphic collection has no single owning resource, so `name` and `path` are required:
