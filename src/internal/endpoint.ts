@@ -4,7 +4,6 @@
 // with that guard dropped: every error list this library passes is a tuple
 // of `ApiError` wires, which never stream. The codec mappings below copy
 // effect's, so an endpoint's type is the one effect's constructor gives.
-import { cast } from "effect/Function";
 import type * as Schema from "effect/Schema";
 import type { HttpMethod as Methods, HttpRouter } from "effect/http";
 
@@ -124,38 +123,46 @@ interface Widened {
 }
 
 /**
+ * The constructor `make(method)` returns, typed as effect's is.
+ *
+ * @internal
+ */
+export type Constructor<Method extends HttpMethod> = <
+  const Identifier extends string,
+  const Path extends HttpRouter.PathInput,
+  Params extends Schema.Top = never,
+  Query extends Schema.Top = never,
+  Payload extends HttpApiEndpoint.PayloadConstraintCodecs<Method> = never,
+  Headers extends Schema.Top = never,
+  const Success extends HttpApiEndpoint.SuccessConstraint = HttpApiSchema.NoContent,
+  const Error extends ReadonlyArray<Schema.Top> = never,
+>(
+  identifier: Identifier,
+  path: Path,
+  options: {
+    readonly params?: Params;
+    readonly query?: Query;
+    readonly headers?: Headers;
+    readonly payload?: Payload;
+    readonly success?: Success;
+    readonly error?: Error;
+  },
+) => Built<Identifier, Method, Path, Params, Query, Payload, Headers, Success, Error>;
+
+/**
  * `HttpApiEndpoint.make(method)` for an error tuple of `ApiError` wires.
  *
  * @internal
  */
-export const make =
-  <Method extends HttpMethod>(method: Method) =>
-  <
-    const Identifier extends string,
-    const Path extends HttpRouter.PathInput,
-    Params extends Schema.Top = never,
-    Query extends Schema.Top = never,
-    Payload extends HttpApiEndpoint.PayloadConstraintCodecs<Method> = never,
-    Headers extends Schema.Top = never,
-    const Success extends HttpApiEndpoint.SuccessConstraint = HttpApiSchema.NoContent,
-    const Error extends ReadonlyArray<Schema.Top> = never,
-  >(
-    identifier: Identifier,
-    path: Path,
-    options: {
-      readonly params?: Params;
-      readonly query?: Query;
-      readonly headers?: Headers;
-      readonly payload?: Payload;
-      readonly success?: Success;
-      readonly error?: Error;
-    },
-  ): Built<Identifier, Method, Path, Params, Query, Payload, Headers, Success, Error> => {
-    const widened: Widened = options;
-    // The endpoint effect's constructor builds from the same options: only
-    // their static types were widened, so the precise `Built` type holds.
-    return cast<
-      unknown,
-      Built<Identifier, Method, Path, Params, Query, Payload, Headers, Success, Error>
-    >(HttpApiEndpoint.make<HttpMethod>(method)(identifier, path, widened));
-  };
+export function make<Method extends HttpMethod>(method: Method): Constructor<Method>;
+// Erased: the endpoint effect's constructor builds from the same options,
+// whose static types alone are widened here.
+export function make(
+  method: HttpMethod,
+): (
+  identifier: string,
+  path: HttpRouter.PathInput,
+  options: Widened,
+) => HttpApiEndpoint.Constraint {
+  return (identifier, path, options) => HttpApiEndpoint.make(method)(identifier, path, options);
+}
