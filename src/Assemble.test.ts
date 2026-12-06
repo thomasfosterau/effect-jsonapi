@@ -1223,6 +1223,52 @@ describe("helpers", () => {
     expect(Assemble.relationshipRefs(bare, "none")).toEqual([]);
   });
 
+  it("skips malformed identifiers and linkage when reading refs", () => {
+    const malformed: Assemble.ResourceLike = {
+      type: "t",
+      id: "1",
+      attributes: {},
+      relationships: {
+        many: [{ type: "u", id: "3" }, { type: "u" }, "u-4"],
+        data: { data: { type: "u", id: 5 } },
+        bare: { type: "u", id: 6 },
+      },
+    };
+    expect(Assemble.relationshipRefs(malformed, "many")).toEqual([{ type: "u", id: "3" }]);
+    expect(Assemble.relationshipRefs(malformed, "data")).toEqual([]);
+    expect(Assemble.relationshipRefs(malformed, "bare")).toEqual([]);
+  });
+
+  it("stringifies a relationship's links, leaving members it can't read", () => {
+    const wired = Assemble.stringifyLinks({
+      type: "t",
+      id: "1",
+      attributes: {},
+      relationships: {
+        home: { links: { related: new URL("https://example.test/t/1/home"), self: 42 } },
+        bare: [{ type: "u", id: "2" }],
+      },
+    });
+    expect(wired.relationships).toEqual({
+      home: { links: { related: "https://example.test/t/1/home", self: 42 } },
+      bare: [{ type: "u", id: "2" }],
+    });
+  });
+
+  it.effect("refuses a relationship whose data is not resource linkage", () =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        Assemble.resource({
+          type: "t",
+          id: "1",
+          attributes: {},
+          relationships: { owner: { data: "u-2" } },
+        }),
+      );
+      expect(Exit.hasDies(exit)).toBe(true);
+    }),
+  );
+
   it("deep-coerces Dates and URLs and drops undefined members", () => {
     const coerced = Assemble.toWireSafeResource({
       type: "t",
