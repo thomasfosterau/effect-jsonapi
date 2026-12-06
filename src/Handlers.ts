@@ -52,6 +52,7 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
@@ -1948,6 +1949,73 @@ const fillLinks = (
 
 const linksMember = (links: { readonly links?: unknown }): Option.Option<object> =>
   Option.filter(Option.fromUndefinedOr(links.links), P.isObject);
+
+/**
+ * Fills the top-level `links.self` of the document a handler answers with
+ * the URL of the request it answers, the link that "generated the current
+ * response document" (JSON:API §Top Level): its path and query as the client
+ * sent them. A `self` the handler set is kept, and a handler that answers
+ * with no document (a 204) is left as it is. Pipe a handler's effect through
+ * it; the request is the `HttpServerRequest` `HttpApiBuilder` provides.
+ *
+ * `base` prefixes the request's path, e.g. `https://example.com` for
+ * absolute links; the default is the root-relative path.
+ *
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { HttpServerRequest } from "effect/http"
+ * import { Handlers, Resource } from "@thomasfosterau/effect-jsonapi"
+ * import { deepStrictEqual } from "node:assert"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ * const article = Article.make({ id: Article.Id.make("1"), attributes: { title: "Hi" } })
+ *
+ * const answer = Effect.succeed(Handlers.data(article)).pipe(
+ *   Handlers.withSelfLink({ base: "https://example.com" }),
+ *   Effect.provideService(
+ *     HttpServerRequest.HttpServerRequest,
+ *     HttpServerRequest.fromWeb(new Request("http://localhost/articles/1?include=author"))
+ *   )
+ * )
+ * deepStrictEqual(Effect.runSync(answer).links, {
+ *   self: "https://example.com/articles/1?include=author"
+ * })
+ * ```
+ *
+ * @since 0.25.0
+ * @category combinators
+ */
+export const withSelfLink =
+  (options?: LinkOptions) =>
+  <A, E, R>(
+    self: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R | HttpServerRequest.HttpServerRequest> =>
+    Effect.flatMap(self, (document) =>
+      P.isObject(document)
+        ? Effect.map(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
+            Option.match(
+              fillLinks(
+                Option.filter(
+                  Option.fromUndefinedOr(
+                    P.hasProperty(document, "links") ? document.links : undefined,
+                  ),
+                  P.isObject,
+                ),
+                {
+                  self: Option.some(`${(options?.base ?? "").replace(/\/$/, "")}${request.url}`),
+                },
+              ),
+              {
+                onNone: () => document,
+                // SAFETY: only the `links` member changes, gaining a `self`
+                // the document's own `links` schema declares.
+                onSome: (links): A => Object.assign({}, document, { links }),
+              },
+            ),
+          )
+        : Effect.succeed(document),
+    );
 
 /**
  * An `onResource` transform that fills each resource's `links.self` and each
