@@ -29,20 +29,37 @@
  *
  * @since 0.1.0
  */
+import * as Context from "effect/Context";
+import * as Match from "effect/Match";
+import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
-import type * as Schema from "effect/Schema";
+import * as R from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
 import * as Arr from "effect/Array";
+import { cast } from "effect/Function";
 import type { HttpApiEndpoint } from "effect/http-api";
 import { HttpApiGroup } from "effect/http-api";
+import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
+import { AnyMeta, JsonApiObject } from "./Document.js";
+import { declarationError } from "./internal/errors.js";
+import { AtomicOperation, type AtomicKind } from "./internal/operation.js";
 import { definedMember } from "./internal/members.js";
 import type { PageOption } from "./internal/pagination.js";
 import type * as Idempotency from "./Idempotency.js";
 import type { AnySurface } from "./Include.js";
 import * as Query from "./Query.js";
 import type { Relationships } from "./Relationship.js";
-import type { Id, Parameter, Resource, SortKeys } from "./Resource.js";
+import type {
+  Any,
+  ClientIdPresence,
+  Id,
+  Parameter,
+  Resource,
+  RelationshipName,
+  SortKeys,
+} from "./Resource.js";
 
 /**
  * Creates an `HttpApiGroup` named after a resource's type — or after a plain
@@ -571,4 +588,261 @@ export const flat = <
     }),
     listQuery,
   };
+};
+
+// ---------------------------------------------------------------------------
+// The atomic operations derived from the write endpoints
+// ---------------------------------------------------------------------------
+
+/**
+ * The atomic operations the write endpoints of `Groups` correspond to, as
+ * each endpoint's {@link Endpoint.AtomicCorrespondence}: what
+ * {@link operations} accepts.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type CorrespondenceOf<Groups> =
+  HttpApiGroup.Endpoints<Groups> extends infer E
+    ? E extends Endpoint.Corresponds<infer C>
+      ? C extends Endpoint.AtomicCorrespondence
+        ? C
+        : never
+      : never
+    : never;
+
+/**
+ * The operation schema a correspondence names: `Atomic.AddOperation` for a
+ * `create`, `Atomic.UpdateOperation` for an `update`,
+ * `Atomic.RemoveOperation` for a `delete`, and the relationship's own
+ * operation for a relationship write.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type OperationOf<C> = C extends {
+  readonly op: infer Op;
+  readonly resource: infer Res extends Any;
+  readonly relationship: infer K extends string;
+}
+  ? K extends RelationshipName<Res>
+    ? Atomic.RelationshipOperationsFor<Res, K, Res["relationships"][K]> extends infer Ops
+      ? Op extends keyof Ops
+        ? Ops[Op]
+        : never
+      : never
+    : never
+  : C extends {
+        readonly op: "add";
+        readonly resource: infer Res extends Any;
+        readonly clientId: infer ClientId extends false | ClientIdPresence;
+      }
+    ? Atomic.AddOperation<Res, ClientId>
+    : C extends { readonly op: "update"; readonly resource: infer Res extends Any }
+      ? Atomic.UpdateOperation<Res>
+      : C extends { readonly op: "remove"; readonly resource: infer Res extends Any }
+        ? Atomic.RemoveOperation<Res>
+        : never;
+
+/**
+ * The `atomic:operations` request document {@link operations} accepts:
+ * exactly the operations in `Op`.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface OperationsPayload<Op extends Schema.Top> extends Schema.Struct<{
+  readonly "atomic:operations": Schema.$Array<Schema.Union<ReadonlyArray<Op>>>;
+  readonly meta: Schema.optionalKey<typeof AnyMeta>;
+  readonly jsonapi: Schema.optionalKey<typeof JsonApiObject>;
+}> {}
+
+/**
+ * The errors the write endpoints of `Groups` that correspond to an atomic
+ * operation declare: what {@link operations}' endpoint declares besides its
+ * own `error`.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type CorrespondingErrors<Groups> =
+  HttpApiGroup.Endpoints<Groups> extends infer E
+    ? E extends Endpoint.Corresponds<infer C>
+      ? C extends Endpoint.AtomicCorrespondence
+        ? HttpApiEndpoint.Error<E>
+        : never
+      : never
+    : never;
+
+// The resources a set of correspondences names.
+type ResourcesOf<C> = C extends { readonly resource: infer Res extends Any } ? Res : never;
+
+// The endpoints a group holds, with the annotations its type leaves out.
+const endpointsOf = (group: HttpApiGroup.Constraint): ReadonlyArray<HttpApiEndpoint.Top> =>
+  // SAFETY: every `HttpApiGroup` holds `HttpApiEndpoint` values; `Constraint`
+  // only narrows what its type names.
+  cast<ReadonlyArray<unknown>, ReadonlyArray<HttpApiEndpoint.Top>>(R.values(group.endpoints));
+
+// One correspondence's key: two endpoints for the same operation (a write
+// served under two paths) are one operation.
+const keyOf = (kind: AtomicKind): string =>
+  "relationship" in kind
+    ? `${kind.resource.type}/${kind.relationship}/${kind.op}`
+    : `${kind.resource.type}/${kind.op}`;
+
+// The operation schema of one correspondence, as `OperationOf` names it.
+const operationOf = (kind: AtomicKind): Schema.Top => {
+  if ("relationship" in kind) {
+    const operations: R.ReadonlyRecord<
+      string,
+      R.ReadonlyRecord<string, Schema.Top>
+    > = Atomic.operationsFor(kind.resource).relationships;
+    return Option.getOrThrowWith(
+      Option.flatMap(R.get(operations, kind.relationship), R.get(kind.op)),
+      () =>
+        declarationError(
+          `Group.operations: "${kind.resource.type}" has no "${kind.op}" operation on "${kind.relationship}"`,
+        ),
+    );
+  }
+  return Match.value(kind.op).pipe(
+    Match.when("add", () =>
+      Atomic.AddOperation(kind.resource, {
+        clientId: kind.op === "add" ? kind.clientId : false,
+      }),
+    ),
+    Match.when("update", (): Schema.Top => Atomic.UpdateOperation(kind.resource)),
+    Match.when("remove", (): Schema.Top => Atomic.RemoveOperation(kind.resource)),
+    Match.exhaustive,
+  );
+};
+
+/**
+ * The atomic operations group of an api whose atomic endpoint corresponds
+ * 1:1 with its write endpoints: `POST /operations` (path configurable),
+ * accepting in `atomic:operations` exactly the operations the given groups'
+ * writes make one at a time:
+ *
+ * | Write endpoint | Atomic operation |
+ * | --- | --- |
+ * | `create` | `add`, with the same `clientId` |
+ * | `update` | `update` |
+ * | `delete` | `remove` |
+ * | `updateRelationship` | the relationship's `update` |
+ * | `addRelationship` | the relationship's `add` |
+ * | `removeRelationship` | the relationship's `remove` |
+ *
+ * An endpoint counts by the `Endpoint.*` constructor that built it, so a
+ * renamed or re-pathed write still corresponds. The endpoint declares the
+ * errors of every write it corresponds to, besides its own `error`, and
+ * takes {@link Endpoint.operations}' other options.
+ *
+ * Leave a write out with `atomic: false` on its constructor or in
+ * {@link resource}'s config (`endpoints: { delete: { atomic: false } }`,
+ * `relationships: { tags: { add: { atomic: false } } }`), and a whole
+ * resource by leaving its group out. Without `Group.operations` the api has
+ * no atomic endpoint; `Endpoint.operations(resources)` builds one that
+ * accepts every operation of the given resources instead.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { Schema } from "effect"
+ * import { HttpApi } from "effect/http-api"
+ * import { Group, Relationship, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Tag = Resource.make("tags", { attributes: { name: Schema.String } })
+ * const Article = Resource.make("articles", {
+ *   attributes: { title: Schema.String },
+ *   relationships: { tags: Relationship.many(() => Tag) }
+ * })
+ *
+ * const articles = Group.resource(Article, {
+ *   endpoints: { delete: { atomic: false } },
+ *   relationships: { tags: { remove: { atomic: false } } }
+ * })
+ *
+ * // POST /operations accepts an `add` or `update` of an article and the
+ * // `tags` relationship's `update` or `add`; a `remove` of either is a 400.
+ * const operations = Group.operations([articles])
+ * const Api = HttpApi.make("blog").add(articles).add(operations)
+ *
+ * strictEqual(operations.endpoints.operations.path, "/operations")
+ * ```
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const operations = <
+  const Groups extends Arr.NonEmptyReadonlyArray<HttpApiGroup.Constraint>,
+  const Errors extends Endpoint.ErrorOption = readonly [],
+  const Name extends string = "operations",
+  const Path extends `/${string}` = "/operations",
+  DocMeta extends Schema.Top = typeof AnyMeta,
+  const Idem extends Idempotency.Option = false,
+  Success extends Endpoint.Responses = Atomic.ResultDocument<
+    ResourcesOf<CorrespondenceOf<Groups[number]>>,
+    DocMeta
+  >,
+  const Params extends Schema.Struct.Fields = Record<never, never>,
+  const Headers extends Schema.Struct.Fields = Record<never, never>,
+>(
+  groups: Groups,
+  options?: Endpoint.OperationsOptions<Name, Path, Errors, DocMeta, Idem, Success, Params, Headers>,
+) => {
+  const corresponding = Arr.flatMap(groups, (group) =>
+    Arr.flatMap(
+      endpointsOf(group),
+      (endpoint): ReadonlyArray<{ readonly kind: AtomicOperation["Service"] }> =>
+        Arr.map(
+          Arr.fromOption(Context.getOption(endpoint.annotations, AtomicOperation)),
+          (kind) => ({
+            kind,
+          }),
+        ),
+    ),
+  );
+  const kinds = Arr.dedupeWith(
+    Arr.map(corresponding, ({ kind }) => kind),
+    (a: AtomicKind, b: AtomicKind) => keyOf(a) === keyOf(b),
+  );
+  if (!Arr.isReadonlyArrayNonEmpty(kinds)) {
+    throw declarationError(
+      "Group.operations: the groups declare no write endpoint with an atomic operation",
+    );
+  }
+  // Relationship operations first: their refs carry a `relationship` member,
+  // which a resource operation's ref forbids, so decoding is unambiguous.
+  const relationshipKinds = Arr.filter(kinds, (kind) => "relationship" in kind);
+  const resourceKinds = Arr.filter(kinds, (kind) => !("relationship" in kind));
+  type Payload = OperationsPayload<OperationOf<CorrespondenceOf<Groups[number]>>>;
+  // SAFETY: the union holds one schema per correspondence, as `OperationOf` names them.
+  const payload = cast<Schema.Top, Payload>(
+    Schema.Struct({
+      "atomic:operations": Schema.Array(
+        Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
+      ).check(Schema.isMinLength(1)),
+      meta: Schema.optionalKey(AnyMeta),
+      jsonapi: Schema.optionalKey(JsonApiObject),
+    }),
+  );
+  const derived = Arr.flatMap(corresponding, ({ kind }) => kind.errors);
+  // SAFETY: the declared errors and the corresponding endpoints' own, the
+  // union `Wires` reads back.
+  const error = cast<
+    ReadonlyArray<Schema.Top>,
+    ReadonlyArray<Endpoint.Wires<Errors> | CorrespondingErrors<Groups[number]>>
+  >(
+    Arr.dedupe([
+      ...Arr.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),
+      ...derived,
+    ]),
+  );
+  // SAFETY: the resources of the correspondences, as `ResourcesOf` names them.
+  const resources = cast<
+    ReadonlyArray<Any>,
+    ReadonlyArray<ResourcesOf<CorrespondenceOf<Groups[number]>>>
+  >(Arr.dedupe(Arr.map(kinds, (kind) => kind.resource)));
+  const { errors: _errors, ...rest } = options ?? {};
+  return make("operations", Endpoint.operations(resources, { ...rest, error, payload }));
 };
