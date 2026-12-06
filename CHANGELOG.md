@@ -1,5 +1,27 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.25.0
+
+### Minor Changes
+
+- e9ff28c: `Endpoint.operations` takes `clientId: "optional" | "required"`, as `Endpoint.create` does: every `add` operation then decodes a client-generated `data.id` with its resource's `Id` schema instead of answering it 403. `Atomic.AddOperation`, `Atomic.operationsFor`, `Atomic.Operations` and `Atomic.RequestDocument` take the same option (`Atomic.OperationOptions`), and their types gain a `ClientId` parameter that defaults to `false`.
+- c150bdb: Add `Handlers.withSelfLink({ base })`, which fills the top-level `links.self` of the document a handler answers with the request's URL (path and query, under `base` when given). A `self` the handler set is kept, and a handler that answers 204 is left alone.
+- 631ef52: Add `unknownFieldsetMembers: "reject" | "ignore"` to `JsonApiConfig` and `Middleware.layerWith` / `schemaErrorsLayer`. Under `"ignore"` the middleware drops unknown names from `fields[TYPE]` before the query decodes, and drops a `fields[TYPE]` for a type the endpoint never returns, instead of answering 400; an endpoint that declares no fieldsets still refuses them. `JsonApiConfig.lenient` turns it on.
+  
+  Add `Endpoint.withExtensions(endpoint, uris)`, which declares JSON:API extensions one endpoint supports on top of the api-wide `extensions`. `Endpoint.operations` now declares the atomic extension itself, so `/operations` negotiates `ext="https://jsonapi.org/ext/atomic"` without the api-wide option.
+- cf5f82f: Add `Pagination`, pagination styles as one `Pagination.Strategy` value: its `page[*]` fields, errors and profiles, `resolve` for the request's page, and the links and `meta` a served page writes. `Pagination.offset`, `Pagination.number` and `Pagination.cursor` wrap `Query.Page.offset` / `Query.Page.number` and the Cursor Pagination profile; `Pagination.make` builds your own. Every endpoint `page` option (and `Query.schema`'s) takes a strategy, declaring its fields and adding its errors and profiles to the endpoint's. A cursor strategy's `order`, such as a paginated relationship's declared one, refuses other sorts with `UnsupportedSort`.
+- 9fc9f23: `Endpoint.updateRelationship` and `Endpoint.addRelationship` take `include` and `fields` as `Endpoint.getRelationship` does (`Endpoint.RelationshipWriteReadOptions`): `?include=` paths rooted at the relationship make the success a compound linkage document, and `?fields[TYPE]=` narrows its `included` members. No query is declared until `include` is on. Both constructors gain `Include` and `Fields` type parameters before `Success`.
+- 7ad640c: `Group.resource` accepts a `Pagination.Strategy` (and the `Filter` grammar) as `page` / `filter` at the type level, as `Endpoint.resource` does, so its generated `list` and paged relationship endpoints carry the strategy's errors.
+  
+  `ResourceService.layer` pages through the endpoint's strategy: it resolves the request's page with it (answering the strategy's errors, such as a cursor page over `maxSize`), hands the service the result as `ListQuery.pagination`, and writes the document's links and `meta` with it, so a cursor-paged `list` or related endpoint is served with the profile's links. `ResourceService.Page` gains `served`, what the strategy writes from (`{ total }` by default), and its `total` is optional for a cursor page.
+- 8416b6f: `Endpoint.resource` and `Group.resource` thread the write constructors' options into the endpoints they generate. `endpoints.create` takes `clientId` (`Endpoint.CreateConfig`), and each relationship's config takes `update`, `add` and `remove` (`Endpoint.RelationshipWriteConfig`): `success`, `status`, `payloadMediaType`, `idempotency`, and `include` / `fields` on `update` and `add`. The generated endpoints' types follow each option.
+- 33d431f: The skeleton's `meta` member names are configurable: `Assemble.roleCapabilities(canWrite, names)` and `Assemble.ownedCapabilities({ names })` rename `canEdit` / `canDelete`, `Assemble.collection`'s `totalCountName` (and `Assemble.edgePage`'s) renames `totalCount`, and `ResourceHandlers.make` / `readOnly` / `related` take `metaNames: { totalCount, version }`. `Assemble.CollectionDocument` and `ResourceHandlers.CommittedDocument` gain a type parameter for the renamed member; the defaults are unchanged.
+- d17c453: `SqlService.make` pages through a `Pagination` strategy's resolved page (`ResourceService.ListQuery.pagination`): offset and page-number pages with the strategy's defaults applied, and cursor pages by keyset in the sort order, serving the profile's cursors, `hasPrev` / `hasNext` and total. The new `invalidCursor` option is the failure for a cursor naming no row.
+
+### Patch Changes
+
+- 961f929: Document adding `Endpoint.action` / `Endpoint.collectionAction` endpoints to a `Group.resource` group through its `add`.
+
 ## 0.24.0
 
 ### Minor Changes
