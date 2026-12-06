@@ -111,6 +111,7 @@ import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { cast } from "effect/Function";
 import { Headers, HttpClient, HttpClientError, HttpClientRequest, UrlParams } from "effect/http";
 import type { HttpMethod } from "effect/http";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -486,14 +487,54 @@ export interface MakeOptions extends NegotiationOptions {
    * `transformResponse`). Transport faults carrying no response pass through
    * unchanged.
    *
-   * The generated client's *static* error type is `HttpApiClient`'s and
-   * cannot name the class, so `Effect.catchTag("ErrorResponse", …)` does not
-   * type-check; match at runtime with {@link isErrorResponse}.
+   * Given as the literal `true`, the client's error type names
+   * {@link ErrorResponse}, so `Effect.catchTag("ErrorResponse", …)`
+   * type-checks (since 0.27.0).
    *
    * @since 0.16.0
    */
   readonly decodeErrors?: boolean;
 }
+
+/**
+ * The options {@link makeWith}, {@link group} and {@link endpoint} share with
+ * {@link make}: everything but `transformClient`, since they take the
+ * `HttpClient` itself.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface WithOptions extends Omit<MakeOptions, "transformClient"> {}
+
+/**
+ * The error {@link MakeOptions.decodeErrors} adds to a client's calls:
+ * {@link ErrorResponse} when it is the literal `true`.
+ *
+ * @since 0.27.0
+ * @category type-level
+ */
+export type DecodedErrors<Options> = Options extends { readonly decodeErrors: true }
+  ? ErrorResponse
+  : never;
+
+// `transformResponse`, after `decodeErrors`' `failWithErrorResponse`.
+const responseTransform = (options?: WithOptions): MakeOptions["transformResponse"] => {
+  const transformResponse = options?.transformResponse;
+  return options?.decodeErrors === true
+    ? (effect) => {
+        const decoded = failWithErrorResponse(effect);
+        return transformResponse === undefined ? decoded : transformResponse(decoded);
+      }
+    : transformResponse;
+};
+
+// The JSON:API negotiation, then redirects: a family's address answers 308
+// to the member's (`Handlers.redirect`), and following it makes the hop
+// transparent on any transport.
+const negotiated = <E, R>(
+  client: HttpClient.HttpClient.With<E, R>,
+  options?: NegotiationOptions,
+): HttpClient.HttpClient.With<E, R> => HttpClient.followRedirects(transformWith(options)(client));
 
 /**
  * Derives a typed client for a JSON:API `HttpApi` that can talk to a server
@@ -543,35 +584,239 @@ export interface MakeOptions extends NegotiationOptions {
  * @since 0.15.0
  * @category constructors
  */
-export const make = <ApiId extends string, Groups extends HttpApiGroup.Constraint>(
+export const make = <
+  ApiId extends string,
+  Groups extends HttpApiGroup.Constraint,
+  const Options extends MakeOptions = MakeOptions,
+>(
   api: HttpApi.HttpApi<ApiId, Groups>,
-  options?: MakeOptions,
+  options?: Options,
 ): Effect.Effect<
-  HttpApiClient.Client<Groups>,
+  HttpApiClient.Client<Groups, DecodedErrors<Options>>,
   never,
   HttpClient.HttpClient | HttpApiGroup.MiddlewareClient<Groups>
-> => {
-  const negotiate = transformWith(options);
-  const transformResponse = options?.transformResponse;
-  return HttpApiClient.make(api, {
-    baseUrl: options?.baseUrl,
-    transformResponse:
-      options?.decodeErrors === true
-        ? (effect) => {
-            const decoded = failWithErrorResponse(effect);
-            return transformResponse === undefined ? decoded : transformResponse(decoded);
-          }
-        : transformResponse,
-    transformClient: (client) => {
-      // A family's address answers 308 to the member's (`Handlers.redirect`);
-      // following it here makes the hop transparent on any transport.
-      const negotiated = HttpClient.followRedirects(negotiate(client));
-      return options?.transformClient === undefined
-        ? negotiated
-        : options.transformClient(negotiated);
-    },
-  });
-};
+> =>
+  // `decodeErrors` re-fails every error response as an `ErrorResponse`,
+  // the error the client type then names.
+  Effect.map(
+    HttpApiClient.make(api, {
+      baseUrl: options?.baseUrl,
+      transformResponse: responseTransform(options),
+      transformClient: (client) => {
+        const negotiatedClient = negotiated(client, options);
+        return options?.transformClient === undefined
+          ? negotiatedClient
+          : options.transformClient(negotiatedClient);
+      },
+    }),
+    cast<HttpApiClient.Client<Groups>, HttpApiClient.Client<Groups, DecodedErrors<Options>>>,
+  );
+
+/**
+ * {@link make} over an `HttpClient` you pass, as `HttpApiClient.makeWith`:
+ * the client's own error and requirements reach every method. The JSON:API
+ * negotiation and redirects are applied to it.
+ *
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { FetchHttpClient, HttpClient } from "effect/http"
+ * import { HttpApi } from "effect/http-api"
+ * import { Client, Endpoint, Group, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ * const Api = HttpApi.make("blog").add(Group.make(Article, Endpoint.get(Article)))
+ *
+ * const program = Effect.gen(function* () {
+ *   const client = yield* Client.makeWith(Api, {
+ *     httpClient: (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk),
+ *     baseUrl: "https://example.com",
+ *     decodeErrors: true
+ *   })
+ *   return yield* client.articles
+ *     .get({ params: { id: Article.Id.make("1") }, query: {} })
+ *     .pipe(Effect.catchTag("ErrorResponse", (error) => Effect.succeed(error.status)))
+ * }).pipe(Effect.provide(FetchHttpClient.layer))
+ *
+ * console.log(typeof program.pipe) // the program is built, not run
+ * ```
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const makeWith = <
+  ApiId extends string,
+  Groups extends HttpApiGroup.Constraint,
+  E,
+  R,
+  const Options extends WithOptions = WithOptions,
+>(
+  api: HttpApi.HttpApi<ApiId, Groups>,
+  options: Options & { readonly httpClient: HttpClient.HttpClient.With<E, R> },
+): Effect.Effect<
+  HttpApiClient.Client<
+    Groups,
+    Exclude<E, HttpClientError.HttpClientError> | DecodedErrors<Options>,
+    R
+  >,
+  never,
+  HttpApiGroup.MiddlewareClient<Groups>
+> =>
+  Effect.map(
+    HttpApiClient.makeWith(api, {
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    cast<
+      HttpApiClient.Client<Groups, Exclude<E, HttpClientError.HttpClientError>, R>,
+      HttpApiClient.Client<
+        Groups,
+        Exclude<E, HttpClientError.HttpClientError> | DecodedErrors<Options>,
+        R
+      >
+    >,
+  );
+
+/**
+ * The client of one group of an api, as `HttpApiClient.group`, with
+ * {@link make}'s JSON:API negotiation applied to the `HttpClient` you pass.
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const group = <
+  ApiId extends string,
+  Groups extends HttpApiGroup.Constraint,
+  const GroupIdentifier extends HttpApiGroup.Identifier<Groups>,
+  E,
+  R,
+  const Options extends WithOptions = WithOptions,
+>(
+  api: HttpApi.HttpApi<ApiId, Groups>,
+  options: Options & {
+    readonly group: GroupIdentifier;
+    readonly httpClient: HttpClient.HttpClient.With<E, R>;
+  },
+): Effect.Effect<
+  HttpApiClient.Client.Group<
+    HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>,
+    E | DecodedErrors<Options>,
+    R
+  >,
+  never,
+  HttpApiGroup.MiddlewareClient<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>>
+> =>
+  Effect.map(
+    HttpApiClient.group(api, {
+      group: options.group,
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    cast<
+      HttpApiClient.Client.Group<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>, E, R>,
+      HttpApiClient.Client.Group<
+        HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>,
+        E | DecodedErrors<Options>,
+        R
+      >
+    >,
+  );
+
+/**
+ * The client method of one endpoint, as `HttpApiClient.endpoint`, with
+ * {@link make}'s JSON:API negotiation applied to the `HttpClient` you pass.
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const endpoint = <
+  ApiId extends string,
+  Groups extends HttpApiGroup.Constraint,
+  const GroupIdentifier extends HttpApiGroup.Identifier<Groups>,
+  const EndpointIdentifier extends HttpApiGroup.EndpointsWithIdentifier<
+    Groups,
+    GroupIdentifier
+  >["identifier"],
+  E,
+  R,
+  const Options extends WithOptions = WithOptions,
+>(
+  api: HttpApi.HttpApi<ApiId, Groups>,
+  options: Options & {
+    readonly group: GroupIdentifier;
+    readonly endpoint: EndpointIdentifier;
+    readonly httpClient: HttpClient.HttpClient.With<E, R>;
+  },
+): Effect.Effect<
+  HttpApiClient.Client.Method<
+    EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>,
+    E | DecodedErrors<Options>,
+    R
+  >,
+  never,
+  HttpApiEndpoint.MiddlewareClient<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>>
+> =>
+  Effect.map(
+    HttpApiClient.endpoint(api, {
+      group: options.group,
+      endpoint: options.endpoint,
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    cast<
+      HttpApiClient.Client.Method<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>, E, R>,
+      HttpApiClient.Client.Method<
+        EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>,
+        E | DecodedErrors<Options>,
+        R
+      >
+    >,
+  );
+
+// The endpoint one group and endpoint identifier name.
+type EndpointOf<
+  Groups extends HttpApiGroup.Constraint,
+  GroupIdentifier extends HttpApiGroup.Identifier<Groups>,
+  EndpointIdentifier extends HttpApiGroup.EndpointsWithIdentifier<
+    Groups,
+    GroupIdentifier
+  >["identifier"],
+> = Extract<
+  HttpApiEndpoint.WithIdentifier<
+    HttpApiGroup.EndpointsWithIdentifier<Groups, GroupIdentifier>,
+    EndpointIdentifier
+  >,
+  HttpApiEndpoint.ConstraintRequest
+>;
+
+/**
+ * A typed URL builder mirroring the client's layout, as
+ * `HttpApiClient.urlBuilder`, for code that builds links rather than calls.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { Schema } from "effect"
+ * import { HttpApi } from "effect/http-api"
+ * import { Client, Endpoint, Group, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
+ * const Api = HttpApi.make("blog").add(Group.make(Article, Endpoint.get(Article)))
+ *
+ * const url = Client.urlBuilder(Api, { baseUrl: "https://example.com" })
+ * strictEqual(
+ *   url.articles.get({ params: { id: Article.Id.make("1") }, query: {} }),
+ *   "https://example.com/articles/1"
+ * )
+ * ```
+ *
+ * @since 0.27.0
+ * @category constructors
+ */
+export const urlBuilder: typeof HttpApiClient.urlBuilder = HttpApiClient.urlBuilder;
 
 // ---------------------------------------------------------------------------
 // Error documents
