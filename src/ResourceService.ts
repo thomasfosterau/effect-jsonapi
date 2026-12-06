@@ -276,7 +276,7 @@ export interface LayerOptions<Targets extends Handlers.IncludeTargets, NE = neve
  * return them directly or from an `Effect`; every endpoint it leaves
  * unhandled is implemented over the service.
  *
- * @since 0.25.0
+ * @since 0.26.0
  * @category models
  */
 export interface HandlersOption<Group extends HttpApiGroup.Constraint, Return> {
