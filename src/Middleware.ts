@@ -101,7 +101,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import { Headers, HttpEffect, HttpRouter, HttpServerRespondable } from "effect/http";
 import { HttpServerRequest, ParsedSearchParams } from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import type { HttpApiEndpoint } from "effect/http-api";
+import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiError, HttpApiMiddleware } from "effect/http-api";
 import {
   BadRequest,
@@ -151,6 +151,8 @@ import {
   type AcceptWithoutJsonApi,
   defaults,
   JsonApiConfig,
+  type Options,
+  resolve as resolvePolicy,
   type SparseFieldsets,
   type UnknownFieldsetMembers,
   type UnknownQueryParameters,
@@ -1239,18 +1241,19 @@ export const contentNegotiationLayer = (
         acceptWithoutJsonApi: options?.acceptWithoutJsonApi ?? config.acceptWithoutJsonApi,
         varyAccept: options?.varyAccept ?? config.varyAccept,
       };
-      return Effect.fnUntraced(function* (httpEffect, { endpoint }) {
+      return Effect.fnUntraced(function* (httpEffect, { endpoint, group }) {
         const request = yield* HttpServerRequest;
+        const served = resolvePolicy(resolved, group, endpoint);
         // Registered before anything can fail, so a 406 / 415, a handler's
         // error and a success all carry it.
-        yield* registerVaryAccept(resolved.varyAccept !== false);
-        // The api's extensions, and those the endpoint declares as its own.
+        yield* registerVaryAccept(served.varyAccept !== false);
+        // The served extensions, and those the endpoint declares as its own.
         const own = Context.getOption(endpoint.annotations, EndpointExtensions);
         const negotiated = Option.match(own, {
-          onNone: () => resolved,
+          onNone: () => served,
           onSome: (extensions) => ({
-            ...resolved,
-            extensions: Arr.dedupe([...(resolved.extensions ?? []), ...extensions]),
+            ...served,
+            extensions: Arr.dedupe([...(served.extensions ?? []), ...extensions]),
           }),
         });
         const error = yield* Effect.sync(() => negotiate(request.headers, negotiated)).pipe(
@@ -1641,16 +1644,41 @@ const honouredFieldsets = (
   );
 };
 
-const schemaErrorsMiddleware = ({
-  allowedQueryParameters,
-  unknownQueryParameters,
-  checkLinkage,
-  varyAccept,
-  sparseFieldsets,
-  unknownFieldsetMembers,
-}: SchemaErrorsPolicy): typeof SchemaErrors.Service =>
+// The policy one endpoint of one group is served with: the layer's, under
+// the group's and the endpoint's `JsonApiConfig.Override`. Annotations are
+// fixed once the api is built, so each pair resolves once.
+const servedPolicy = (layer: SchemaErrorsPolicy) => {
+  const cache = new WeakMap<object, WeakMap<object, SchemaErrorsPolicy>>();
+  return (group: HttpApiGroup.Top, endpoint: HttpApiEndpoint.Top): SchemaErrorsPolicy => {
+    const byGroup = cache.get(endpoint) ?? new WeakMap<object, SchemaErrorsPolicy>();
+    cache.set(endpoint, byGroup);
+    const cached = byGroup.get(group);
+    if (cached !== undefined) return cached;
+    const own = resolvePolicy<Options>({}, group, endpoint);
+    const policy: SchemaErrorsPolicy = {
+      ...resolvePolicy(layer, group, endpoint),
+      allowedQueryParameters:
+        own.allowedQueryParameters === undefined
+          ? layer.allowedQueryParameters
+          : allowedBaseNames(own),
+    };
+    byGroup.set(group, policy);
+    return policy;
+  };
+};
+
+const schemaErrorsMiddleware = (layer: SchemaErrorsPolicy): typeof SchemaErrors.Service => {
+  const served = servedPolicy(layer);
   // Untraced: the middleware's span surface is `Span.schemaError` alone.
-  Effect.fnUntraced(function* (requested, { endpoint }) {
+  return Effect.fnUntraced(function* (requested, { endpoint, group }) {
+    const {
+      allowedQueryParameters,
+      unknownQueryParameters,
+      checkLinkage,
+      varyAccept,
+      sparseFieldsets,
+      unknownFieldsetMembers,
+    } = served(group, endpoint);
     yield* registerVaryAccept(varyAccept);
     const declared = declaredFor(endpoint);
     const received = yield* ParsedSearchParams;
@@ -1690,6 +1718,7 @@ const schemaErrorsMiddleware = ({
       (error) => transformSchemaError(endpoint, error),
     );
   });
+};
 
 /**
  * The live {@link SchemaErrors} implementation: answers every request

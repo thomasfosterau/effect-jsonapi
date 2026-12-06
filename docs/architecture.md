@@ -18,7 +18,7 @@ Imports point one way: `Resource.ts` imports neither `Query.ts` nor `Endpoint.ts
 
 Where the specification lets a server choose (a status, a linkage policy, how strict to be about unknown members), the choice is an explicit option on the core constructor, and today's behaviour is its default or a named preset over it. Users take the preset, the core, or the core with a preset of their own. The conformance kit's `spec` tier is the contract every setting must keep; the `profile` tier holds this package's own opinions.
 
-A policy read at request time belongs in `JsonApiConfig` (a `Context.Reference` the middleware reads when its layer is built), with the layer's own option overriding it. A policy that shapes a schema is fixed when the resource or endpoint is defined, so it stays a constructor option.
+A policy read at request time belongs in `JsonApiConfig` (a `Context.Reference` the middleware reads when its layer is built), with the layer's own option overriding it, and a group's or endpoint's `JsonApiConfig.Override` annotation overriding both, the way `HttpApi.ParseOptions` scopes a codec policy. `HttpApiMiddleware` is handed the group and the endpoint but not the api, so the api-wide scope is the layer. The endpoint metadata the package reads is public in `Annotations`, so a hand-built `HttpApiEndpoint` can carry it too. A policy that shapes a schema is fixed when the resource or endpoint is defined, so it stays a constructor option.
 
 ## Type machinery
 

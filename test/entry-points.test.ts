@@ -96,6 +96,7 @@ const SCHEMA_TIER = [
  * schema tier with the `internal/schemaExt.ts` helpers it re-exports.
  */
 const HTTP_TIER = [
+  "Annotations.ts",
   "ApiError.ts",
   "Assemble.ts",
   "Atomic.ts",
@@ -539,6 +540,7 @@ describe("root entry point", { timeout: LOAD_TIMEOUT }, () => {
   it("still exports every namespace, unchanged", async () => {
     const index = await import("@thomasfosterau/effect-jsonapi");
     expect(Arr.sort(R.keys(index), Order.String)).toEqual([
+      "Annotations",
       "ApiError",
       "Assemble",
       "Atomic",
