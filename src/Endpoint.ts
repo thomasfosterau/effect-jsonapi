@@ -77,7 +77,7 @@
  */
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
-import { cast } from "effect/Function";
+import { cast, dual } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -450,6 +450,38 @@ const wires = <const Errors extends ErrorOption, Page extends PageOption = never
 // ---------------------------------------------------------------------------
 
 /**
+ * The required identifier of an endpoint with no conventional one
+ * ({@link collection}): `identifier`, or the deprecated `name`.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export type IdentifiedBy<Name extends string> =
+  | {
+      /** The endpoint's identifier within its group, as `HttpApiEndpoint` names it. */
+      readonly identifier: Name;
+      readonly name?: never;
+    }
+  | {
+      /** @deprecated Use `identifier`. */
+      readonly name: Name;
+      readonly identifier?: never;
+    };
+
+// An endpoint's identifier: `identifier`, else the deprecated `name`, else
+// the operation's conventional one.
+const identifierOr = (
+  fallback: string,
+  options?: { readonly identifier?: string; readonly name?: string },
+): string => options?.identifier ?? options?.name ?? fallback;
+
+const identifierOf = <Name extends string>(options: IdentifiedBy<Name>): Name =>
+  "identifier" in options && options.identifier !== undefined
+    ? options.identifier
+    : // SAFETY: the union requires one of the two; `identifier` is absent here.
+      (options.name as Name);
+
+/**
  * Options common to all endpoint constructors.
  *
  * @since 0.1.0
@@ -462,7 +494,14 @@ export interface CommonOptions<
   Params extends Schema.Struct.Fields = Record<never, never>,
   Headers extends Schema.Struct.Fields = Record<never, never>,
 > {
-  /** Endpoint name within its group. Defaults to the operation name (`"get"`, `"list"`, …). */
+  /**
+   * The endpoint's identifier within its group, as `HttpApiEndpoint` names
+   * it. Defaults to the operation name (`"get"`, `"list"`, …).
+   *
+   * @since 0.27.0
+   */
+  readonly identifier?: Name;
+  /** @deprecated Use `identifier`. */
   readonly name?: Name;
   /** Route path. Defaults to the conventional JSON:API path for the operation. */
   readonly path?: Path;
@@ -967,7 +1006,7 @@ export const get = <
   },
 ) =>
   endpoint("GET")(
-    (options?.name ?? "get") as Name,
+    identifierOr("get", options) as Name,
     (options?.path ?? `/${resource.type}/:id`) as Path,
     {
       headers: withHeaders(options),
@@ -1229,7 +1268,7 @@ export const list = <
   },
 ) =>
   endpoint("GET")(
-    (options?.name ?? "list") as Name,
+    identifierOr("list", options) as Name,
     (options?.path ?? `/${resource.type}`) as Path,
     {
       params: extraParams(options),
@@ -1547,7 +1586,7 @@ export const create = <
 ) =>
   Idempotency.applied(
     endpoint("POST")(
-      (options?.name ?? "create") as Name,
+      identifierOr("create", options) as Name,
       (options?.path ?? `/${resource.type}`) as Path,
       {
         params: extraParams(options),
@@ -1778,7 +1817,7 @@ export const update = <
 ) =>
   Idempotency.applied(
     endpoint("PATCH")(
-      (options?.name ?? "update") as Name,
+      identifierOr("update", options) as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
         params: withParams({ id: resource.Id }, options),
@@ -1928,7 +1967,7 @@ const deleteEndpoint = <
 ) =>
   Idempotency.applied(
     endpoint("DELETE")(
-      (options?.name ?? "delete") as Name,
+      identifierOr("delete", options) as Name,
       (options?.path ?? `/${resource.type}/:id`) as Path,
       {
         params: withParams({ id: resource.Id }, options),
@@ -2194,7 +2233,7 @@ const collectionDocument = (
  *   "search",
  *   // GET /search?filter[q]=bikeshed&include=author&page[offset]=0&page[limit]=10
  *   Endpoint.collection([Article, Person], {
- *     name: "search",
+ *     identifier: "search",
  *     path: "/search",
  *     filter: { q: Schema.String },
  *     include: true,
@@ -2223,9 +2262,7 @@ export const collection = <
   DocMeta extends Schema.Top = typeof AnyMeta,
 >(
   resources: Resources,
-  options: {
-    /** Endpoint name within its group (required — a polymorphic collection has no conventional name). */
-    readonly name: Name;
+  options: IdentifiedBy<Name> & {
     /** Route path, e.g. `/search` or `/feed` (required — a polymorphic collection has no conventional path). */
     readonly path: Path;
     /** The errors this endpoint can fail with: one error schema or a list. */
@@ -2265,7 +2302,7 @@ export const collection = <
     readonly profiles?: ReadonlyArray<string>;
   },
 ) =>
-  endpoint("GET")(options.name, options.path, {
+  endpoint("GET")(identifierOf(options), options.path, {
     query: Query.schema(
       resources as ReadonlyArray<Resources[number]>,
       queryConfig(options) as {
@@ -2412,7 +2449,7 @@ export const polymorphic = <
   },
 ) =>
   endpoint("GET")(
-    (options?.name ?? "get") as Name,
+    identifierOr("get", options) as Name,
     (options?.path ?? `/${family.type}/:id`) as Path,
     {
       headers: withHeaders(options),
@@ -2522,7 +2559,7 @@ export const polymorphicCreate = <
   },
 ) =>
   endpoint("POST")(
-    (options?.name ?? "create") as Name,
+    identifierOr("create", options) as Name,
     (options?.path ?? `/${family.type}`) as Path,
     {
       params: extraParams(options),
@@ -3110,7 +3147,7 @@ export const related = <
   ) as AsSchema<RelatedSuccess<Res, Name, DocMeta, Include, Fields>>;
 
   return endpoint("GET")(
-    (options?.name ?? name) as EndpointName,
+    identifierOr(name, options) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`) as Path,
     {
       headers: withHeaders(options),
@@ -3301,7 +3338,7 @@ export const getRelationship = <
   >(resource, name, options);
 
   return endpoint("GET")(
-    (options?.name ?? `${name}Relationship`) as EndpointName,
+    identifierOr(`${name}Relationship`, options) as EndpointName,
     (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
     {
       headers: withHeaders(options),
@@ -3522,7 +3559,9 @@ export const updateRelationship = <
 
   return Idempotency.applied(
     endpoint("PATCH")(
-      (options?.name ?? `update${capitalize(name)}Relationship`) as EndpointName,
+      (options?.identifier ??
+        options?.name ??
+        `update${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
@@ -3652,7 +3691,9 @@ export const addRelationship = <
 
   return Idempotency.applied(
     endpoint("POST")(
-      (options?.name ?? `add${capitalize(name)}Relationship`) as EndpointName,
+      (options?.identifier ??
+        options?.name ??
+        `add${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
@@ -3763,7 +3804,9 @@ export const removeRelationship = <
 
   return Idempotency.applied(
     endpoint("DELETE")(
-      (options?.name ?? `remove${capitalize(name)}Relationship`) as EndpointName,
+      (options?.identifier ??
+        options?.name ??
+        `remove${capitalize(name)}Relationship`) as EndpointName,
       (options?.path ??
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
@@ -4217,7 +4260,7 @@ export const operations = <
 ) =>
   Idempotency.applied(
     endpoint("POST")(
-      (options?.name ?? "operations") as Name,
+      identifierOr("operations", options) as Name,
       (options?.path ?? "/operations") as Path,
       {
         params: extraParams(options),
@@ -4278,12 +4321,20 @@ export const operations = <
  * @since 0.25.0
  * @category combinators
  */
-export const withExtensions = <E extends HttpApiEndpoint.Top>(
-  endpoint: E,
-  extensions: ReadonlyArray<string>,
-): E =>
-  // SAFETY: `annotate` returns the same endpoint type with one more annotation.
-  endpoint.annotate(EndpointExtensions, extensions) as E;
+export const withExtensions: {
+  /**
+   * Data-last, for `pipe`: `endpoint.pipe(Endpoint.withExtensions([uri]))`.
+   *
+   * @since 0.27.0
+   */
+  (extensions: ReadonlyArray<string>): <E extends HttpApiEndpoint.Top>(endpoint: E) => E;
+  <E extends HttpApiEndpoint.Top>(endpoint: E, extensions: ReadonlyArray<string>): E;
+} = dual(
+  2,
+  <E extends HttpApiEndpoint.Top>(endpoint: E, extensions: ReadonlyArray<string>): E =>
+    // SAFETY: `annotate` returns the same endpoint type with one more annotation.
+    endpoint.annotate(EndpointExtensions, extensions) as E,
+);
 
 // ---------------------------------------------------------------------------
 // resource — generate an entire endpoint set from a resource definition
@@ -4314,6 +4365,9 @@ export type MetaOption<Meta extends Schema.Top> = Schema.Top | ((base: Meta) => 
  * @category models
  */
 export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
+  /** The endpoint's identifier within its group (since 0.27.0). */
+  readonly identifier?: string;
+  /** @deprecated Use `identifier`. */
   readonly name?: string;
   readonly path?: `/${string}`;
   readonly error?: ErrorOption;
@@ -4385,6 +4439,9 @@ export interface ListConfig<Res extends Any, Meta extends Schema.Top> extends Ge
  * @category models
  */
 export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> {
+  /** The endpoint's identifier within its group (since 0.27.0). */
+  readonly identifier?: string;
+  /** @deprecated Use `identifier`. */
   readonly name?: string;
   readonly path?: `/${string}`;
   readonly error?: ErrorOption;
@@ -4476,6 +4533,9 @@ export interface CreateConfig<Meta extends Schema.Top, Res extends Any = Any> ex
  * @category models
  */
 export interface DeleteConfig {
+  /** The endpoint's identifier within its group (since 0.27.0). */
+  readonly identifier?: string;
+  /** @deprecated Use `identifier`. */
   readonly name?: string;
   readonly path?: `/${string}`;
   readonly error?: ErrorOption;
@@ -4650,6 +4710,9 @@ type ConfigObject<E, Op extends string> = E extends undefined
 // Field `K` of config object `C`, else fallback `F`.
 type FieldOr<C, K extends string, F> = K extends keyof C ? Exclude<C[K], undefined> : F;
 
+// A config's identifier: its `identifier`, else its deprecated `name`, else `F`.
+type IdentifierOf<C, F> = FieldOr<C, "identifier", FieldOr<C, "name", F>>;
+
 // A config's errors: its `error`, else its deprecated `errors`, else `F`.
 type ErrorsOf<C, F> = FieldOr<C, "error", FieldOr<C, "errors", F>>;
 
@@ -4792,7 +4855,7 @@ type GeneratedGet<
           Meta,
           IdSchema,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
-          FieldOr<C, "name", "get"> extends string ? FieldOr<C, "name", "get"> : "get",
+          IdentifierOf<C, "get"> extends string ? IdentifierOf<C, "get"> : "get",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
             : `/${Type}/:id`,
@@ -4857,7 +4920,7 @@ type GeneratedList<
           Meta,
           IdSchema,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
-          FieldOr<C, "name", "list"> extends string ? FieldOr<C, "name", "list"> : "list",
+          IdentifierOf<C, "list"> extends string ? IdentifierOf<C, "list"> : "list",
           FieldOr<C, "path", `/${Type}`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}`>
             : `/${Type}`,
@@ -4924,7 +4987,7 @@ type GeneratedCreate<
           Meta,
           IdSchema,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
-          FieldOr<C, "name", "create"> extends string ? FieldOr<C, "name", "create"> : "create",
+          IdentifierOf<C, "create"> extends string ? IdentifierOf<C, "create"> : "create",
           FieldOr<C, "path", `/${Type}`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}`>
             : `/${Type}`,
@@ -4988,7 +5051,7 @@ type GeneratedUpdate<
           Meta,
           IdSchema,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
-          FieldOr<C, "name", "update"> extends string ? FieldOr<C, "name", "update"> : "update",
+          IdentifierOf<C, "update"> extends string ? IdentifierOf<C, "update"> : "update",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
             : `/${Type}/:id`,
@@ -5047,7 +5110,7 @@ type GeneratedDelete<
           Meta,
           IdSchema,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
-          FieldOr<C, "name", "delete"> extends string ? FieldOr<C, "name", "delete"> : "delete",
+          IdentifierOf<C, "delete"> extends string ? IdentifierOf<C, "delete"> : "delete",
           FieldOr<C, "path", `/${Type}/:id`> extends `/${string}`
             ? FieldOr<C, "path", `/${Type}/:id`>
             : `/${Type}/:id`,
@@ -5877,7 +5940,8 @@ export const resource = <
     if (params !== undefined) out.params = params;
     const headers = pick(config, "headers", gHeaders);
     if (headers !== undefined) out.headers = headers;
-    if ("name" in config) out.name = config.name;
+    const identifier = pick(config, "identifier", config["name"]);
+    if (identifier !== undefined) out.identifier = identifier;
     if ("path" in config) out.path = config.path;
     if (withMeta) {
       const meta = pick(config, "meta", gMeta);

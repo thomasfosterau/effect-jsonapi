@@ -110,6 +110,8 @@ const articles = Group.make(
 const Api = HttpApi.make("blog").add(articles);
 ```
 
+Each constructor names its endpoint after the operation (`"get"`, `"list"`, …); pass `identifier` to choose another, as `HttpApiEndpoint` calls it (`name` is its deprecated alias). Like `HttpApiGroup.make`, `Group.make(resource)` or `Group.make("name")` with no endpoints makes an empty group, optionally `{ topLevel: true }`, which `.add(…)` fills.
+
 ## The create's `Location` header
 
 A `201` from `Endpoint.create` carries a `Location` header naming the created resource (JSON:API v1.1 §Creating Resources → 201 Created, a SHOULD). Nothing in the handler sets it: the `Middleware.CreatedLocation` middleware the constructor attaches copies it, verbatim, from the document the endpoint encoded — the created resource's `data.links.self`, or, when the resource has none, the document's top-level `links.self` (a link object contributes its `href`). Give the created resource its own `self` link and the spec's MUST — when the resource carries `links.self`, it and `Location` match — holds by construction:
@@ -311,7 +313,7 @@ const articles = Group.resource(Article, {
 
 ## Several success responses
 
-The spec lets a write choose its answer per request: a create with a client-generated id answers 201 with the document, or 204 when the server changed nothing else; an update answers 200 with the document or 204. Pass `success` a list of responses to declare more than one. Each entry is served exactly as given, so build it with `MediaType.asJsonApi(schema, status)`, or use `HttpApiSchema.NoContent` for the 204. `HttpApi` encodes the handler's value with the first entry it matches, so the handler picks the response by what it returns: `undefined` for the 204, a document for the 200.
+The spec lets a write choose its answer per request: a create with a client-generated id answers 201 with the document, or 204 when the server changed nothing else; an update answers 200 with the document or 204. Pass `success` a list of responses to declare more than one. Each entry is served exactly as given, so build it with `MediaType.asJsonApi(schema, status)` (or, data-last, `schema.pipe(MediaType.asJsonApi({ status }))`), or use `HttpApiSchema.NoContent` for the 204. `HttpApi` encodes the handler's value with the first entry it matches, so the handler picks the response by what it returns: `undefined` for the 204, a document for the 200.
 
 ```ts
 Endpoint.update(Article, {
@@ -459,7 +461,7 @@ const articles = Group.make(
   ...Endpoint.resource(Article, { error: [ArticleNotFound] }),
   // …plus anything else this group should serve
   Endpoint.list(Article, {
-    name: "search",
+    identifier: "search",
     path: "/articles/search",
     filter: { q: Schema.String },
   }),
@@ -646,14 +648,14 @@ const articles = Group.resource(Article, { error: [ArticleNotFound] }).add(
 
 ## Heterogeneous endpoints (search, feeds)
 
-`Endpoint.collection` builds collection endpoints whose `data` mixes several resource types, discriminated by their `type` tags — the natural fit for search results, feeds and timelines. A polymorphic collection has no single owning resource, so `name` and `path` are required:
+`Endpoint.collection` builds collection endpoints whose `data` mixes several resource types, discriminated by their `type` tags — the natural fit for search results, feeds and timelines. A polymorphic collection has no single owning resource, so `identifier` (or the deprecated `name`) and `path` are required:
 
 ```ts
 const search = Group.make(
   "search",
   // GET /search?filter[q]=bikeshed&include=author&page[offset]=0&page[limit]=10
   Endpoint.collection([Article, Person], {
-    name: "search",
+    identifier: "search",
     path: "/search",
     filter: { q: Schema.String },
     include: true, // include paths span both resources' graphs
@@ -781,7 +783,7 @@ const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers) =>
     })))
 ```
 
-The extension uses the JSON:API media type with an `ext` parameter. `Endpoint.operations` declares it as the endpoint's own, so the content-negotiation middleware accepts it on `/operations` and refuses it (415 / 406) everywhere else, with no option. `Endpoint.withExtensions(endpoint, uris)` declares an extension on any other endpoint the same way. A client that sends the `ext` parameter on every request (`Client.make(Api, { extensions: [Atomic.EXTENSION_URI] })`) needs the api to support it everywhere, so declare it api-wide too:
+The extension uses the JSON:API media type with an `ext` parameter. `Endpoint.operations` declares it as the endpoint's own, so the content-negotiation middleware accepts it on `/operations` and refuses it (415 / 406) everywhere else, with no option. `Endpoint.withExtensions(endpoint, uris)` (or `endpoint.pipe(Endpoint.withExtensions(uris))`) declares an extension on any other endpoint the same way. A client that sends the `ext` parameter on every request (`Client.make(Api, { extensions: [Atomic.EXTENSION_URI] })`) needs the api to support it everywhere, so declare it api-wide too:
 
 ```ts
 Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] }));

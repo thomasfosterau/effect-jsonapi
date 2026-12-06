@@ -18,10 +18,13 @@
  * const articles = Group.resource(Article, { error: [ArticleNotFound] })
  *
  * const search = Group.make("search",
- *   Endpoint.collection([Article, Person], { name: "search", path: "/search", filter: { q: Schema.String } })
+ *   Endpoint.collection([Article, Person], { identifier: "search", path: "/search", filter: { q: Schema.String } })
  * )
  *
- * const Api = HttpApi.make("blog").add(articles).add(search)
+ * // An empty group with `HttpApiGroup.make`'s options, filled through `add`
+ * const people = Group.make(Person, { topLevel: true }).add(Endpoint.get(Person))
+ *
+ * const Api = HttpApi.make("blog").add(articles).add(search).add(people)
  * ```
  *
  * The result is a plain `HttpApiGroup`, so everything composes with vanilla
@@ -33,8 +36,7 @@ import * as P from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
 import * as Arr from "effect/Array";
-import type { HttpApiEndpoint } from "effect/http-api";
-import { HttpApiGroup } from "effect/http-api";
+import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import * as Endpoint from "./Endpoint.js";
 import { definedMember } from "./internal/members.js";
 import type { PageOption } from "./internal/pagination.js";
@@ -72,10 +74,13 @@ import type { Id, Parameter, Resource, SortKeys } from "./Resource.js";
  * // A group named after a plain string, for heterogeneous endpoints
  * const search = Group.make(
  *   "search",
- *   Endpoint.collection([Article, Person], { name: "search", path: "/search", filter: { q: Schema.String } })
+ *   Endpoint.collection([Article, Person], { identifier: "search", path: "/search", filter: { q: Schema.String } })
  * )
  *
- * const Api = HttpApi.make("blog").add(articles).add(search)
+ * // An empty group with `HttpApiGroup.make`'s options, filled through `add`
+ * const people = Group.make(Person, { topLevel: true }).add(Endpoint.get(Person))
+ *
+ * const Api = HttpApi.make("blog").add(articles).add(search).add(people)
  * ```
  *
  * @since 0.1.0
@@ -92,14 +97,38 @@ export function make<
   const Name extends string,
   const Endpoints extends Arr.NonEmptyReadonlyArray<HttpApiEndpoint.Top>,
 >(name: Name, ...endpoints: Endpoints): HttpApiGroup.HttpApiGroup<Name, Endpoints[number]>;
+export function make<const Type extends string, const TopLevel extends boolean = false>(
+  resource: { readonly type: Type },
+  ...options: readonly [options?: MakeOptions<TopLevel>]
+): HttpApiGroup.HttpApiGroup<Type, never, TopLevel>;
+export function make<const Name extends string, const TopLevel extends boolean = false>(
+  name: Name,
+  ...options: readonly [options?: MakeOptions<TopLevel>]
+): HttpApiGroup.HttpApiGroup<Name, never, TopLevel>;
 export function make(
   nameOrResource: string | { readonly type: string },
-  ...endpoints: ReadonlyArray<HttpApiEndpoint.Top>
-) {
-  const group = HttpApiGroup.make(
-    P.isString(nameOrResource) ? nameOrResource : nameOrResource.type,
-  );
-  return Arr.isReadonlyArrayNonEmpty(endpoints) ? group.add(...endpoints) : group;
+  ...rest: ReadonlyArray<HttpApiEndpoint.Top> | readonly [options?: MakeOptions<boolean>]
+): HttpApiGroup.Top | HttpApiGroup.HttpApiGroup<string, never, boolean> {
+  const identifier = P.isString(nameOrResource) ? nameOrResource : nameOrResource.type;
+  const [first, ...others] = rest;
+  if (HttpApiEndpoint.isHttpApiEndpoint(first)) {
+    const endpoints: ReadonlyArray<HttpApiEndpoint.Top> = others.filter(
+      HttpApiEndpoint.isHttpApiEndpoint,
+    );
+    return HttpApiGroup.make(identifier).add(first, ...endpoints);
+  }
+  return HttpApiGroup.make(identifier, first);
+}
+
+/**
+ * Options of {@link make}'s empty form, as `HttpApiGroup.make` takes them.
+ *
+ * @since 0.27.0
+ * @category models
+ */
+export interface MakeOptions<TopLevel extends boolean> {
+  /** Add the group's endpoints to the client's top level instead of under its name. */
+  readonly topLevel?: TopLevel;
 }
 
 /**
