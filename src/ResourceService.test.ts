@@ -8,6 +8,7 @@ import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
 import * as Conformance from "./Conformance.js";
+import * as Document from "./Document.js";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as JsonApiConfig from "./JsonApiConfig.js";
@@ -46,6 +47,7 @@ const Api = HttpApi.make("blog")
     Group.resource(Article, {
       errors: [ArticleNotFound],
       page: Query.Page.Offset,
+      relationshipInclude: true,
       endpoints: { list: { filter: { author: Schema.optionalKey(Schema.String) } } },
     }),
   )
@@ -104,6 +106,7 @@ const serve = () => {
                 people: ResourceService.includeTarget(peopleLive),
                 tags: ResourceService.includeTarget(tagLive),
               },
+              jsonapi: Document.v1_1,
             },
           ),
         ),
@@ -206,6 +209,20 @@ describe("ResourceService.layer over the in-memory service", () => {
 
     const linkage = await request("GET", "/articles/1/relationships/tags");
     expect(linkage.body.data).toEqual([{ type: "tags", id: "t1" }]);
+    expect(linkage.body.links).toMatchObject({ related: "/articles/1/tags" });
+    expect(linkage.body.jsonapi).toEqual({ version: "1.1" });
+    expect(linkage.body.included).toBeUndefined();
+  });
+
+  it("includes a relationship's members by its own name on its linkage endpoint", async () => {
+    const request = serve();
+    const tags = await request("GET", "/articles/1/relationships/tags?include=tags");
+    expect(tags.status).toBe(200);
+    expect(tags.body.included).toEqual([
+      expect.objectContaining({ type: "tags", id: "t1", attributes: { label: "news" } }),
+    ]);
+    const author = await request("GET", "/articles/1/relationships/author?include=author");
+    expect(author.body.included).toEqual([expect.objectContaining({ type: "people", id: "1" })]);
   });
 
   it("writes relationships", async () => {

@@ -1,26 +1,15 @@
 /**
- * The blog's handlers: a vanilla `HttpApiBuilder.group` implementation backed
- * by an in-memory store, using the JSON:API document builders.
+ * The blog's handlers, backed by an in-memory store.
  *
- * Handlers receive fully-decoded, typed requests:
- *   - `params.id` is the resource's branded id
- *   - `query.include` / `query.fields` / `query.sort` / `query.page` /
- *     `query.filter` are typed
- *   - `payload.data.attributes` is the typed create/update payload
- *   - relationship endpoints receive typed linkage payloads
- *
- * and return document values (`Handlers.data` / `Handlers.collection` /
- * `Handlers.linkage`), which are validated against the endpoint's document
- * schema on the way out. Each of those documents advertises the JSON:API
- * version it implements (`jsonapi: Document.v1_1`); the `Atomic.results` answer
- * to `/operations` and the `ApiError` error documents carry no `jsonapi`
- * member. The reads that declare `fields` — `GET /articles/:id`, `/search` and
- * `GET /articles/:id/relationships/tags` — answer `?fields[TYPE]=` by
- * projecting each resource they carry, primary data and `included` alike
- * (only `included` on the relationship endpoint, whose primary data is
- * identifiers), with `onResource: Handlers.project(query.fields)`; the other
- * reads declare no `fields`, so their clients read every attribute as
- * required.
+ * The articles group has no hand-written handlers: `articles` implements a
+ * `ResourceService` over the store, and `ResourceService.layer` serves every
+ * endpoint of the group from it, resolving `?include=` through the store's
+ * loaders, projecting `?fields[TYPE]=`, paging through the `Pages` strategy
+ * and stamping `jsonapi: Document.v1_1` on each document. The search and
+ * atomic operations groups are vanilla `HttpApiBuilder.group`
+ * implementations: they receive fully-decoded, typed requests and return
+ * document values (`Handlers.collection`, `Atomic.results`), which are
+ * validated against the endpoint's schema on the way out.
  */
 import * as R from "effect/Record";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -36,8 +25,16 @@ import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiBuilder } from "effect/http-api";
-import { Atomic, Document, Handlers, Lid, Middleware, Query } from "@thomasfosterau/effect-jsonapi";
-import { Api, ArticleCommentsQuery, ArticlesQuery, SearchQuery } from "./api.js";
+import {
+  Atomic,
+  Document,
+  Handlers,
+  Lid,
+  Middleware,
+  Query,
+  ResourceService,
+} from "@thomasfosterau/effect-jsonapi";
+import { Api, SearchQuery } from "./api.js";
 import {
   ArticleNotFound,
   CommentNotFound,
@@ -220,306 +217,166 @@ const articleComments = (articleId: string): Array<Comment> =>
     },
   );
 
-// One offset page of an article's comments, shared by the related collection
-// and the relationship endpoint: the page, the bounds it was cut at and the
-// collection's total.
-const articleCommentPage = (
-  articleId: string,
-  request?: { readonly offset?: number; readonly limit?: number },
-) => {
-  const all = articleComments(articleId);
-  const total = all.length;
-  const offset = request?.offset ?? 0;
-  const limit = request?.limit ?? total;
-  return { page: all.slice(offset, offset + limit), offset, limit, total };
+// A loader over one of the store's maps, for `?include=`: the ids it holds.
+const loader =
+  <A extends Handlers.ResourceValue>(map: () => MutableHashMap.MutableHashMap<string, A>) =>
+  (ids: ReadonlyArray<string>) =>
+    Effect.sync(() => Arr.getSomes(ids.map((id) => MutableHashMap.get(map(), id))));
+
+// The window of the offset page the `Pages` strategy resolved, over `total`
+// items: from `offset`, `limit` items, or every remaining one.
+const windowOf = (query: ResourceService.ListQuery, total: number) => {
+  const page = query.pagination;
+  const offset = P.hasProperty(page, "offset") && P.isNumber(page.offset) ? page.offset : 0;
+  const limit =
+    P.hasProperty(page, "limit") && Option.isOption(page.limit)
+      ? Option.filter(page.limit, P.isNumber)
+      : Option.none<number>();
+  return { offset, end: offset + Option.getOrElse(limit, () => total) };
 };
 
-// The authors of some comments, for `include=author` / `include=comments.author`.
-const commentAuthors = (comments: ReadonlyArray<Comment>): Array<Person> =>
-  comments.flatMap((comment) => {
-    const authorId = comment.relationships?.author.data.id;
-    const author =
-      authorId === undefined
-        ? undefined
-        : Option.getOrUndefined(MutableHashMap.get(store.people, authorId));
-    return author === undefined ? [] : [author];
-  });
-
 // ---------------------------------------------------------------------------
-// Handlers
+// The articles service
 // ---------------------------------------------------------------------------
+//
+// What the articles group needs from the store, as a `ResourceService`. The
+// layer below implements every endpoint of the group over it: it resolves
+// `?include=` through the loaders, projects `?fields[TYPE]=`, writes `self`
+// and pagination links and the `meta` the `Pages` strategy builds, and
+// answers each endpoint's status.
 
-export const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
-  handlers
-    .handle("get", ({ params, query }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) =>
-          Handlers.data(article, {
-            ...definedMember(
-              "included",
-              query.include === undefined ? undefined : resolveIncluded(article, query.include),
-            ),
-            self: `/articles/${article.id}`,
-            onResource: Handlers.project(query.fields),
-            jsonapi: Document.v1_1,
-          }),
-        ),
-      ),
-    )
-    .handle("list", ({ query }) => {
-      let articles = Arr.fromIterable(MutableHashMap.values(store.articles));
-
-      // filter[author]=<person id>
-      const author = query.filter?.author;
-      if (author !== undefined) {
-        articles = articles.filter((article) => article.relationships?.author.data.id === author);
-      }
-
-      // sort=-createdAt,title
-      articles = Arr.reduce((query.sort ?? []).toReversed(), articles, (sorted, term) => {
-        const ascending = Order.make<(typeof articles)[number]>((a, b) => {
-          const left = a.attributes[term.field];
-          const right = b.attributes[term.field];
+const articles: ResourceService.Service<
+  typeof Article,
+  ArticleNotFound | TitleTaken | PersonNotFound | CommentNotFound
+> = {
+  find: (id) => loadArticle(id),
+  findMany: (ids) => loader(() => store.articles)(ids),
+  // filter[author]=<person id>, sort=-createdAt,title, page[offset]/page[limit]
+  list: (query) =>
+    Effect.sync(() => {
+      const author = query.filter?.["author"];
+      const filtered = Arr.fromIterable(MutableHashMap.values(store.articles)).filter(
+        (article) => P.isUndefined(author) || article.relationships?.author.data.id === author,
+      );
+      const sorted = Arr.reduce((query.sort ?? []).toReversed(), filtered, (rows, term) => {
+        const field = term.field as keyof Article["attributes"];
+        const ascending = Order.make<Article>((a, b) => {
+          const left = a.attributes[field] ?? "";
+          const right = b.attributes[field] ?? "";
           return left < right ? -1 : left > right ? 1 : 0;
         });
-        return Arr.sort(sorted, term.direction === "desc" ? Order.flip(ascending) : ascending);
+        return Arr.sort(rows, term.direction === "desc" ? Order.flip(ascending) : ascending);
       });
-
-      // page[offset]=0&page[limit]=10
-      const total = articles.length;
-      const offset = query.page?.offset ?? 0;
-      const limit = query.page?.limit ?? total;
-      const page = articles.slice(offset, offset + limit);
-
-      return Effect.succeed(
-        Handlers.collection(page, {
-          ...definedMember(
-            "included",
-            query.include === undefined
-              ? undefined
-              : page.flatMap((article) => resolveIncluded(article, query.include)),
-          ),
-          meta: { total },
-          links: Handlers.offsetPaginationLinks("/articles", { offset, limit }, total, {
-            query: Query.canonicalPairs(ArticlesQuery)(query),
-          }),
-          jsonapi: Document.v1_1,
-        }),
-      );
-    })
-    .handle("create", ({ payload }) => {
-      const title = payload.data.attributes.title;
-      if (
-        Arr.some(
-          Arr.fromIterable(MutableHashMap.values(store.articles)),
-          (existing) => existing.attributes.title === title,
-        )
-      ) {
-        return Effect.fail(new TitleTaken({ title }));
-      }
-      const id = Article.Id.make(`${MutableHashMap.size(store.articles) + 1}`);
-      const article = Article.make({
-        id,
-        attributes: payload.data.attributes,
-        relationships: {
-          // `author` is a required relationship — the payload always carries it.
-          author: payload.data.relationships.author,
-          tags: payload.data.relationships.tags ?? { data: [] },
-          // `comments` can't be supplied at create time; new articles start
-          // with an empty, paginated comment collection.
-          comments: Handlers.paginatedRelationship("articles", id, "comments"),
-        },
-      });
+      const { offset, end } = windowOf(query, sorted.length);
+      return { items: sorted.slice(offset, end), total: sorted.length };
+    }),
+  create: (data) => {
+    const title = data.attributes.title;
+    if (
+      Arr.some(
+        Arr.fromIterable(MutableHashMap.values(store.articles)),
+        (existing) => existing.attributes.title === title,
+      )
+    ) {
+      return Effect.fail(new TitleTaken({ title }));
+    }
+    const id = Article.Id.make(`${MutableHashMap.size(store.articles) + 1}`);
+    const article = Article.make({
+      id,
+      attributes: data.attributes,
+      relationships: {
+        // `author` is a required relationship — the payload always carries it.
+        author: data.relationships.author,
+        tags: data.relationships.tags ?? { data: [] },
+        // `comments` can't be supplied at create time; new articles start
+        // with an empty, paginated comment collection.
+        comments: Handlers.paginatedRelationship("articles", id, "comments"),
+      },
+    });
+    return Effect.sync(() => {
       MutableHashMap.set(store.articles, article.id, article);
       MutableHashMap.set(store.articleComments, article.id, []);
-      // The created resource carries its own `self` link: the 201's `Location`
-      // header is copied from it, so the two match.
-      const self = `/articles/${article.id}`;
-      return Effect.succeed(
-        Handlers.data({ ...article, links: { self } }, { self, jsonapi: Document.v1_1 }),
-      );
-    })
-    .handle("update", ({ params, payload }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const relationships = relationshipsOf(article);
-          const updated = Article.make({
+      return article;
+    });
+  },
+  update: (id, data) =>
+    Effect.map(loadArticle(id), (article) => {
+      const relationships = relationshipsOf(article);
+      const updated = Article.make({
+        ...article,
+        attributes: patchAttributes(article.attributes, data.attributes),
+        relationships: {
+          author: data.relationships?.author ?? relationships.author,
+          tags: data.relationships?.tags ?? relationships.tags,
+          comments: relationships.comments,
+        },
+      });
+      MutableHashMap.set(store.articles, updated.id, updated);
+      return updated;
+    }),
+  delete: (id) =>
+    Effect.map(loadArticle(id), (article) => {
+      MutableHashMap.remove(store.articles, article.id);
+      MutableHashMap.remove(store.articleComments, article.id);
+    }),
+  // One page of an article's comments, for `GET /articles/:id/comments` and
+  // its relationship endpoint: the paginated relationship has no inline
+  // linkage, so the layer asks the service.
+  related: (id, _, query) =>
+    Effect.map(loadArticle(id), (article) => {
+      const all = articleComments(article.id);
+      const { offset, end } = windowOf(query, all.length);
+      return { items: all.slice(offset, end), total: all.length };
+    }),
+  // PATCH /articles/:id/relationships/author: a person the store does not
+  // hold answers 404 (JSON:API §Updating Relationships) rather than linking it.
+  // The endpoint's payload is the author's identifier: `author` is `one`.
+  setRelationship: (id, _, data) =>
+    Effect.flatMap(loadArticle(id), (article) => {
+      const author = Person.Id.make(P.isNotNull(data) && "id" in data ? data.id : "");
+      return Effect.map(requirePerson(author), () => {
+        MutableHashMap.set(
+          store.articles,
+          article.id,
+          Article.make({
             ...article,
-            attributes: patchAttributes(article.attributes, payload.data.attributes),
-            relationships: {
-              author: payload.data.relationships?.author ?? relationships.author,
-              tags: payload.data.relationships?.tags ?? relationships.tags,
-              comments: relationships.comments,
-            },
-          });
-          MutableHashMap.set(store.articles, updated.id, updated);
-          return Handlers.data(updated, {
-            self: `/articles/${updated.id}`,
-            jsonapi: Document.v1_1,
-          });
-        }),
-      ),
-    )
-    .handle("delete", ({ params }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          MutableHashMap.remove(store.articles, article.id);
-          MutableHashMap.remove(store.articleComments, article.id);
-        }),
-      ),
-    )
-    // --- Related resource endpoints -----------------------------------------
-    .handle("author", ({ params }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const author =
-            Option.getOrUndefined(
-              MutableHashMap.get(store.people, relationshipsOf(article).author.data.id),
-            ) ?? null;
-          return Handlers.data(author, {
-            self: Handlers.relatedLink("articles", article.id, "author"),
-            jsonapi: Document.v1_1,
-          });
-        }),
-      ),
-    )
-    .handle("comments", ({ params, query }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const { page, offset, limit, total } = articleCommentPage(article.id, query.page);
-          const path = Handlers.relatedLink("articles", article.id, "comments");
-          return Handlers.collection(page, {
-            ...definedMember(
-              "included",
-              query.include === undefined
-                ? undefined
-                : query.include.includes("author")
-                  ? commentAuthors(page)
-                  : [],
-            ),
-            meta: { total },
-            links: Handlers.offsetPaginationLinks(path, { offset, limit }, total, {
-              query: Query.canonicalPairs(ArticleCommentsQuery)(query),
-            }),
-            jsonapi: Document.v1_1,
-          });
-        }),
-      ),
-    )
-    // --- Relationship (linkage) endpoints ------------------------------------
-    .handle("commentsRelationship", ({ params, query }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const { page, total } = articleCommentPage(article.id, query.page);
-          const include = query.include;
-          return Handlers.linkage(
-            page.map((comment) => Comment.ref(comment.id)),
-            {
-              // `undefined` without `?include=` (no `included` member). With it,
-              // the comments on *this page*, never the whole relationship —
-              // `Handlers.linkage` checks full linkage from the page's
-              // identifiers — and, for `comments.author`, their authors.
-              ...definedMember(
-                "included",
-                include === undefined
-                  ? undefined
-                  : [
-                      ...(Arr.isReadonlyArrayNonEmpty(include) ? page : []),
-                      ...(include.includes("comments.author") ? commentAuthors(page) : []),
-                    ],
-              ),
-              self: Handlers.relationshipLink("articles", article.id, "comments"),
-              related: Handlers.relatedLink("articles", article.id, "comments"),
-              meta: { total },
-              jsonapi: Document.v1_1,
-            },
-          );
-        }),
-      ),
-    )
-    .handle("tagsRelationship", ({ params, query }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const tags = article.relationships?.tags.data ?? [];
-          return Handlers.linkage(tags, {
-            // `undefined` without `?include=` (no `included` member); with
-            // `include=tags`, the tags the identifiers name. `Handlers.linkage`
-            // checks full linkage from the identifiers themselves.
-            ...definedMember(
-              "included",
-              query.include === undefined
-                ? undefined
-                : tags.flatMap((identifier) => {
-                    const tag = Option.getOrUndefined(
-                      MutableHashMap.get(store.tags, identifier.id),
-                    );
-                    return tag === undefined ? [] : [tag];
-                  }),
-            ),
-            // `?fields[tags]=…` narrows the `included` tags; projecting an
-            // identifier is a no-op.
-            onResource: Handlers.project(query.fields),
-            self: Handlers.relationshipLink("articles", article.id, "tags"),
-            jsonapi: Document.v1_1,
-          });
-        }),
-      ),
-    )
-    .handle("updateAuthorRelationship", ({ params, payload }) =>
-      loadArticle(params.id).pipe(
-        Effect.tap(() => requirePerson(payload.data.id)),
-        Effect.map((article) => {
-          const updated = Article.make({
-            ...article,
-            relationships: { ...relationshipsOf(article), author: { data: payload.data } },
-          });
-          MutableHashMap.set(store.articles, updated.id, updated);
-          return Handlers.linkage(payload.data, {
-            self: Handlers.relationshipLink("articles", article.id, "author"),
-            related: Handlers.relatedLink("articles", article.id, "author"),
-            jsonapi: Document.v1_1,
-          });
-        }),
-      ),
-    )
-    .handle("addCommentsRelationship", ({ params, payload }) =>
-      loadArticle(params.id).pipe(
-        Effect.tap(() => requireComments(payload.data)),
-        Effect.map((article) => {
-          const linked =
-            Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? [];
-          Arr.forEach(payload.data, (identifier) => {
-            if (!linked.includes(identifier.id)) linked.push(identifier.id);
-          });
-          MutableHashMap.set(store.articleComments, article.id, linked);
-          return Handlers.linkage(
-            linked.map((id) => Comment.ref(id)),
-            {
-              self: Handlers.relationshipLink("articles", article.id, "comments"),
-              related: Handlers.relatedLink("articles", article.id, "comments"),
-              jsonapi: Document.v1_1,
-            },
-          );
-        }),
-      ),
-    )
-    .handle("removeCommentsRelationship", ({ params, payload }) =>
-      loadArticle(params.id).pipe(
-        Effect.map((article) => {
-          const remove = MutableHashSet.fromIterable<string>(
-            payload.data.map((identifier) => identifier.id),
-          );
-          MutableHashMap.set(
-            store.articleComments,
-            article.id,
-            (
-              Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? []
-            ).filter((id) => !MutableHashSet.has(remove, id)),
-          );
-        }),
-      ),
+            relationships: { ...relationshipsOf(article), author: { data: Person.ref(author) } },
+          }),
+        );
+      });
+    }),
+  addToRelationship: (id, _, data) =>
+    Effect.flatMap(loadArticle(id), (article) =>
+      Effect.map(requireComments(data), () => {
+        const linked =
+          Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? [];
+        Arr.forEach(data, (identifier) => {
+          if (!linked.includes(identifier.id)) linked.push(identifier.id);
+        });
+        MutableHashMap.set(store.articleComments, article.id, linked);
+      }),
     ),
-);
+  removeFromRelationship: (id, _, data) =>
+    Effect.map(loadArticle(id), (article) => {
+      const remove = MutableHashSet.fromIterable<string>(data.map((identifier) => identifier.id));
+      MutableHashMap.set(
+        store.articleComments,
+        article.id,
+        (Option.getOrUndefined(MutableHashMap.get(store.articleComments, article.id)) ?? []).filter(
+          (commentId) => !MutableHashSet.has(remove, commentId),
+        ),
+      );
+    }),
+};
+
+export const ArticlesLive = ResourceService.layer(Api, "articles", Article, articles, {
+  include: {
+    people: loader(() => store.people),
+    tags: loader(() => store.tags),
+    comments: loader(() => store.comments),
+  },
+  jsonapi: Document.v1_1,
+});
 
 // ---------------------------------------------------------------------------
 // Search handlers — a heterogeneous collection of articles and people
