@@ -445,6 +445,12 @@ Endpoint.removeRelationship(Article, "comments", {
 });
 ```
 
+`updateRelationship` and `addRelationship` answer with the linkage, so they take `include` and `fields` as `getRelationship` does: `POST /articles/1/relationships/comments?include=comments.author` answers with the resulting linkage and the comments and their authors in `included`. The paths are rooted at the relationship, and neither option declares a query until `include` is on:
+
+```ts
+Endpoint.addRelationship(Article, "comments", { include: true, fields: true });
+```
+
 Payload and success schemas follow the relationship's kind:
 
 ```ts

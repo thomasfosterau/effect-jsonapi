@@ -270,6 +270,63 @@ export interface RelationshipWriteOptions<
   readonly idempotency?: Idem;
 }
 
+/**
+ * The `include` / `fields` options of the relationship writes that answer
+ * with the linkage ({@link updateRelationship}, {@link addRelationship}), as
+ * {@link getRelationship} takes them: `?include=` makes the success document
+ * a compound linkage document, and `?fields[TYPE]=` sparse-fieldsets its
+ * `included` members. Neither declares a query until it is on.
+ *
+ * @since 0.25.0
+ * @category models
+ */
+export interface RelationshipWriteReadOptions<Include, Fields extends boolean> {
+  /**
+   * Enable `?include=` on the response: `true` for the parent's include
+   * paths rooted at the relationship, a {@link RelationshipIncludeOptions}
+   * object to constrain them, or a declared `Include.Surface` over the parent
+   * rooted at the relationship.
+   */
+  readonly include?: Include;
+  /**
+   * Enable `?fields[TYPE]=` for the `included` members: every type a legal
+   * `include` path reaches. Without `include` no type is declared.
+   */
+  readonly fields?: Fields;
+}
+
+// The query a linkage-answering relationship write declares: the parent's,
+// with the rooted include paths and fieldsets, once `include` is on; none
+// otherwise.
+type RelationshipWriteQuery<Res extends Any, Name extends string, Include, Fields> =
+  IncludeEnabled<Include> extends true
+    ? Query.QuerySchema<
+        RelationshipIncludeBase<Res, Name>,
+        RelationshipQueryOptions<Res, Name, Include, Fields, never>
+      >
+    : never;
+
+const relationshipWriteQuery = (
+  reading: {
+    readonly base: unknown;
+    readonly includable: Option.Option<ReadonlyArray<string>>;
+    readonly surface: Option.Option<IncludeArgument>;
+    readonly fieldsetNames: ReadonlyArray<string>;
+  },
+  fields = false,
+): Option.Option<Schema.Top> =>
+  Option.map(reading.includable, (paths) =>
+    // SAFETY: the options are those `getRelationship` builds its query with.
+    Query.schema(
+      reading.base as never,
+      {
+        include: Option.getOrElse(reading.surface, (): IncludeArgument => ({ paths })),
+        fields: fields ? reading.fieldsetNames : false,
+        sort: false,
+      } as never,
+    ),
+  );
+
 const wires = <const Errors extends ReadonlyArray<ErrorClass>, Page extends PageOption = never>(
   errors?: Errors,
   page?: Page,
@@ -3095,6 +3152,65 @@ export const getRelationship = <
   },
 ) => {
   type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
+  const { base, includable, surface, fieldsetNames, success } = relationshipReading<
+    Res,
+    Name,
+    DocMeta,
+    Include,
+    Fields
+  >(resource, name, options);
+
+  return HttpApiEndpoint.get(
+    (options?.name ?? `${name}Relationship`) as EndpointName,
+    (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+    {
+      params: Schema.Struct({ id: resource.Id }),
+      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
+      query: Query.schema(
+        // SAFETY: `Parameter` is the resource definition `Res` names, and
+        // `base` its `RelationshipIncludeBase`. The query is the parent's:
+        // its include paths are rooted at the relationship, and nothing else
+        // it declares depends on the resource it is built over.
+        base as RelationshipIncludeBase<Res, Name>,
+        {
+          include: Option.match(includable, {
+            onNone: () => false,
+            onSome: (paths) => Option.getOrElse(surface, (): IncludeArgument => ({ paths })),
+          }),
+          // An allow-list: the query is the parent's, whose own fieldset
+          // types (the parent, its direct targets) the document never carries.
+          fields: options?.fields === true ? fieldsetNames : false,
+          sort: false,
+          page: options?.page,
+        } as RelationshipQueryOptions<Res, Name, Include, Fields, PageFields>,
+      ),
+      success: asJsonApiProfiled(success, profilesOf(options)),
+      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
+      error: wires(options?.errors, options?.page),
+    },
+  )
+    .annotate(LinkRoutes, relationshipSelf(resource.type, name))
+    .annotate(Operation, { _tag: "relationship", type: resource.type, relationship: name })
+    .middleware(ContentNegotiation)
+    .middleware(SchemaErrors);
+};
+
+// What a relationship endpoint that answers with its linkage derives from its
+// `include` / `fields` options: the parent the query is built over, the
+// include paths rooted at the relationship, a declared surface, the
+// fieldset types, and the linkage document, compound when `include` is on.
+// `getRelationship` and the linkage-answering writes share it.
+const relationshipReading = <
+  Res extends Any,
+  Name extends string,
+  DocMeta extends Schema.Top,
+  Include,
+  Fields,
+>(
+  resource: Res,
+  name: Name,
+  options?: { readonly include?: Include; readonly fields?: Fields; readonly meta?: DocMeta },
+) => {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const include = Option.map(
@@ -3158,40 +3274,7 @@ export const getRelationship = <
       ...someMember("included", included as Option.Option<Included>),
     },
   );
-
-  return HttpApiEndpoint.get(
-    (options?.name ?? `${name}Relationship`) as EndpointName,
-    (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
-    {
-      params: Schema.Struct({ id: resource.Id }),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
-      query: Query.schema(
-        // SAFETY: `Parameter` is the resource definition `Res` names, and
-        // `base` its `RelationshipIncludeBase`. The query is the parent's:
-        // its include paths are rooted at the relationship, and nothing else
-        // it declares depends on the resource it is built over.
-        base as RelationshipIncludeBase<Res, Name>,
-        {
-          include: Option.match(includable, {
-            onNone: () => false,
-            onSome: (paths) => Option.getOrElse(surface, (): IncludeArgument => ({ paths })),
-          }),
-          // An allow-list: the query is the parent's, whose own fieldset
-          // types (the parent, its direct targets) the document never carries.
-          fields: options?.fields === true ? fieldsetNames : false,
-          sort: false,
-          page: options?.page,
-        } as RelationshipQueryOptions<Res, Name, Include, Fields, PageFields>,
-      ),
-      success: asJsonApiProfiled(success, profilesOf(options)),
-      // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream)
-      error: wires(options?.errors, options?.page),
-    },
-  )
-    .annotate(LinkRoutes, relationshipSelf(resource.type, name))
-    .annotate(Operation, { _tag: "relationship", type: resource.type, relationship: name })
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+  return { base, includable, surface, fieldsetNames, success };
 };
 
 // ---------------------------------------------------------------------------
@@ -3263,17 +3346,25 @@ export const updateRelationship = <
   const EndpointName extends string = `update${Capitalize<Name>}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
+  const Include extends RelationshipIncludeOption<
+    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+    Name
+  > = false,
+  const Fields extends boolean = false,
   Success extends Responses = RelationshipSuccess<
     Resource<Type, Attributes, Rels, Meta, IdSchema>,
     Name,
-    DocMeta
+    DocMeta,
+    Include,
+    Fields
   >,
   const Idem extends Idempotency.Option = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
   options?: CommonOptions<EndpointName, Path, Errors> &
-    RelationshipWriteOptions<Success, Idem> & {
+    RelationshipWriteOptions<Success, Idem> &
+    RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
       readonly meta?: DocMeta;
     },
@@ -3284,9 +3375,8 @@ export const updateRelationship = <
   const data = linkageData(descriptor, target);
   // The casts are sound: the runtime schemas mirror the conditional types kind by kind.
   const payload = Schema.Struct({ data }) as LinkagePayload<Res, Name>;
-  const success = LinkageDocument(data, {
-    meta: (options?.meta ?? AnyMeta) as DocMeta,
-  }) as RelationshipSuccess<Res, Name, DocMeta>;
+  const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
+  const success = reading.success;
 
   return Idempotency.applied(
     HttpApiEndpoint.patch(
@@ -3295,6 +3385,11 @@ export const updateRelationship = <
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
         params: Schema.Struct({ id: resource.Id }),
+        // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
+        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
+        query: Option.getOrUndefined(
+          relationshipWriteQuery(reading, options?.fields),
+        ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
         headers: Option.getOrUndefined(
           Idempotency.headersFor(options?.idempotency),
         ) as Idempotency.HeadersFor<Idem>,
@@ -3383,17 +3478,25 @@ export const addRelationship = <
   const EndpointName extends string = `add${Capitalize<Name>}Relationship`,
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
+  const Include extends RelationshipIncludeOption<
+    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+    Name
+  > = false,
+  const Fields extends boolean = false,
   Success extends Responses = RelationshipSuccess<
     Resource<Type, Attributes, Rels, Meta, IdSchema>,
     Name,
-    DocMeta
+    DocMeta,
+    Include,
+    Fields
   >,
   const Idem extends Idempotency.Option = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
   options?: CommonOptions<EndpointName, Path, Errors> &
-    RelationshipWriteOptions<Success, Idem> & {
+    RelationshipWriteOptions<Success, Idem> &
+    RelationshipWriteReadOptions<Include, Fields> & {
       /** Override the linkage document's `meta` schema. */
       readonly meta?: DocMeta;
     },
@@ -3404,9 +3507,8 @@ export const addRelationship = <
   const data = Schema.Array(target.identifier);
   // The casts are sound: to-many linkage is always an identifier array.
   const payload = Schema.Struct({ data }) as LinkagePayload<Res, Name>;
-  const success = LinkageDocument(data, {
-    meta: (options?.meta ?? AnyMeta) as DocMeta,
-  }) as RelationshipSuccess<Res, Name, DocMeta>;
+  const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
+  const success = reading.success;
 
   return Idempotency.applied(
     HttpApiEndpoint.post(
@@ -3415,6 +3517,11 @@ export const addRelationship = <
         `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
       {
         params: Schema.Struct({ id: resource.Id }),
+        // SAFETY: as in `updateRelationship`.
+        // @ts-expect-error effect ErrorNoStream guard is unprovable for a generic Errors (our error wires never stream); TS7 anchors the overload failure here
+        query: Option.getOrUndefined(
+          relationshipWriteQuery(reading, options?.fields),
+        ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
         headers: Option.getOrUndefined(
           Idempotency.headersFor(options?.idempotency),
         ) as Idempotency.HeadersFor<Idem>,
