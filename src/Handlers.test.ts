@@ -632,7 +632,12 @@ describe("Handlers.transform", () => {
   });
 
   it("refuses a transform whose result is not a resource object", () => {
-    const dropsId = Handlers.transform<Handlers.IdentityLambda>(({ type }) => ({ type }));
+    // An untyped value is not held to the signature: here `id` is absent at
+    // runtime though typed.
+    const dropsId = Handlers.transform<Handlers.IdentityLambda>(({ type }) => ({
+      type,
+      id: Schema.decodeSync(Schema.Any)(undefined),
+    }));
     expect(() => Handlers.data(relatedArticle, { onResource: dropsId })).toThrow(
       /without a string `type` and `id`/,
     );
