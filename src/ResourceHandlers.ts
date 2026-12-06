@@ -516,6 +516,12 @@ const identityTransact: Transact<never, never, never> = (effect) => effect;
 
 const none = Effect.undefined;
 
+/** A numeric member of a decoded list query (its page window), when it has one. */
+const numberMember = <Q>(query: Q, key: "limit" | "offset"): Option.Option<number> => {
+  const value = P.hasProperty(query, key) ? query[key] : undefined;
+  return P.isNumber(value) ? Option.some(value) : Option.none();
+};
+
 /**
  * Builds the `list` / `get` handlers for a read-only resource, keyed by the
  * endpoint names `Group.flatReadOnly` declares.
@@ -588,13 +594,16 @@ export const readOnly = <
   const list = Effect.fn(`api.${segment}.list`)(function* ({ query }: { readonly query: TQuery }) {
     const base = yield* config.linkBase;
     const page = yield* ops.list(query);
-    const window = query as {
-      readonly limit?: number;
-      readonly offset?: number;
-      readonly include?: ReadonlyArray<string>;
-    };
-    const limit = window.limit ?? Math.min(Math.max(page.items.length, 1), maxPageLimit);
-    const offset = window.offset ?? 0;
+    const limit = Option.getOrElse(numberMember(query, "limit"), () =>
+      Math.min(Math.max(page.items.length, 1), maxPageLimit),
+    );
+    const offset = Option.getOrElse(numberMember(query, "offset"), () => 0);
+    const include =
+      P.hasProperty(query, "include") &&
+      Array.isArray(query.include) &&
+      query.include.every(P.isString)
+        ? query.include
+        : undefined;
     return yield* Assemble.collection(
       page.items,
       {
@@ -607,7 +616,7 @@ export const readOnly = <
         query: linkPairs(query),
         ...definedMember("totalCountName", config.metaNames?.totalCount),
       },
-      { ...assemble, viewer: yield* viewer, ...definedMember("include", window.include) },
+      { ...assemble, viewer: yield* viewer, ...definedMember("include", include) },
     );
   });
 
@@ -987,7 +996,7 @@ export interface RelatedRequest<TId extends string> {
 }
 
 /** Loads a set of refs through the registry, grouped by type, one call per distinct type. */
-const loadRefs = <Targets extends Handlers.IncludeTargets>(
+function loadRefs<Targets extends Handlers.IncludeTargets>(
   refs: ReadonlyArray<Assemble.Ref>,
   targets: Targets,
   concurrency: number,
@@ -995,7 +1004,18 @@ const loadRefs = <Targets extends Handlers.IncludeTargets>(
   ReadonlyArray<Assemble.ResourceLike>,
   Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
-> => {
+>;
+// The implementation is typed over the erased registry, whose loaders `Targets`
+// types as the caller's own.
+function loadRefs(
+  refs: ReadonlyArray<Assemble.Ref>,
+  targets: Handlers.IncludeTargets,
+  concurrency: number,
+): Effect.Effect<
+  ReadonlyArray<Handlers.ResourceIdentifierValue>,
+  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
+  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
+> {
   const byType = MutableHashMap.empty<string, Array<string>>();
   Arr.forEach(refs, (ref) => {
     // An own entry only, as `Handlers` loads: a ref typed `constructor` or
@@ -1005,20 +1025,14 @@ const loadRefs = <Targets extends Handlers.IncludeTargets>(
     if (!ids.includes(ref.id)) ids.push(ref.id);
     MutableHashMap.set(byType, ref.type, ids);
   });
-  return Effect.forEach(
-    Arr.fromIterable(byType),
-    ([type, ids]) => (targets[type] as Handlers.IncludeTarget)(ids),
-    { concurrency },
-  ).pipe(
+  return Effect.forEach(Arr.fromIterable(byType), ([type, ids]) => targets[type](ids), {
+    concurrency,
+  }).pipe(
     Effect.map((batches) => {
-      const loaded = MutableHashMap.empty<string, Assemble.ResourceLike>();
+      const loaded = MutableHashMap.empty<string, Handlers.ResourceValue>();
       Arr.forEach(batches, (batch) => {
         Arr.forEach(batch, (resource) => {
-          MutableHashMap.set(
-            loaded,
-            `${resource.type}\0${resource.id}`,
-            resource as Assemble.ResourceLike,
-          );
+          MutableHashMap.set(loaded, `${resource.type}\0${resource.id}`, resource);
         });
       });
       // In linkage order, dropping a ref that didn't resolve.
@@ -1027,7 +1041,7 @@ const loadRefs = <Targets extends Handlers.IncludeTargets>(
       });
     }),
   );
-};
+}
 
 /**
  * A JSON:API §7.4 related-resource fetch handler for one declared

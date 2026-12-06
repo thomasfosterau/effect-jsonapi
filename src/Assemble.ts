@@ -56,6 +56,7 @@ import type * as ApiError from "./ApiError.js";
 import type * as Document from "./Document.js";
 import * as Handlers from "./Handlers.js";
 import { assign } from "./internal/define.js";
+import { declarationError } from "./internal/errors.js";
 import * as Query from "./Query.js";
 import { definedMember, someMember, stampMeta } from "./internal/members.js";
 
@@ -588,6 +589,25 @@ export interface Pagination<Total extends string = "totalCount"> {
 // Value helpers
 // ---------------------------------------------------------------------------
 
+/** A resource identifier: string `type` and `id`. */
+const isRef = <A>(u: A): u is A & Ref =>
+  P.hasProperty(u, "type") && P.hasProperty(u, "id") && P.isString(u.type) && P.isString(u.id);
+
+/** Resource linkage: `null`, one identifier or an identifier array. */
+const isLinkage = <A>(u: A): u is A & Exclude<RelationshipObject["data"], undefined> =>
+  u === null || isRef(u) || (Array.isArray(u) && u.every(isRef));
+
+/** A value {@link toLinkString} accepts. */
+const isLinkLike = <A>(u: A): u is A & LinkLike =>
+  P.isString(u) ||
+  u instanceof URL ||
+  (P.hasProperty(u, "href") && (P.isString(u.href) || u.href instanceof URL));
+
+/** A relationship value whose `links` members are wire strings. */
+interface LinkedRelationship {
+  readonly links: R.ReadonlyRecord<string, unknown>;
+}
+
 const toLinkString = (value: LinkLike): string => {
   if (P.isString(value)) return value;
   if (value instanceof URL) return value.href;
@@ -604,10 +624,19 @@ const readRelationship = (
 ): Option.Option<RelationshipObject> => {
   const value = resource.relationships?.[key];
   if (!P.isObjectKeyword(value) || P.isFunction(value)) return Option.none();
-  if (Array.isArray(value)) return Option.some({ data: value as ReadonlyArray<Ref> });
-  if ("data" in value) return Option.some(value as RelationshipObject);
-  if ("type" in value && "id" in value) return Option.some({ data: value as Ref });
-  return Option.none();
+  if (Array.isArray(value)) return Option.some({ data: Arr.filter(value, isRef) });
+  if (P.hasProperty(value, "data")) {
+    // Only the members the assembler reads are kept: valid linkage, and a
+    // `related` link it can stringify.
+    const links = P.hasProperty(value, "links") ? value.links : undefined;
+    const related =
+      P.hasProperty(links, "related") && isLinkLike(links.related) ? links.related : undefined;
+    return Option.some({
+      ...definedMember("data", isLinkage(value.data) ? value.data : undefined),
+      ...definedMember("links", related === undefined ? undefined : { related }),
+    });
+  }
+  return isRef(value) ? Option.some({ data: value }) : Option.none();
 };
 
 /**
@@ -641,24 +670,31 @@ export const relationshipRefs = (resource: ResourceLike, key: string): ReadonlyA
     Option.flatMapNullishOr(readRelationship(resource, key), ({ data }) => data),
     {
       onNone: () => [],
-      onSome: (data) => (Array.isArray(data) ? (data as ReadonlyArray<Ref>) : [data as Ref]),
+      onSome: (data) => Arr.ensure(data),
     },
   );
 };
 
 /** A relationship object's link block with every member a wire string. */
-const wireRelationshipLinks = (value: RelationshipObject): RelationshipObject => {
+const wireRelationshipLinks = <A>(value: A): A | LinkedRelationship => {
+  if (!P.hasProperty(value, "links") || !P.isObject(value.links)) return value;
   const links = value.links;
-  if (links === undefined || links === null) return value;
   return {
     ...value,
     links: {
       ...links,
       ...definedMember(
         "related",
-        links.related === undefined ? undefined : toLinkString(links.related),
+        P.hasProperty(links, "related") && isLinkLike(links.related)
+          ? toLinkString(links.related)
+          : undefined,
       ),
-      ...definedMember("self", links.self === undefined ? undefined : toLinkString(links.self)),
+      ...definedMember(
+        "self",
+        P.hasProperty(links, "self") && isLinkLike(links.self)
+          ? toLinkString(links.self)
+          : undefined,
+      ),
     },
   };
 };
@@ -685,7 +721,11 @@ const wireRelationshipLinks = (value: RelationshipObject): RelationshipObject =>
  * @since 0.16.0
  * @category utils
  */
-export const stringifyLinks = <Res extends ResourceLike>(resource: Res): WireResource<Res> => {
+export function stringifyLinks<Res extends ResourceLike>(resource: Res): WireResource<Res>;
+// The implementation is typed over the erased `ResourceLike`: the value differs
+// from `Res` only in the link fields it coerces, which `Document.Wire` mirrors at
+// the type level.
+export function stringifyLinks(resource: ResourceLike): ResourceLike {
   const self = resource.links?.self;
   const relationships = resource.relationships;
   const out: ResourceLike = {
@@ -701,20 +741,15 @@ export const stringifyLinks = <Res extends ResourceLike>(resource: Res): WireRes
         : R.fromEntries(
             R.toEntries(relationships).map(([key, value]) => [
               key,
-              // SAFETY: a relationship value is read only for its `links`
-              // member; any other value (a bare identifier, an identifier
-              // array) has none and comes back as it was.
-              value === null || value === undefined
-                ? value
-                : wireRelationshipLinks(value as RelationshipObject),
+              // A value without a `links` object (a bare identifier, an
+              // identifier array) comes back as it was.
+              wireRelationshipLinks(value),
             ]),
           ),
     ),
   };
-  // The honest assertion: the value differs from `Res` only in the link fields
-  // just coerced, which `Document.Wire` mirrors at the type level.
-  return out as WireResource<Res>;
-};
+  return out;
+}
 
 /**
  * A value in wire form: a JSON value (effect's `Schema.Json`), whose leaves
@@ -728,6 +763,17 @@ type WireValue =
   | Function
   | ReadonlyArray<WireValue>
   | { readonly [key: string]: WireValue };
+
+/** A non-object leaf {@link WireValue} admits. */
+const isWireLeaf = <A>(value: A): value is A & WireValue =>
+  value === null ||
+  value === undefined ||
+  P.isString(value) ||
+  P.isNumber(value) ||
+  P.isBoolean(value) ||
+  P.isBigInt(value) ||
+  P.isSymbol(value) ||
+  P.isFunction(value);
 
 // Generic, not `unknown`: the walk is parametric in what it is handed — any
 // member of a structurally-open resource — and decodes nothing.
@@ -747,9 +793,9 @@ const toWireValue = <A>(value: A): WireValue => {
     });
     return out;
   }
-  // SAFETY: what is left is not an object — a JSON primitive or one of the
-  // leaves `WireValue` names.
-  return value as WireValue;
+  // What is left is not an object: a JSON primitive or one of the leaves
+  // `WireValue` names, so the fallback is unreachable.
+  return isWireLeaf(value) ? value : null;
 };
 
 /**
@@ -793,6 +839,19 @@ export function toWireSafeResource(resource: ResourceLike): WireValue {
 // The pipeline
 // ---------------------------------------------------------------------------
 
+/**
+ * A resource as a capability hook reads it. Every resource the assembler
+ * emits came in as a `ResourceLike`, but a registry loader's may omit
+ * `attributes`, which the hook then sees as empty.
+ */
+const resourceLike = <A extends Handlers.ResourceIdentifierValue>(resource: A): ResourceLike =>
+  hasAttributes(resource) ? resource : { ...resource, attributes: {} };
+
+const hasAttributes = <A>(
+  resource: A,
+): resource is A & { readonly attributes: R.ReadonlyRecord<string, unknown> } =>
+  P.hasProperty(resource, "attributes") && P.isReadonlyObject(resource.attributes);
+
 /** The resource-level transform every emitted resource goes through. */
 const onResourceFor = <V>(
   options: Pick<
@@ -818,17 +877,43 @@ const onResourceFor = <V>(
         ? undefined
         : // The viewer is handed to the hook exactly as it was given: an
           // omitted option is `undefined`, which is then what `V` is.
-          options.capabilities(resource as ResourceLike, options.viewer as V),
+          options.capabilities(resourceLike(resource), options.viewer as V),
     ),
   );
   return Handlers.compose(stamp, Handlers.project(options.fields));
 };
 
 // `ResourceLike`'s `relationships` values widen to `unknown`, which the
-// builders' stricter `ResourceValue` rejects; the builders only read
-// `type` / `id` / `relationships.data`, all present.
-const asValue = (resource: ResourceLike): Handlers.ResourceValue =>
-  resource as Handlers.ResourceValue;
+// builders' stricter `ResourceValue` rejects; the builders read only `type`,
+// `id` and each relationship's `data`, checked here.
+const isResourceValue = <A extends ResourceLike>(
+  resource: A,
+): resource is A & Handlers.ResourceValue =>
+  resource.relationships === undefined ||
+  Arr.every(
+    R.values(resource.relationships),
+    (value) =>
+      P.isObjectOrArray(value) &&
+      (!P.hasProperty(value, "data") || value.data === undefined || isLinkage(value.data)),
+  );
+
+const asValue = (resource: ResourceLike): Handlers.ResourceValue => {
+  if (isResourceValue(resource)) return resource;
+  throw declarationError(
+    `Assemble: a relationship of the "${resource.type}" resource "${resource.id}" is not an object with resource linkage \`data\``,
+  );
+};
+
+/** Any document the assembler builds, as its erased implementations type it. */
+interface AssembledDocument {
+  readonly data: unknown;
+  readonly jsonapi: typeof JSONAPI_MEMBER;
+}
+
+/** A relationship document, as {@link relationship}'s implementation types it. */
+interface AssembledRelationshipDocument extends AssembledDocument {
+  readonly included: ReadonlyArray<Handlers.ResourceIdentifierValue>;
+}
 
 /**
  * Validates the requested paths, then walks them. `None` means the
@@ -837,7 +922,7 @@ const asValue = (resource: ResourceLike): Handlers.ResourceValue =>
  * no registry to walk through or no path to walk, so the document keeps its
  * `included` key (§Fetching Includes).
  */
-const walk = <V, Targets extends Handlers.IncludeTargets>(
+function walk<V, Targets extends Handlers.IncludeTargets>(
   primary: ReadonlyArray<ResourceLike>,
   options: Options<V, Targets>,
 ): Effect.Effect<
@@ -846,7 +931,17 @@ const walk = <V, Targets extends Handlers.IncludeTargets>(
   | ApiError.UnsupportedIncludePath
   | Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
-> => {
+>;
+// The implementation is typed over the erased registry: what it resolves are the
+// loaders' resources, which `Targets` types as the caller's own.
+function walk(
+  primary: ReadonlyArray<ResourceLike>,
+  options: Options<unknown, Handlers.IncludeTargets>,
+): Effect.Effect<
+  Option.Option<ReadonlyArray<Handlers.ResourceIdentifierValue>>,
+  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
+  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
+> {
   const include = options.include;
   if (include === undefined) return Effect.succeedNone;
   const depth = options.depth ?? MAX_INCLUDE_DEPTH;
@@ -862,14 +957,8 @@ const walk = <V, Targets extends Handlers.IncludeTargets>(
             ...definedMember("concurrency", options.concurrency),
           }),
     ),
-  ) as Effect.Effect<
-    Option.Option<ReadonlyArray<ResourceLike>>,
-    | ApiError.UnsupportedIncludeDepth
-    | ApiError.UnsupportedIncludePath
-    | Handlers.IncludeTargetError<Targets>,
-    Handlers.IncludeTargetServices<Targets>
-  >;
-};
+  );
+}
 
 /**
  * The failures an assembler's include walk can raise, beyond the target
@@ -913,18 +1002,29 @@ export type IncludeError = ApiError.UnsupportedIncludeDepth | ApiError.Unsupport
  * @since 0.16.0
  * @category constructors
  */
-export const resource = <
+export function resource<
   Res extends ResourceLike,
   V = unknown,
   Targets extends Handlers.IncludeTargets = never,
 >(
   resource: Res,
-  options: Options<V, Targets> = {},
+  options?: Options<V, Targets>,
 ): Effect.Effect<
   ResourceDocument<Res, TargetsIncluded<Targets>>,
   IncludeError | Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
-> => {
+>;
+// The implementation is typed over the erased resource and registry: the document
+// is the wired, stamped resource, the walk's `included` and the `jsonapi` member,
+// which `ResourceDocument` spells.
+export function resource(
+  resource: ResourceLike,
+  options: Options<unknown, Handlers.IncludeTargets> = {},
+): Effect.Effect<
+  AssembledDocument,
+  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
+  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
+> {
   const wired = stringifyLinks(resource);
   return walk([wired], options).pipe(
     Effect.map((included) => {
@@ -937,13 +1037,10 @@ export const resource = <
         ),
         onResource: onResourceFor(options, [wired]),
       });
-      return { ...built, jsonapi: JSONAPI_MEMBER } as ResourceDocument<
-        Res,
-        TargetsIncluded<Targets>
-      >;
+      return { ...built, jsonapi: JSONAPI_MEMBER };
     }),
   );
-};
+}
 
 // A document answering a request that carried no `include` keeps `included`
 // only when something is in it: the caller may have resolved no members of
@@ -951,12 +1048,20 @@ export const resource = <
 // then drops, leaving their empty array.
 const withoutEmptyIncluded = <T extends { readonly included?: ReadonlyArray<unknown> }>(
   document: T,
-): T => {
+): Omit<T, "included"> | T => {
   if (document.included === undefined || Arr.isReadonlyArrayNonEmpty(document.included))
     return document;
   const { included: _included, ...rest } = document;
-  return rest as T;
+  return rest;
 };
+
+/** The top-level members a collection document adds to its builder's. */
+interface CollectionTop {
+  readonly meta?: Handlers.MetaValue;
+  readonly links?: Handlers.LinksValue;
+  readonly self?: string;
+  readonly query?: ReadonlyArray<Query.Pair>;
+}
 
 /**
  * The shared body of {@link collection} and {@link unpaginatedCollection}:
@@ -966,20 +1071,26 @@ const withoutEmptyIncluded = <T extends { readonly included?: ReadonlyArray<unkn
  * own `self` (with the query it carries) and the caller's own `meta`, or
  * nothing — and the document type `D` that difference produces.
  */
-const assembleCollection = <D, V, Targets extends Handlers.IncludeTargets, X extends ResourceLike>(
+function assembleCollection<D, V, Targets extends Handlers.IncludeTargets, X extends ResourceLike>(
   resources: ReadonlyArray<ResourceLike>,
   options: CollectionOptions<V, Targets, X>,
-  top: {
-    readonly meta?: Handlers.MetaValue;
-    readonly links?: Handlers.LinksValue;
-    readonly self?: string;
-    readonly query?: ReadonlyArray<Query.Pair>;
-  },
+  top: CollectionTop,
 ): Effect.Effect<
   D,
   IncludeError | Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
-> => {
+>;
+// The implementation is typed over the erased document and registry; see the
+// `D` its callers declare.
+function assembleCollection(
+  resources: ReadonlyArray<ResourceLike>,
+  options: CollectionOptions<unknown, Handlers.IncludeTargets, ResourceLike>,
+  top: CollectionTop,
+): Effect.Effect<
+  AssembledDocument,
+  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
+  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
+> {
   const wired = resources.map(stringifyLinks);
   return walk(wired, options).pipe(
     Effect.map((resolved) => {
@@ -991,19 +1102,18 @@ const assembleCollection = <D, V, Targets extends Handlers.IncludeTargets, X ext
         included: included.map((r) => asValue(stringifyLinks(r))),
         onResource: onResourceFor(options, wired),
       });
-      // SAFETY: `Handlers.collection` types its value over the builders' loose
-      // `ResourceValue`; the value is `D` by construction — the wired, stamped
+      // The value is the caller's `D` by construction: the wired, stamped
       // resources, `included` when the request carried `include` (empty if
-      // nothing remains) or when members survive the dedupe against
-      // the primary data, exactly the `top` members the caller's `D`
-      // declares, and the `jsonapi` member.
+      // nothing remains) or when members survive the dedupe against the
+      // primary data, exactly the `top` members `D` declares, and the
+      // `jsonapi` member.
       return {
         ...(requested ? built : withoutEmptyIncluded(built)),
         jsonapi: JSONAPI_MEMBER,
-      } as D;
+      };
     }),
   );
-};
+}
 
 // The pagination links of a `Pagination`: computed from `linkTotal` (default
 // `totalCount`), and without a `last` key when it is unknown.
@@ -1307,9 +1417,14 @@ export interface RelationshipInput<Res extends ResourceLike, I extends ResourceL
  * @since 0.16.0 (`fields` since 0.18.0)
  * @category constructors
  */
-export const relationship = <Res extends ResourceLike, I extends ResourceLike = Res, V = unknown>(
+export function relationship<Res extends ResourceLike, I extends ResourceLike = Res, V = unknown>(
   input: RelationshipInput<Res, I, V>,
-): RelationshipDocument<Res, I> => {
+): RelationshipDocument<Res, I>;
+// The implementation is typed over the erased resources: `included` holds the
+// caller's `I` resources, wired, stamped and projected.
+export function relationship(
+  input: RelationshipInput<ResourceLike, ResourceLike, unknown>,
+): AssembledRelationshipDocument {
   // Deduplicated, stamped and projected, and checked for full linkage from
   // the identifiers, as `Handlers.linkage` checks it — with the
   // sparse-fieldset exemption the projection carries.
@@ -1328,14 +1443,14 @@ export const relationship = <Res extends ResourceLike, I extends ResourceLike = 
   );
   return {
     data: Option.match(rel, { onNone: () => null, onSome: ({ data }) => data ?? null }),
-    included: included as ReadonlyArray<WireResource<I>>,
+    included,
     ...someMember(
       "links",
       Option.map(related, (related) => ({ related })),
     ),
     jsonapi: JSONAPI_MEMBER,
   };
-};
+}
 
 /**
  * A page of an **edge** family — a to-many relationship's own rows, served
