@@ -229,6 +229,12 @@ export default defineConfig({
         ].join(" && "),
         cache: false,
       },
+      // The `latest` CI leg: only what runs on Node, so the Node-independent
+      // gates run once (create's docs/testing.md).
+      "ci:node": {
+        command: "vp run build && vp run -r test:unit",
+        cache: false,
+      },
       // Every type gate: sources and type-level tests, the emitted
       // declarations, and the examples.
       check: {
