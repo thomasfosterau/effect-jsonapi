@@ -69,6 +69,7 @@ import {
   succeeded,
   topLevel,
   type WriteRecord,
+  withQuery,
 } from "./core.js";
 
 const MUTATING_SKIP =
@@ -809,13 +810,17 @@ export const withBatch = <A>(
  *
  * @internal
  */
-export const viaCreateEndpoint = (ctx: Context, target: WriteTarget): Via => ({
+export const viaCreateEndpoint = (
+  ctx: Context,
+  target: WriteTarget,
+  query: ReadonlyArray<readonly [string, string]> = [],
+): Via => ({
   send: (payload) =>
     idempotencyHeaders(target.createEndpoint).pipe(
       Effect.flatMap((key) =>
         ctx.request({
           method: "POST",
-          url: target.createPath,
+          url: withQuery(target.createPath, query),
           headers: { ...writeHeaders, ...key },
           body: { data: payload },
         }),
@@ -879,7 +884,7 @@ export const viaClientId = (ctx: Context, target: WriteTarget, id: string): Via 
  * created, through the target's update endpoint, with a fresh
  * `Idempotency-Key` when that endpoint requires one. `as` replaces the
  * resource object's `type` or `id` (not the URL's): the conflict probes send a
- * resource object that does not match the endpoint.
+ * resource object that does not match the endpoint. `query` is added to the URL.
  *
  * @internal
  */
@@ -890,12 +895,13 @@ export const sendUpdate = (
   id: string,
   patch: Patch,
   as?: { readonly type?: string; readonly id?: string },
+  query: ReadonlyArray<readonly [string, string]> = [],
 ): Effect.Effect<Observation> =>
   idempotencyHeaders(target.endpoint).pipe(
     Effect.flatMap((key) =>
       ctx.request({
         method: target.endpoint.method,
-        url: pathFor(target.endpoint, id),
+        url: withQuery(pathFor(target.endpoint, id), query),
         headers: { ...writeHeaders, ...key },
         body: { data: { ...patch, type: as?.type ?? type, id: as?.id ?? id } },
       }),
