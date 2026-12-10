@@ -1217,6 +1217,24 @@ describe("Endpoint.resource / Group.resource", () => {
     expect(decoded.meta).toEqual({ revision: 3, total: 1 });
   });
 
+  it("`meta` as a schema class replaces the base meta rather than being called", () => {
+    class Stats extends Schema.Class<Stats, { readonly brand: unique symbol }>("Stats")({
+      total: Schema.Int,
+    }) {}
+    const byName = R.fromEntries(
+      Endpoint.resource(Article, { relationships: false, meta: Stats }).map((endpoint) => [
+        endpoint.identifier,
+        endpoint,
+      ]),
+    );
+    const successSchema = [...byName.list.success][0];
+    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+      data: [],
+      meta: { total: 0 },
+    }) as { readonly meta: Stats };
+    expect(decoded.meta).toBeInstanceOf(Stats);
+  });
+
   // Comment has a single `author: one(Person)` relationship → 8 endpoints.
   const commentsGroup = Group.resource(Comment);
   const CommentApi = HttpApi.make("blog").add(commentsGroup);

@@ -77,11 +77,10 @@
  */
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
-import { cast, dual } from "effect/Function";
+import { dual } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import * as Types from "effect/Types";
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import { AnyMeta, CollectionDocument, DataDocument, LinkageDocument, wire } from "./Document.js";
@@ -1154,6 +1153,11 @@ export function get<
 >;
 // Erased: the overload names the schemas the defaults build.
 export function get(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
+  return buildGet(resource, options);
+}
+
+// `get` with its type parameters erased, which `resource` builds with too.
+function buildGet(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
   return endpoint("GET")(identifierOr("get", options), options?.path ?? `/${resource.type}/:id`, {
     ...someMember("headers", withHeaders(options)),
     params: withParams({ id: resource.Id }, options),
@@ -1416,6 +1420,11 @@ export function list<
 >;
 // Erased: the overload names the schemas the defaults build.
 export function list(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
+  return buildList(resource, options);
+}
+
+// `list` with its type parameters erased, which `resource` builds with too.
+function buildList(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
   return endpoint("GET")(identifierOr("list", options), options?.path ?? `/${resource.type}`, {
     ...someMember("params", extraParams(options)),
     ...someMember("headers", withHeaders(options)),
@@ -1746,6 +1755,13 @@ export function create<
 >;
 // Erased: the overload names the schemas the defaults build.
 export function create(resource: CreateSource, options?: ErasedWriteOptions): HttpApiEndpoint.Top {
+  return buildCreate(resource, options);
+}
+
+// `create` with its type parameters erased, which `resource` builds with too.
+function buildCreate(resource: CreateSource, options?: ErasedWriteOptions): HttpApiEndpoint.Top {
+  // The endpoint's own policy, else the resource's.
+  const clientId = options?.clientId ?? resource.clientId ?? false;
   return corresponding(
     Idempotency.applied(
       endpoint("POST")(identifierOr("create", options), options?.path ?? `/${resource.type}`, {
@@ -1754,7 +1770,7 @@ export function create(resource: CreateSource, options?: ErasedWriteOptions): Ht
         ...someMember("headers", withHeaders(options)),
         payload: asMediaType(
           override(Option.fromUndefinedOr(options?.payload), () =>
-            defaultCreatePayload(resource, options?.clientId ?? resource.clientId ?? false),
+            defaultCreatePayload(resource, clientId),
           ),
           options?.payloadMediaType ?? MEDIA_TYPE,
         ),
@@ -1770,12 +1786,8 @@ export function create(resource: CreateSource, options?: ErasedWriteOptions): Ht
         .annotate(Operation, {
           _tag: "create",
           type: resource.type,
-          ...definedMember(
-            "clientId",
-            options?.payload === undefined
-              ? (options?.clientId ?? resource.clientId ?? false)
-              : undefined,
-          ),
+          // A `payload` override declares no policy.
+          ...definedMember("clientId", options?.payload === undefined ? clientId : undefined),
         })
         .middleware(ContentNegotiation)
         .middleware(SchemaErrors)
@@ -1787,11 +1799,7 @@ export function create(resource: CreateSource, options?: ErasedWriteOptions): Ht
       options?.idempotency,
     ),
     options,
-    {
-      op: "add",
-      resource,
-      clientId: options?.clientId ?? resource.clientId ?? false,
-    },
+    { op: "add", resource, clientId },
   );
 }
 
@@ -2019,6 +2027,14 @@ export function update(
   resource: DocumentSource & { readonly updatePayload: Schema.Top },
   options?: ErasedWriteOptions,
 ): HttpApiEndpoint.Top {
+  return buildUpdate(resource, options);
+}
+
+// `update` with its type parameters erased, which `resource` builds with too.
+function buildUpdate(
+  resource: DocumentSource & { readonly updatePayload: Schema.Top },
+  options?: ErasedWriteOptions,
+): HttpApiEndpoint.Top {
   return corresponding(
     Idempotency.applied(
       endpoint("PATCH")(identifierOr("update", options), options?.path ?? `/${resource.type}/:id`, {
@@ -2195,6 +2211,14 @@ function deleteEndpoint<
 >;
 // Erased: the overload names the schemas the defaults build.
 function deleteEndpoint(
+  resource: DocumentSource,
+  options?: Omit<ErasedWriteOptions, "success"> & { readonly success?: Responses },
+): HttpApiEndpoint.Top {
+  return buildDelete(resource, options);
+}
+
+// `delete` with its type parameters erased, which `resource` builds with too.
+function buildDelete(
   resource: DocumentSource,
   options?: Omit<ErasedWriteOptions, "success"> & { readonly success?: Responses },
 ): HttpApiEndpoint.Top {
@@ -3521,6 +3545,15 @@ export function related(
   name: string,
   options?: ErasedReadOptions,
 ): HttpApiEndpoint.Top {
+  return buildRelated(resource, name, options);
+}
+
+// `related` with its type parameters erased, which `resource` builds with too.
+function buildRelated(
+  resource: Any,
+  name: string,
+  options?: ErasedReadOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   // A declared surface over the *target* derives the union its document
@@ -3783,6 +3816,15 @@ export function getRelationship(
   name: string,
   options?: ErasedRelationshipOptions,
 ): HttpApiEndpoint.Top {
+  return buildGetRelationship(resource, name, options);
+}
+
+// `getRelationship` with its type parameters erased, which `resource` builds with too.
+function buildGetRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const { base, includable, surface, fieldsetNames, success } = relationshipReading(
     resource,
     name,
@@ -4022,6 +4064,15 @@ export function updateRelationship(
   name: string,
   options?: ErasedRelationshipOptions,
 ): HttpApiEndpoint.Top {
+  return buildUpdateRelationship(resource, name, options);
+}
+
+// `updateRelationship` with its type parameters erased, which `resource` builds with too.
+function buildUpdateRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = linkageData(descriptor, target);
@@ -4198,6 +4249,15 @@ export function addRelationship(
   name: string,
   options?: ErasedRelationshipOptions,
 ): HttpApiEndpoint.Top {
+  return buildAddRelationship(resource, name, options);
+}
+
+// `addRelationship` with its type parameters erased, which `resource` builds with too.
+function buildAddRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = Schema.Array(target.identifier);
@@ -4342,6 +4402,15 @@ export function removeRelationship<
 >;
 // Erased: the overload names the schemas the defaults build.
 export function removeRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
+  return buildRemoveRelationship(resource, name, options);
+}
+
+// `removeRelationship` with its type parameters erased, which `resource` builds with too.
+function buildRemoveRelationship(
   resource: Any,
   name: string,
   options?: ErasedRelationshipOptions,
@@ -4905,9 +4974,8 @@ export const withExtensions: {
   <E extends HttpApiEndpoint.Top>(endpoint: E, extensions: ReadonlyArray<string>): E;
 } = dual(
   2,
-  <E extends HttpApiEndpoint.Top>(endpoint: E, extensions: ReadonlyArray<string>): E =>
-    // SAFETY: `annotate` returns the same endpoint type with one more annotation.
-    endpoint.annotate(EndpointExtensions, extensions) as E,
+  (endpoint: HttpApiEndpoint.Top, extensions: ReadonlyArray<string>): HttpApiEndpoint.Top =>
+    endpoint.annotate(EndpointExtensions, extensions),
 );
 
 // ---------------------------------------------------------------------------
@@ -6312,21 +6380,15 @@ const compoundOpts = (relConfig: RelationshipConfig, defaults: CompoundDefaults 
 // A generated relationship write's own options: the relationship's `update`
 // / `add` / `remove` config, with every absent key left absent so the
 // constructor's default applies.
-const relationshipWriteOpts = (
-  config: Partial<RelationshipWriteConfig> = {},
-): R.ReadonlyRecord<string, unknown> =>
-  R.filter(
-    {
-      success: config.success,
-      status: config.status,
-      payloadMediaType: config.payloadMediaType,
-      idempotency: config.idempotency,
-      atomic: config.atomic,
-      include: config.include,
-      fields: config.fields,
-    },
-    P.isNotUndefined,
-  );
+const relationshipWriteOpts = (config: Partial<RelationshipWriteConfig> = {}) => ({
+  ...definedMember("success", config.success),
+  ...definedMember("status", config.status),
+  ...definedMember("payloadMediaType", config.payloadMediaType),
+  ...definedMember("idempotency", config.idempotency),
+  ...definedMember("atomic", config.atomic),
+  ...definedMember("include", config.include),
+  ...definedMember("fields", config.fields),
+});
 
 // The top-level options `compoundOpts` falls back to, whatever `resource`'s
 // type arguments.
@@ -6343,11 +6405,46 @@ const pick = <C extends object, K extends keyof C & string, F>(
   fallback: F,
 ): C[K] | F => (key in config ? config[key] : fallback);
 
-// Whether `Endpoint.resource` emits one CRUD endpoint, with the options the caller
-// gave it.
-interface OpConfig {
-  readonly emit: boolean;
-  readonly config: R.ReadonlyRecord<string, unknown>;
+// A CRUD op's captured config: `None` when it is omitted (`false`), else its
+// config object (`empty` when it is `true`).
+const opConfig = <C extends object>(value: boolean | C, empty: NoInfer<C>): Option.Option<C> =>
+  value === false ? Option.none() : Option.some(value === true ? empty : value);
+
+// The keys every CRUD op's config shares.
+type CommonConfig = Pick<
+  DeleteConfig,
+  "identifier" | "name" | "path" | "error" | "errors" | "params" | "headers"
+> & { readonly meta?: MetaOption<Schema.Top> };
+
+// `resource`'s options, with the defaults of the ones every endpoint inherits.
+interface ResourceDefaults extends ErasedResourceOptions {
+  readonly include: Query.IncludeOption<Any>;
+  readonly fields: boolean;
+  readonly sort: boolean | ReadonlyArray<string>;
+}
+
+// What `resource` reads of its resource at runtime.
+interface GeneratorSource extends CreateSource {
+  readonly updatePayload: Schema.Top;
+}
+
+// The options `resource` reads, with every type parameter erased.
+interface ErasedResourceOptions {
+  readonly endpoints?: EndpointsOption<Any, Schema.Top>;
+  readonly relationships?: boolean | RelationshipsMap;
+  readonly error?: ErrorOption;
+  readonly errors?: ErrorOption;
+  readonly params?: Schema.Struct.Fields;
+  readonly headers?: Schema.Struct.Fields;
+  readonly include?: Query.IncludeOption<Any>;
+  readonly relationshipInclude?: ResourceRelationshipIncludeOption;
+  readonly relationshipFields?: boolean;
+  readonly fields?: boolean;
+  readonly sort?: boolean | ReadonlyArray<string>;
+  readonly page?: PageOption;
+  readonly filter?: Query.FilterOption;
+  readonly idempotency?: Idempotency.Option;
+  readonly meta?: MetaOption<Schema.Top>;
 }
 
 /**
@@ -6421,7 +6518,7 @@ interface OpConfig {
  * @since 0.1.0 (`relationshipInclude` and `relationshipFields` since 0.18.0)
  * @category constructors
  */
-export const resource = <
+export function resource<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -6492,265 +6589,199 @@ export const resource = <
   GParams,
   GHeaders,
   ResClientId
-> => {
-  const gInclude = options?.include ?? true;
-  const gFields = options?.fields ?? true;
-  const gSort = options?.sort ?? true;
-  const gPage = options?.page;
-  const gFilter = options?.filter;
-  const gMeta = options?.meta;
-  const gErrors = options?.error ?? options?.errors;
-  const gParams = options?.params;
-  const gHeaders = options?.headers;
-  const gIdem = options?.idempotency;
-  // An absent `endpoints` map configures nothing: every op is emitted.
-  const endpointsOpt = { ...options?.endpoints };
+>;
+// Erased: the overload names the endpoints the options leave on.
+export function resource(
+  resource: GeneratorSource,
+  options?: ErasedResourceOptions,
+): ReadonlyArray<HttpApiEndpoint.Top> {
+  const defaults = {
+    ...options,
+    include: options?.include ?? true,
+    fields: options?.fields ?? true,
+    sort: options?.sort ?? true,
+  };
   const relationshipsOpt = options?.relationships ?? true;
+  return [
+    // An absent `endpoints` map configures nothing: every op is emitted.
+    ...crudEndpoints(resource, options?.endpoints ?? {}, defaults),
+    // `true` configures nothing per relationship: every one is emitted.
+    ...(relationshipsOpt === false
+      ? []
+      : relationshipEndpoints(
+          resource,
+          relationshipsOpt === true ? {} : relationshipsOpt,
+          defaults,
+        )),
+  ];
+}
 
+// The CRUD endpoints `resource` emits, each with the top-level defaults its
+// config doesn't override.
+const crudEndpoints = (
+  resource: GeneratorSource,
+  endpointsOpt: EndpointsOption<Any, Schema.Top>,
+  defaults: ResourceDefaults,
+): Array<HttpApiEndpoint.Top> => {
   // The resource's base meta schema, for resolving `meta` functions.
-  const baseMeta = (resource.fields.meta as { readonly schema: Schema.Top }).schema;
+  const baseMeta = resource.fields.meta.schema;
+  // A schema class is a function too, so a schema is checked first.
   const resolveMeta = (value: MetaOption<Schema.Top>): Schema.Top =>
-    P.isFunction(value)
-      ? // SAFETY: a callable `meta` is read as `MetaOption`'s
-        // `(base) => Schema.Top` member.
-        (value as (base: Schema.Top) => Schema.Top)(baseMeta)
-      : value;
+    Schema.isSchema(value) ? value : value(baseMeta);
 
-  // Emit + captured config for a CRUD op.
-  const opConfig = (op: CrudOperation): OpConfig => {
-    const value = endpointsOpt[op];
-    if (value === undefined || value === true) return { emit: true, config: {} };
-    if (value === false) return { emit: false, config: {} };
-    return { emit: true, config: value as R.ReadonlyRecord<string, unknown> };
+  // The shared name / path / errors / params / headers (and, optionally,
+  // meta) overrides of an op.
+  const commonOpts = (config: CommonConfig, withMeta: boolean) => {
+    const meta = withMeta ? pick(config, "meta", defaults.meta) : undefined;
+    return {
+      ...definedMember(
+        "error",
+        pick(config, "error", pick(config, "errors", defaults.error ?? defaults.errors)),
+      ),
+      ...definedMember("params", pick(config, "params", defaults.params)),
+      ...definedMember("headers", pick(config, "headers", defaults.headers)),
+      ...definedMember("identifier", pick(config, "identifier", config.name)),
+      ...definedMember("path", config.path),
+      ...definedMember("meta", meta === undefined ? undefined : resolveMeta(meta)),
+    };
   };
 
-  // The shared name / path / errors (and, optionally, meta) overrides of an op.
-  const commonOpts = (config: R.ReadonlyRecord<string, unknown>, withMeta: boolean) => {
-    const out: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-    const errors = pick(config, "error", pick(config, "errors", gErrors));
-    if (errors !== undefined) out.error = errors;
-    const params = pick(config, "params", gParams);
-    if (params !== undefined) out.params = params;
-    const headers = pick(config, "headers", gHeaders);
-    if (headers !== undefined) out.headers = headers;
-    const identifier = pick(config, "identifier", config["name"]);
-    if (identifier !== undefined) out.identifier = identifier;
-    if ("path" in config) out.path = config.path;
-    if (withMeta) {
-      const meta = pick(config, "meta", gMeta);
-      // SAFETY: `config` is the op's captured config object, whose `meta` is
-      // typed `MetaOption` by its config interface (`GetConfig`, …); the
-      // global `meta` is one too.
-      if (meta !== undefined) out.meta = resolveMeta(meta as MetaOption<Schema.Top>);
-    }
-    return out;
-  };
-
-  // An endpoint's `success` override is per-endpoint only: the primary-data
-  // endpoints answer with a single-resource document and `list` with a
-  // collection, so there is no sensible top-level default to fall back to.
-  const successOpt = (
-    config: R.ReadonlyRecord<string, unknown>,
-  ): R.ReadonlyRecord<string, unknown> =>
-    config.success !== undefined ? { success: config.success } : {};
-
-  // Likewise `status`: each endpoint's default (201 for `create`, 200 for
-  // `update`, 204 for `delete`) is the constructor's, so an absent key must
-  // stay absent rather than resolve to some shared number here.
-  const statusOpt = (
-    config: R.ReadonlyRecord<string, unknown>,
-  ): R.ReadonlyRecord<string, unknown> =>
-    config.status !== undefined ? { status: config.status } : {};
-
-  // A read endpoint's `query` override is per-endpoint only: it replaces that
-  // endpoint's whole composed query, and `get`'s and `list`'s compositions
-  // differ, so there is no sensible top-level default to fall back to.
-  const queryOpt = (config: R.ReadonlyRecord<string, unknown>): R.ReadonlyRecord<string, unknown> =>
-    config.query !== undefined ? { query: config.query } : {};
-
-  const endpoints: Array<HttpApiEndpoint.Top> = [];
-
-  const getOp = opConfig("get");
-  if (getOp.emit) {
-    endpoints.push(
-      get(resource, {
-        include: pick(getOp.config, "include", gInclude),
-        fields: pick(getOp.config, "fields", gFields),
-        ...queryOpt(getOp.config),
-        ...commonOpts(getOp.config, true),
-        ...successOpt(getOp.config),
-      } as never),
-    );
-  }
-  const listOp = opConfig("list");
-  if (listOp.emit) {
-    const page = pick(listOp.config, "page", gPage);
-    const filter = pick(listOp.config, "filter", gFilter);
-    endpoints.push(
-      list(resource, {
-        include: pick(listOp.config, "include", gInclude),
-        fields: pick(listOp.config, "fields", gFields),
-        sort: pick(listOp.config, "sort", gSort),
-        ...definedMember("page", page),
-        ...definedMember("filter", filter),
-        ...queryOpt(listOp.config),
-        ...commonOpts(listOp.config, true),
-        ...successOpt(listOp.config),
-      } as never),
-    );
-  }
-  // A write endpoint's `payload` override is per-endpoint only: `create` and
-  // `update` have different default envelopes, so there is no sensible
-  // top-level default to fall back to.
+  // An endpoint's `success` and `query` overrides, and a write's `status` and
+  // `payload`, are per-endpoint only: each endpoint's default differs, so an
+  // absent key stays absent and the constructor's default applies.
   // `idempotency` is the one write option with a top-level default, so an
   // absent per-endpoint key inherits it rather than staying absent.
-  const idempotencyOpt = (
-    config: R.ReadonlyRecord<string, unknown>,
-  ): R.ReadonlyRecord<string, unknown> => {
-    const idempotency = pick(config, "idempotency", gIdem);
-    return idempotency !== undefined ? { idempotency } : {};
-  };
-
-  // A write's `atomic` opt-out, absent unless its config sets one.
-  const atomicOpt = (config: R.ReadonlyRecord<string, unknown>): AtomicOption =>
-    P.isBoolean(config.atomic) ? { atomic: config.atomic } : {};
-
-  const payloadOpt = (config: R.ReadonlyRecord<string, unknown>) => ({
+  const writeOpts = (config: WriteConfig<Schema.Top> | DeleteConfig) => ({
+    ...definedMember("success", config.success),
+    ...definedMember("status", config.status),
+    ...definedMember("idempotency", pick(config, "idempotency", defaults.idempotency)),
+    ...definedMember("atomic", config.atomic),
+  });
+  // A write's `payload` and `include` / `fields` are per-endpoint only: the
+  // top-level options configure the reads.
+  const writeQueryOpts = (config: WriteConfig<Schema.Top>) => ({
     ...definedMember("payload", config.payload),
     ...definedMember("payloadMediaType", config.payloadMediaType),
-  });
-
-  // A write's `include` / `fields` are per-endpoint only: the top-level
-  // options configure the reads.
-  const writeQueryOpts = (config: R.ReadonlyRecord<string, unknown>) => ({
     ...definedMember("include", config.include),
     ...definedMember("fields", config.fields),
   });
 
-  const createOp = opConfig("create");
-  if (createOp.emit) {
+  const endpoints: Array<HttpApiEndpoint.Top> = [];
+
+  Option.map(opConfig(endpointsOpt.get ?? true, {}), (config) =>
     endpoints.push(
-      create(resource, {
-        ...commonOpts(createOp.config, true),
-        ...definedMember("clientId", createOp.config.clientId),
-        ...payloadOpt(createOp.config),
-        ...writeQueryOpts(createOp.config),
-        ...successOpt(createOp.config),
-        ...statusOpt(createOp.config),
-        ...idempotencyOpt(createOp.config),
-        ...atomicOpt(createOp.config),
-      } as never),
-    );
-  }
-  const updateOp = opConfig("update");
-  if (updateOp.emit) {
-    endpoints.push(
-      update(resource, {
-        ...commonOpts(updateOp.config, true),
-        ...payloadOpt(updateOp.config),
-        ...writeQueryOpts(updateOp.config),
-        ...successOpt(updateOp.config),
-        ...statusOpt(updateOp.config),
-        ...idempotencyOpt(updateOp.config),
-        ...atomicOpt(updateOp.config),
-      } as never),
-    );
-  }
-  const deleteOp = opConfig("delete");
-  if (deleteOp.emit) {
-    endpoints.push(
-      deleteEndpoint(resource, {
-        ...commonOpts(deleteOp.config, false),
-        ...successOpt(deleteOp.config),
-        ...statusOpt(deleteOp.config),
-        ...idempotencyOpt(deleteOp.config),
-        ...atomicOpt(deleteOp.config),
+      buildGet(resource, {
+        ...definedMember("include", pick(config, "include", defaults.include)),
+        ...definedMember("fields", pick(config, "fields", defaults.fields)),
+        ...definedMember("query", config.query),
+        ...commonOpts(config, true),
+        ...definedMember("success", config.success),
       }),
-    );
-  }
+    ),
+  );
+  Option.map(opConfig(endpointsOpt.list ?? true, {}), (config) =>
+    endpoints.push(
+      buildList(resource, {
+        ...definedMember("include", pick(config, "include", defaults.include)),
+        ...definedMember("fields", pick(config, "fields", defaults.fields)),
+        ...definedMember("sort", pick(config, "sort", defaults.sort)),
+        ...definedMember("page", pick(config, "page", defaults.page)),
+        ...definedMember("filter", pick(config, "filter", defaults.filter)),
+        ...definedMember("query", config.query),
+        ...commonOpts(config, true),
+        ...definedMember("success", config.success),
+      }),
+    ),
+  );
+  Option.map(opConfig(endpointsOpt.create ?? true, {}), (config) =>
+    endpoints.push(
+      buildCreate(resource, {
+        ...commonOpts(config, true),
+        ...definedMember("clientId", config.clientId),
+        ...writeQueryOpts(config),
+        ...writeOpts(config),
+      }),
+    ),
+  );
+  Option.map(opConfig(endpointsOpt.update ?? true, {}), (config) =>
+    endpoints.push(
+      buildUpdate(resource, {
+        ...commonOpts(config, true),
+        ...writeQueryOpts(config),
+        ...writeOpts(config),
+      }),
+    ),
+  );
+  Option.map(opConfig(endpointsOpt.delete ?? true, {}), (config) =>
+    endpoints.push(buildDelete(resource, { ...commonOpts(config, false), ...writeOpts(config) })),
+  );
 
-  if (relationshipsOpt !== false) {
-    // `true` configures nothing per relationship: every one is emitted.
-    // SAFETY: a `RelationshipsOption` map's entries are shorthands or
-    // `RelationshipConfig`s over this resource, each of which is a
-    // `RelationshipConfig` over any.
-    const relMap = P.isObjectOrArray(relationshipsOpt)
-      ? (relationshipsOpt as RelationshipsMap)
-      : {};
-    const relationships = resource.relationships as Record<string, Relationship.Descriptor>;
-    Arr.forEach(R.keys(relationships), (name) => {
-      const captured = relationshipConfig(relMap, name);
-      if (Option.isNone(captured)) return;
-      const relConfig = captured.value;
-      const toMany = Relationship.isToMany(relationships[name]);
-      // A constrained `include` names this resource's paths, not the target's:
-      // a relationship endpoint only inherits that the parameter is on.
-      const inheritedInclude = pick(relConfig, "include", gInclude);
-      const include = P.isObjectOrArray(inheritedInclude) ? true : inheritedInclude;
-      const fields = pick(relConfig, "fields", gFields);
-      const sortOpt = pick(relConfig, "sort", gSort);
-      const page = pick(relConfig, "page", gPage);
-      const errors = pick(relConfig, "error", pick(relConfig, "errors", gErrors));
-      const errorOpt: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-      if (errors !== undefined) errorOpt.error = errors;
-      if (gParams !== undefined) errorOpt.params = gParams;
-      if (gHeaders !== undefined) errorOpt.headers = gHeaders;
-      const relatedSort = sortOpt !== false;
-
-      endpoints.push(
-        related(
-          resource,
-          name as never,
-          {
-            include,
-            fields,
-            ...definedMember("sort", toMany ? relatedSort : undefined),
-            ...definedMember("page", toMany ? page : undefined),
-            ...errorOpt,
-          } as never,
-        ),
-      );
-      endpoints.push(
-        getRelationship(
-          resource,
-          name as never,
-          {
-            ...definedMember("page", toMany ? page : undefined),
-            ...compoundOpts(relConfig, options),
-            ...errorOpt,
-          } as never,
-        ),
-      );
-      endpoints.push(
-        updateRelationship(resource, name as never, {
-          ...relationshipWriteOpts(relConfig.update),
-          ...errorOpt,
-        }),
-      );
-      if (toMany) {
-        endpoints.push(
-          addRelationship(resource, name as never, {
-            ...relationshipWriteOpts(relConfig.add),
-            ...errorOpt,
-          }),
-        );
-        endpoints.push(
-          removeRelationship(resource, name as never, {
-            ...relationshipWriteOpts(relConfig.remove),
-            ...errorOpt,
-          }),
-        );
-      }
-    });
-  }
-
-  // A double assertion, not a single one: `ResourceEndpoints` is a non-empty
-  // tuple, and the array is non-empty only when the options leave an endpoint
-  // on — a fact the options' type tracks but the array's cannot. A guard would
-  // change what an all-off call returns (an empty array today).
-  return cast(endpoints);
+  return endpoints;
 };
 
+// The relationship endpoints `resource` emits: each relationship's related,
+// relationship and relationship-write endpoints, with the top-level defaults
+// its config doesn't override.
+const relationshipEndpoints = (
+  resource: GeneratorSource,
+  relMap: RelationshipsMap,
+  defaults: ResourceDefaults,
+): Array<HttpApiEndpoint.Top> =>
+  Arr.flatMap(R.toEntries(resource.relationships), ([name, descriptor]) => {
+    const captured = relationshipConfig(relMap, name);
+    if (Option.isNone(captured)) return [];
+    const relConfig = captured.value;
+    const toMany = Relationship.isToMany(descriptor);
+    // A constrained `include` names this resource's paths, not the target's:
+    // a relationship endpoint only inherits that the parameter is on.
+    const inheritedInclude = pick(relConfig, "include", defaults.include);
+    const include = P.isObjectOrArray(inheritedInclude) ? true : inheritedInclude;
+    const page = toMany ? pick(relConfig, "page", defaults.page) : undefined;
+    const shared = {
+      ...definedMember(
+        "error",
+        pick(relConfig, "error", pick(relConfig, "errors", defaults.error ?? defaults.errors)),
+      ),
+      ...definedMember("params", defaults.params),
+      ...definedMember("headers", defaults.headers),
+    };
+    const writes = [
+      buildUpdateRelationship(resource, name, {
+        ...relationshipWriteOpts(relConfig.update),
+        ...shared,
+      }),
+      ...(toMany
+        ? [
+            buildAddRelationship(resource, name, {
+              ...relationshipWriteOpts(relConfig.add),
+              ...shared,
+            }),
+            buildRemoveRelationship(resource, name, {
+              ...relationshipWriteOpts(relConfig.remove),
+              ...shared,
+            }),
+          ]
+        : []),
+    ];
+    return [
+      buildRelated(resource, name, {
+        ...definedMember("include", include),
+        ...definedMember("fields", pick(relConfig, "fields", defaults.fields)),
+        ...definedMember(
+          "sort",
+          toMany ? pick(relConfig, "sort", defaults.sort) !== false : undefined,
+        ),
+        ...definedMember("page", page),
+        ...shared,
+      }),
+      buildGetRelationship(resource, name, {
+        ...definedMember("page", page),
+        ...compoundOpts(relConfig, defaults),
+        ...shared,
+      }),
+      ...writes,
+    ];
+  });
 // ---------------------------------------------------------------------------
 // The flat contract: string-link documents and the §7.4 related endpoint
 // ---------------------------------------------------------------------------
