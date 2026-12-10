@@ -135,7 +135,10 @@ export interface Term<Field extends string = string> {
  * @since 0.13.0
  * @category combinators
  */
-export const able =
-  () =>
-  <S extends Schema.Top>(self: S): Declared<S> =>
-    self.annotate({ [AnnotationId]: true }) as Declared<S>;
+export const able = () => declare;
+
+function declare<S extends Schema.Top>(self: S): Declared<S>;
+// Erased: the overload names the marker the annotation stamps.
+function declare(self: Schema.Top): Schema.Top {
+  return self.annotate({ [AnnotationId]: true });
+}

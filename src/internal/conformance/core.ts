@@ -29,6 +29,7 @@ import {
   HttpClient,
   HttpClientRequest,
   type HttpClientResponse,
+  HttpMethod,
   HttpServerError,
   type HttpServerResponse,
 } from "effect/http";
@@ -848,10 +849,12 @@ const headerRecord = (headers: Readonly<Record<string, string>>) => {
  * before reading the body.
  */
 const clientRequest = (url: string, probe: Probe): HttpClientRequest.HttpClientRequest => {
-  // SAFETY: `make` is typed over the `HttpMethod` literals; every probe's method
-  // is a literal a rule wrote or a discovered endpoint's method, each of which
-  // is one of them, and "GET" is only the narrowest spelling of that union.
-  const request = HttpClientRequest.make(probe.method as "GET")(url, { headers: probe.headers });
+  // Every probe's method is a literal a rule wrote or a discovered endpoint's.
+  const method = probe.method;
+  if (!HttpMethod.isHttpMethod(method)) {
+    throw new RangeError(`Conformance: a probe's method "${method}" is not an HTTP method`);
+  }
+  const request = HttpClientRequest.make(method)(url, { headers: probe.headers });
   return probe.body === undefined
     ? request
     : HttpClientRequest.setBody(

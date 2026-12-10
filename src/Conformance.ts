@@ -1096,13 +1096,10 @@ const execute = <ApiId extends string, Groups extends HttpApiGroup.Constraint>(
  * @since 0.15.0
  * @category constructors
  */
-export const verify = Effect.fnUntraced(function* <
-  ApiId extends string,
-  Groups extends HttpApiGroup.Constraint,
->(
+export function verify<ApiId extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<ApiId, Groups>,
   options?: Options,
-): Effect.fn.Return<
+): Effect.Effect<
   Report,
   never,
   | HttpApiGroup.ToService<ApiId, Groups>
@@ -1113,19 +1110,30 @@ export const verify = Effect.fnUntraced(function* <
   | HttpPlatform
   | Path
   | Scope
+>;
+// Erased: the overload names the services the api's groups need.
+export function verify(
+  api: HttpApi.Top,
+  options?: Options,
+): Effect.Effect<
+  Report,
+  never,
+  | HttpApiGroup.ToService<string, HttpApiGroup.Top>
+  | FileSystem
+  | Etag.Generator
+  | HttpPlatform
+  | Path
+  | Scope
 > {
+  return verifyErased(api, options);
+}
+
+const verifyErased = Effect.fnUntraced(function* (api: HttpApi.Top, options?: Options) {
   // The handler layers come from the ambient context, exactly as
   // `HttpApiTest.groups` takes them, so a run drives the api's real wiring.
-  const context = yield* Effect.context<HttpApiGroup.ToService<ApiId, Groups>>();
+  const context = yield* Effect.context<HttpApiGroup.ToService<string, HttpApiGroup.Top>>();
   const handler = yield* HttpRouter.toHttpEffect(
-    // SAFETY: the handler layers were provided from the ambient context above;
-    // the platform services the router layer still lists are unused by a
-    // JSON:API (file responses only).
-    HttpApiBuilder.layer(api).pipe(Layer.provide(Layer.succeedContext(context))) as Layer.Layer<
-      never,
-      never,
-      HttpRouter.HttpRouter
-    >,
+    HttpApiBuilder.layer(api).pipe(Layer.provide(Layer.succeedContext(context))),
   );
   const client = HttpClient.make(
     Effect.fnUntraced(function* (request) {
