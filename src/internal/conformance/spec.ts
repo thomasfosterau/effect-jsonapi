@@ -93,11 +93,13 @@ import {
   type Accepted,
   asSent,
   Created,
+  buildCreate,
   buildUpdate,
   decided,
   idempotencyHeaders,
   onAccepted,
   overTargets,
+  plusRequests,
   ownId,
   pathFor,
   primaryIdentity,
@@ -110,6 +112,7 @@ import {
   type WriteTarget as Target,
   targets,
   undecided,
+  type Targets,
   type Verdict,
   viaCreateEndpoint,
   withCreated,
@@ -2321,6 +2324,177 @@ const judgeUpdate = (target: Target, type: string, id: string, observation: Obse
       )
     : decided(2, updateFindings(target, type, id, observation));
 
+// ---------------------------------------------------------------------------
+// Query parameters on writes
+// ---------------------------------------------------------------------------
+
+type Query = ReadonlyArray<readonly [string, string]>;
+
+/** The create and update endpoints `admits` picks, as one set of targets. */
+const writeTargets = (ctx: Context, admits: (endpoint: Discovered) => boolean): Targets => {
+  const creates = targets(ctx, "create", admits);
+  const updates = targets(ctx, "update", admits);
+  return {
+    targets: [...creates.targets, ...updates.targets],
+    missing: [...creates.missing, ...updates.missing],
+    candidates: creates.candidates + updates.candidates,
+  };
+};
+
+/**
+ * Writes through `target`'s endpoint with `query` on the URL: a create sends
+ * the fixture's payload, an update first creates a resource and then sends
+ * the fixture's update to it. `judge` decides on the write's answer and the
+ * created resource's type.
+ */
+const writeWithQuery = (
+  ctx: Context,
+  rule: Rule,
+  target: Target,
+  query: (type: string) => Option.Option<Query>,
+  judge: (observation: Observation, type: string) => Verdict,
+): Effect.Effect<Verdict> => {
+  const create = target.endpoint.role === "create";
+  const type = Result.map(buildCreate(target), (payload) => payload.type);
+  const sent = Result.flatMap(type, (named) =>
+    Result.fromOption(
+      query(named),
+      () =>
+        `${target.endpoint.method} ${target.endpoint.path} declares no parameter for "${named}" resources`,
+    ),
+  );
+  return Result.match(sent, {
+    onFailure: (reason) => Effect.succeed(undecided(reason)),
+    onSuccess: (pairs) =>
+      withCreated(
+        ctx,
+        rule,
+        target,
+        viaCreateEndpoint(ctx, target, create ? pairs : []),
+        onAccepted(target, (created) =>
+          create
+            ? Effect.succeed(judge(created.observation, created.payload.type))
+            : Result.match(Result.all({ id: ownId(created), patch: buildUpdate(target) }), {
+                onFailure: (reason) => Effect.succeed(undecided(reason)),
+                onSuccess: ({ id, patch }) =>
+                  Effect.map(
+                    sendUpdate(ctx, target, created.payload.type, id, patch, undefined, pairs),
+                    (observation) => plusRequests(judge(observation, created.payload.type), 1),
+                  ),
+              }),
+        ),
+      ),
+  });
+};
+
+/**
+ * The primary resource of a write's answer, or why there is none to judge: a
+ * 202 or 204, a refusal, or a document with no resource as primary data.
+ */
+const answeredDocument = (
+  target: Target,
+  observation: Observation,
+): Result.Result<
+  { readonly document: Schema.JsonObject; readonly primary: Schema.JsonObject },
+  string
+> => {
+  const where = `${target.endpoint.method} ${target.endpoint.path}`;
+  if (observation.status < 200 || observation.status >= 300)
+    return Result.fail(`${where} did not accept the write (${describe(observation)})`);
+  if (observation.status === 202 || observation.status === 204)
+    return Result.fail(`${where} answered ${observation.status}, with no document to judge`);
+  return Result.fromOption(
+    Option.flatMap(documentOf(observation.body), (document) =>
+      Option.map(primaryResource(observation), (primary) => ({ document, primary })),
+    ),
+    () => `${where} answered no resource as primary data`,
+  );
+};
+
+const includedOnIncludeWrite: RuleImpl = {
+  creates: true,
+  rule: rule(
+    "spec/document/included-on-include-write",
+    "Inclusion of Related Resources",
+    "fetching-includes",
+    "MUST",
+    "If an endpoint supports the `include` parameter and a client supplies it, the server's response MUST be a compound document with an `included` key — even if that `included` key holds an empty array. This holds for a create or update endpoint that declares `include` and answers with a document.",
+  ),
+  run: (ctx) =>
+    overTargets(
+      ctx,
+      includedOnIncludeWrite.rule,
+      writeTargets(ctx, (endpoint) => endpoint.queryKeys.includes("include")),
+      "create or update endpoint declaring `include`",
+      (target) =>
+        writeWithQuery(
+          ctx,
+          includedOnIncludeWrite.rule,
+          target,
+          () => Option.some([["include", ""]]),
+          (observation) =>
+            Result.match(answeredDocument(target, observation), {
+              onFailure: undecided,
+              onSuccess: ({ document }) =>
+                decided(
+                  1,
+                  isJsonArray(document["included"])
+                    ? []
+                    : against(includedOnIncludeWrite.rule, observation)(
+                        `${target.endpoint.method} ${target.endpoint.path}?include= answered with no top-level \`included\` array`,
+                        "a top-level `included` array, `[]` when nothing is included",
+                      ),
+                ),
+            }),
+        ),
+    ),
+};
+
+const sparseFieldsetsEmptyWrite: RuleImpl = {
+  creates: true,
+  rule: rule(
+    "spec/query/sparse-fieldsets-empty-write",
+    "Sparse Fieldsets",
+    "fetching-sparse-fieldsets",
+    "MUST NOT",
+    "An empty `fields[TYPE]` value indicates that no fields should be returned, so a create or update endpoint that declares `fields[TYPE]` MUST NOT include attributes or relationships in the resource it answers with.",
+  ),
+  run: (ctx) =>
+    overTargets(
+      ctx,
+      sparseFieldsetsEmptyWrite.rule,
+      writeTargets(ctx, (endpoint) => Arr.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys))),
+      "create or update endpoint declaring `fields[TYPE]`",
+      (target) =>
+        writeWithQuery(
+          ctx,
+          sparseFieldsetsEmptyWrite.rule,
+          target,
+          (type) =>
+            fieldsOf(target.endpoint.queryKeys).includes(type)
+              ? Option.some([[`fields[${type}]`, ""]])
+              : Option.none(),
+          (observation, type) =>
+            Result.match(answeredDocument(target, observation), {
+              onFailure: undecided,
+              onSuccess: ({ primary }) => {
+                const names = fieldNamesOf(primary);
+                return decided(
+                  1,
+                  Arr.isReadonlyArrayEmpty(names)
+                    ? []
+                    : against(sparseFieldsetsEmptyWrite.rule, observation)(
+                        `${target.endpoint.method} ${target.endpoint.path}?fields[${type}]= (no fields) still answered with fields`,
+                        "no `attributes` or `relationships` members",
+                        `returned: ${names.join(", ")}`,
+                      ),
+                );
+              },
+            }),
+        ),
+    ),
+};
+
 /** A finding of `rule` against `observation`, observed as `describe` renders it unless given. */
 const against =
   (rule: Rule, observation: Observation) =>
@@ -2966,6 +3140,8 @@ export const rules: ReadonlyArray<RuleImpl> = [
   atMembersIgnored,
   createReadBack,
   updateReadBack,
+  includedOnIncludeWrite,
+  sparseFieldsetsEmptyWrite,
   ...clientIdRules,
   ...relationshipRules,
   ...atomicRules,

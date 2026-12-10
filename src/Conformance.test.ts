@@ -11290,6 +11290,121 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
  * link to. A canned server over a store of posts, conformant by default, with
  * one switch per deliberate breakage.
  */
+describe("Conformance: query parameters on writes", () => {
+  const RULES = [
+    "spec/document/included-on-include-write",
+    "spec/query/sparse-fieldsets-empty-write",
+  ];
+  const queryingApi = HttpApi.make("querying").add(
+    Group.make(
+      Article,
+      Endpoint.get(Article),
+      Endpoint.create(Article, { include: true, fields: true }),
+      Endpoint.update(Article, { include: true, fields: true }),
+    ),
+  );
+  const verify = verifyOver(queryingApi);
+
+  let sequence = 0;
+  /**
+   * A server over an in-memory store that answers creates and updates with
+   * the resource. `honours` makes it apply `include` (an empty `included`)
+   * and an empty `fields[articles]` (no attributes), as JSON:API requires.
+   */
+  const run = (honours: boolean) =>
+    Effect.gen(function* () {
+      const store = MutableHashMap.empty<string, R.ReadonlyRecord<string, unknown>>();
+      const answer = (request: CannedRequest, id: string, status: number): Canned => {
+        const query = queryOf(request);
+        const attributes = Option.getOrElse(MutableHashMap.get(store, id), () => ({}));
+        const sparse = honours && query.get("fields[articles]") === "";
+        return {
+          status,
+          body: {
+            data: {
+              type: "articles",
+              id,
+              ...definedMember("attributes", sparse ? undefined : attributes),
+              links: { self: `/articles/${id}` },
+            },
+            ...definedMember("included", honours && query.has("include") ? [] : undefined),
+          },
+        };
+      };
+      const report = yield* verify(
+        (request) => {
+          const path = withoutQuery(request).path;
+          const data: unknown = P.hasProperty(request.body, "data") ? request.body.data : undefined;
+          const attributes =
+            P.hasProperty(data, "attributes") && P.isReadonlyObject(data.attributes)
+              ? data.attributes
+              : {};
+          if (request.method === "POST" && path === "/articles") {
+            const id = `${++sequence}`;
+            MutableHashMap.set(store, id, attributes);
+            return answer(request, id, 201);
+          }
+          const id = /^\/articles\/([^/]+)$/.exec(path)?.[1];
+          if (id === undefined || !MutableHashMap.has(store, id))
+            return { status: 404, body: { errors: [{ status: "404" }] } };
+          if (request.method === "PATCH") {
+            MutableHashMap.modify(store, id, (stored) => ({ ...stored, ...attributes }));
+            return answer(request, id, 200);
+          }
+          if (request.method === "DELETE") {
+            MutableHashMap.remove(store, id);
+            return { status: 204 };
+          }
+          return answer(request, id, 200);
+        },
+        {
+          mutating: true,
+          only: RULES,
+          writes: {
+            articles: {
+              create: () => ({ type: "articles", attributes: { title: `probe ${++sequence}` } }),
+              update: () => ({ attributes: { title: `probe ${++sequence} (updated)` } }),
+              cleanup: (id) => Effect.sync(() => MutableHashMap.remove(store, id)),
+            },
+          },
+        },
+      );
+      return report;
+    });
+
+  it.effect("passes creates and updates that honour `include` and an empty `fields[TYPE]`", () =>
+    Effect.gen(function* () {
+      const report = yield* run(true);
+      expect(failed(report)).toEqual([]);
+      // One create, and one create then update, per rule.
+      expect(RULES.map((id) => outcomeFor(report, id))).toMatchObject([
+        { _tag: "Passed", probes: 3 },
+        { _tag: "Passed", probes: 3 },
+      ]);
+    }),
+  );
+
+  it.effect("fails a write that ignores them", () =>
+    Effect.gen(function* () {
+      const report = yield* run(false);
+      expect(failed(report)).toEqual(RULES);
+      expect(outcomeFor(report, "spec/query/sparse-fieldsets-empty-write")).toMatchObject({
+        findings: [
+          { detail: expect.stringContaining("POST /articles?fields[articles]=") },
+          { detail: expect.stringContaining("PATCH /articles/:id?fields[articles]=") },
+        ],
+      });
+    }),
+  );
+
+  it.effect("skips without mutating", () =>
+    Effect.gen(function* () {
+      const report = yield* verify(() => ({ status: 404 }), { only: RULES });
+      expect(RULES.map((id) => outcomeFor(report, id)._tag)).toEqual(["Skipped", "Skipped"]);
+    }),
+  );
+});
+
 describe("Conformance: client-generated ids and relationship mutation", () => {
   const Tag = Resource.make("tags", { attributes: { name: Schema.String } });
   const Post = Resource.make("posts", {
