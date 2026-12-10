@@ -65,6 +65,7 @@ import * as Filter from "./Filter.js";
 import { resolveOperators } from "./internal/operators.js";
 import { refusingClientId } from "./internal/refusedClientId.js";
 import {
+  serviceFree,
   wireStruct,
   IGNORE_UNDECLARED_MEMBERS,
   defaultMaxUndeclaredMemberErrors,
@@ -1837,8 +1838,7 @@ export interface AttributeDescriptor<Key extends string = string> {
 // so cannot be handed to `Schema.decodeUnknownSync`; every schema a resource is
 // actually declared with is service-free, so the package absorbs this cast once
 // rather than leaving every consumer to widen through `unknown`.
-const erase = (schema: Schema.Top): Schema.Codec<unknown, unknown> =>
-  schema as Schema.Codec<unknown, unknown>;
+const erase = (schema: Schema.Top): Schema.Codec<unknown, unknown> => serviceFree(schema);
 
 // The descriptor of one declared attribute field. A field built by `attribute`
 // carries its projection config; a plain schema attribute takes the defaults
@@ -2836,10 +2836,9 @@ const scalarLiteral = (kind: ScalarKind, target: Schema.Top): Schema.Codec<unkno
       }),
     ),
   );
-  // SAFETY: only the service channels narrow. A filter literal is decoded and
-  // encoded by the query middleware, which provides no services, so the
-  // scalar attribute schemas it is derived from require none.
-  return literal as Schema.Codec<unknown, string>;
+  // A filter literal is decoded and encoded by the query middleware, which
+  // provides no services.
+  return serviceFree(literal);
 };
 
 // Derives the literal codec for a filterable attribute from its schema, or
@@ -3093,7 +3092,13 @@ const filterableFields = (
         Relationship.FilterOperator,
         `Resource.make("${type}"): relationship "${key}"`,
       ),
-      literal: Schema.suspend(() => descriptor.ref().Id) as Schema.Codec<unknown, string>,
+      // The target's id schema, over the string it reads from the wire.
+      literal: Schema.String.pipe(
+        Schema.decodeTo(
+          serviceFree(Schema.suspend(() => descriptor.ref().Id)),
+          SchemaTransformation.passthroughSubtype<unknown, string>(),
+        ),
+      ),
     };
   });
   return result;

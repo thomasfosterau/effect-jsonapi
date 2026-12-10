@@ -28,6 +28,18 @@ import { tryStringify } from "./json.js";
 import { declarationError } from "./errors.js";
 
 /**
+ * A schema with its service channels closed. `Schema.Top`, and the values of
+ * an erased `Schema.Struct.Fields`, type a schema's services as `unknown`, so
+ * it cannot be handed to a synchronous decoder; every schema a resource or
+ * error is declared with needs no services, which no runtime check can see.
+ */
+export function serviceFree<T, E>(schema: Schema.Codec<T, E, unknown, unknown>): Schema.Codec<T, E>;
+// Erased: the overload closes the service channels the declaration leaves open.
+export function serviceFree(schema: Schema.Top): Schema.Top {
+  return schema;
+}
+
+/**
  * How many undeclared members a closed struct reports at their own paths
  * before it summarises the rest in one issue at the struct.
  */
