@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
-import { Conformance } from "@thomasfosterau/effect-jsonapi";
+import { Conformance, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
 import { BlogLive, discardArticle } from "../handlers.js";
 
@@ -82,9 +82,9 @@ class Run extends Context.Service<Run, Conformance.Report>()("example/Run") {}
 const RunLive = Layer.effect(
   Run,
   Conformance.verify(Api, { ids: IDS, mutating: true, writes: WRITES }).pipe(
-    Effect.provide(BlogLive),
+    Effect.provide(Layer.mergeAll(BlogLive, Registry.layerPlatform)),
     Effect.scoped,
-  ) as Effect.Effect<Conformance.Report>,
+  ),
 );
 
 layer(RunLive)("blog: JSON:API conformance", (it) => {
@@ -303,7 +303,7 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       const specOnly = yield* Conformance.verify(Api, {
         ids: { articles: "1" },
         tiers: ["spec"],
-      }).pipe(Effect.provide(BlogLive), Effect.scoped) as Effect.Effect<Conformance.Report>;
+      }).pipe(Effect.provide(Layer.mergeAll(BlogLive, Registry.layerPlatform)), Effect.scoped);
       expect(specOnly.outcomes.every((outcome) => outcome.rule.tier === "spec")).toBe(true);
       expect(
         died(specOnly),

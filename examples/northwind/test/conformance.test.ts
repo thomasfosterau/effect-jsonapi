@@ -18,7 +18,7 @@ import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import { HttpApiTest } from "effect/http-api";
-import { Conformance } from "@thomasfosterau/effect-jsonapi";
+import { Conformance, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
 import {
   alfreds,
@@ -178,10 +178,7 @@ const RunLive = Layer.effect(
       report: Conformance.verify(Api, { ids: IDS, mutating: true, writes: WRITES }),
     },
     { concurrency: 1 },
-  ).pipe(Effect.provide(NorthwindLive), Effect.scoped) as Effect.Effect<{
-    readonly report: Conformance.Report;
-    readonly resolved: Record<keyof typeof IDS, string>;
-  }>,
+  ).pipe(Effect.provide(Layer.mergeAll(NorthwindLive, Registry.layerPlatform)), Effect.scoped),
 );
 
 layer(RunLive)("northwind: JSON:API conformance", (it) => {
@@ -369,9 +366,9 @@ layer(RunLive)("northwind: JSON:API conformance", (it) => {
   it.effect("runs the spec tier without the profile tier", () =>
     Effect.gen(function* () {
       const specOnly = yield* Conformance.verify(Api, { ids: IDS, tiers: ["spec"] }).pipe(
-        Effect.provide(NorthwindLive),
+        Effect.provide(Layer.mergeAll(NorthwindLive, Registry.layerPlatform)),
         Effect.scoped,
-      ) as Effect.Effect<Conformance.Report>;
+      );
       expect(specOnly.outcomes.every((outcome) => outcome.rule.tier === "spec")).toBe(true);
       expect(
         died(specOnly),

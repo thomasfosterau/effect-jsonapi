@@ -282,6 +282,10 @@ const windowOf = (query: ResourceService.ListQuery, total: number) => {
 // and pagination links and the `meta` the `Pages` strategy builds, and
 // answers each endpoint's status.
 
+// The list endpoint declares only article attributes sortable.
+const isArticleAttribute = (field: string): field is keyof Article["attributes"] =>
+  Arr.some(R.keys(Article.fields.attributes.fields), (key) => key === field);
+
 const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleTaken> = {
   find: (id) => loadArticle(id),
   findMany: (ids) => loader(() => store.articles)(ids),
@@ -293,7 +297,8 @@ const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleT
         (article) => P.isUndefined(author) || article.relationships?.author.data.id === author,
       );
       const sorted = Arr.reduce((query.sort ?? []).toReversed(), filtered, (rows, term) => {
-        const field = term.field as keyof Article["attributes"];
+        const field = term.field;
+        if (!isArticleAttribute(field)) return rows;
         const ascending = Order.make<Article>((a, b) => {
           const left = a.attributes[field] ?? "";
           const right = b.attributes[field] ?? "";
