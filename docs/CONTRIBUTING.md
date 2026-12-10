@@ -60,14 +60,14 @@ Use Effect idioms throughout, and strongly prefer Effect v4's own modules (`Opti
 
 ### Tests
 
-- Test logic and edge cases that would regress; don't test what the type system enforces or trivial behaviour.
+- Follow the shared [testing policy](https://github.com/thomasfosterau/create/blob/trunk/docs/testing.md). Test logic and edge cases that would regress; don't test what the type system enforces or trivial behaviour.
 - Import from `vite-plus/test`. Effect tests take `it` from `@effect/vitest` (`it.effect`, `it.live` for real time); never `Effect.runPromise` in a test body.
 - Compile-time assertions go in `test/*.types.ts`, with a `// rejects: <why>` line above a statement that must fail to compile. The `typecheck` tasks run `test/typecheck.ts`, which fails when a marked statement compiles or any other line doesn't. `test/emitted/*.types.ts` check the built declarations.
 - Never lower a coverage threshold; add the test.
 
 ## Before pushing
 
-Run `vp run ci` (or each gate in its order). The pre-commit hook runs the Fallow audit.
+Run `vp run ci` (or each gate in its order). CI runs it on Node `lts`, and `vp run ci:node` (the build and suites) on `latest`; the dev container builds only when its inputs change. The pre-commit hook runs the Fallow audit.
 
 ## Changesets
 
