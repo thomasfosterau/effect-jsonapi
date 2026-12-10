@@ -19,8 +19,9 @@ import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Struct from "effect/Struct";
 import type * as Scope from "effect/Scope";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
@@ -1359,31 +1360,40 @@ export interface OperationsLayerOptions<
   readonly missingTarget?: (identifier: Handlers.ResourceIdentifierValue, pointer: string) => NE;
 }
 
-// A decoded operation, erased: what every `Atomic` operation schema decodes to.
-interface ErasedOperation {
-  readonly op: "add" | "update" | "remove";
-  readonly ref?: {
-    readonly type: string;
-    readonly id?: string;
-    readonly lid?: string;
-    readonly relationship?: string;
-  };
-  readonly data?: ErasedWriteData | ErasedLinkage;
-}
-
-interface ErasedRef {
-  readonly type: string;
-  readonly id?: string;
-  readonly lid?: string;
-}
+// A decoded operations payload, erased: what every `Atomic` operations
+// schema decodes to, checked again where the handler reads it.
+const ErasedRef = Schema.Struct({
+  type: Schema.String,
+  id: Schema.optionalKey(Schema.String),
+  lid: Schema.optionalKey(Schema.String),
+});
+type ErasedRef = typeof ErasedRef.Type;
 
 // An operation's linkage, as the `Atomic` schemas decode it: refs that may be lid-based.
-type ErasedLinkage = Schema.NullOr<Schema.Schema<ErasedRef | ReadonlyArray<ErasedRef>>>["Type"];
+const ErasedLinkage = Schema.NullOr(Schema.Union([ErasedRef, Schema.Array(ErasedRef)]));
+type ErasedLinkage = typeof ErasedLinkage.Type;
 
-interface ErasedWriteData extends ErasedRef {
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, { readonly data: ErasedLinkage }>;
-}
+const ErasedWriteData = Schema.Struct({
+  ...ErasedRef.fields,
+  attributes: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  relationships: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Struct({ data: ErasedLinkage })),
+  ),
+});
+type ErasedWriteData = typeof ErasedWriteData.Type;
+
+const ErasedOperation = Schema.Struct({
+  op: Schema.Literals(["add", "update", "remove"]),
+  ref: Schema.optionalKey(
+    Schema.Struct({ ...ErasedRef.fields, relationship: Schema.optionalKey(Schema.String) }),
+  ),
+  data: Schema.optionalKey(Schema.Union([ErasedWriteData, ErasedLinkage])),
+});
+type ErasedOperation = typeof ErasedOperation.Type;
+
+const isOperations = Schema.is(
+  Schema.Struct({ "atomic:operations": Schema.Array(ErasedOperation) }),
+);
 
 const unknownLid = (index: number, lid: string) =>
   new ApiError.BadRequest({
@@ -1505,14 +1515,22 @@ const operationsHandler = (
             Effect.as(Effect.flatMap(idOf(index, target), remove), Atomic.emptyResult),
         });
       }
-      const data = operation.data as ErasedWriteData;
-      const { lid, ...rest } = data;
+      const data = operation.data;
+      if (!Schema.is(ErasedWriteData)(data)) {
+        return Effect.die(
+          declarationError(
+            `ResourceService.operationsLayer: operation ${index} carries no resource object`,
+          ),
+        );
+      }
+      const lid = data.lid;
+      const rest = Struct.omit(data, ["lid", "relationships"]);
       if (operation.op === "add") {
         return Option.match(call(data.type, "create"), {
           onNone: () => missing(index, "create", data.type),
           onSome: (create) =>
             Effect.gen(function* () {
-              const resolved = { ...rest, ...(yield* relationshipsOf(index, data)) } as WriteData;
+              const resolved: WriteData = { ...rest, ...(yield* relationshipsOf(index, data)) };
               yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
               const value = yield* create(resolved);
               if (lid !== undefined) MutableHashMap.set(lids, lid, value.id);
@@ -1525,17 +1543,21 @@ const operationsHandler = (
         onSome: (update) =>
           Effect.gen(function* () {
             const id = yield* idOf(index, ref ?? data);
-            const resolved = { ...rest, id, ...(yield* relationshipsOf(index, data)) } as WriteData;
+            const resolved: WriteData = { ...rest, id, ...(yield* relationshipsOf(index, data)) };
             yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
             return { data: yield* update(id, resolved) };
           }),
       });
     };
 
-    const operations = (
-      payload as { readonly "atomic:operations": ReadonlyArray<ErasedOperation> }
-    )["atomic:operations"];
-    const run = Effect.forEach(operations, apply, { concurrency: 1 });
+    if (!isOperations(payload)) {
+      return Effect.die(
+        declarationError(
+          `ResourceService.operationsLayer: "${endpoint.identifier}" decoded no atomic operations`,
+        ),
+      );
+    }
+    const run = Effect.forEach(payload["atomic:operations"], apply, { concurrency: 1 });
     const transaction = options.transaction ?? ((effect) => effect);
     return Effect.map(transaction(run), (entries) =>
       onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
