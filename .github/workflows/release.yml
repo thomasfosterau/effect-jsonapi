@@ -1,7 +1,8 @@
 name: Release
 
-# Changesets, split so only publishing holds `id-token: write` and runs in
-# the protected `release` environment. See docs/PUBLISHING.md.
+# Changesets, split so only publishing holds `id-token: write`, runs in the
+# protected `release` environment and installs nothing from the workspace;
+# the build runs in a job without that credential. See docs/PUBLISHING.md.
 
 on:
   push:
@@ -75,10 +76,59 @@ jobs:
           PR_NUMBER: ${{ steps.version.outputs.pr-number }}
         run: gh pr edit "$PR_NUMBER" --add-assignee thomasfosterau
 
-  publish:
-    name: Publish to npm
+  # Builds and packs with the whole dev toolchain, but holds no credential: a
+  # compromised build dependency gets only `contents: read`.
+  build:
+    name: Build the package
     needs: select
     if: needs.select.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      publish: ${{ steps.pack.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: lts
+          version-file: pnpm-workspace.yaml
+          cache: false
+          run-install: |
+            - args: ["--frozen-lockfile", "--ignore-scripts"]
+      # `vp run release:pack` builds, then packs; packing is what rewrites
+      # `catalog:peers` into the published peer range. A version npm already
+      # has is not published again, so a trunk push with nothing new to
+      # publish stops here.
+      - id: pack
+        run: |
+          name="$(node -p 'require("./package.json").name')"
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$(vp pm view "$name@$version" version 2>/dev/null)" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          vp run release:pack
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - if: steps.pack.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: pack/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the npm OIDC credential and installs nothing from the workspace: it
+  # publishes the tarball the build job packed, then tags and releases.
+  publish:
+    name: Publish to npm
+    needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -91,20 +141,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      # No lifecycle scripts run in this privileged job; pnpm publishes via OIDC itself.
       - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version: lts
           version-file: pnpm-workspace.yaml
           cache: false
-          run-install: |
-            - args: ["--frozen-lockfile", "--ignore-scripts"]
-      # `vp run release` (vite.config.ts) builds first. `vp pm publish -r`
-      # skips a version npm already has, so a trunk push with nothing new to
-      # publish is a no-op; then `changeset git-tag` reports the new tag through
-      # CHANGESETS_OUTPUT, and the action pushes it and creates the release.
-      - uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+          run-install: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          script: vp run release
+          name: package
+          path: pack
+      - name: Publish
+        run: vp pm publish pack/*.tgz --access public --no-git-checks -- --ignore-scripts
+      # Tags and releases only once npm has the version: a failed publish
+      # stops before this step.
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          name="$(node -p 'require("./package.json").name')"
+          tag="$name@$VERSION"
+          awk -v v="$VERSION" '$0 == "## " v {f = 1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md

@@ -305,21 +305,15 @@ export default defineConfig({
         command: "vp exec fallow --summary",
         cache: false,
       },
-      // The Changesets steps release.yml runs: bump versions and changelogs,
-      // then publish what npm does not have yet (`vp pm publish -r`, which
-      // rewrites `catalog:` specifiers and publishes under OIDC) and tag it
-      // (`changeset git-tag`, which reports the tag to changesets/action through
-      // `CHANGESETS_OUTPUT`). Lifecycle scripts stay off in the privileged
-      // publish job; a failed publish stops before tagging.
+      // The Changesets step release.yml runs to bump versions and changelogs.
       version: {
         command: "changeset version && vp fmt && vp install --lockfile-only",
         cache: false,
       },
-      release: {
-        command: [
-          "vp pm publish -r --access public --no-git-checks -- --ignore-scripts",
-          "changeset git-tag",
-        ],
+      // Builds and packs the package into pack/ for the release workflow's
+      // publish job, which publishes the tarball without installing anything.
+      "release:pack": {
+        command: "vp pm pack --pack-destination pack",
         dependsOn: ["build"],
         cache: false,
       },

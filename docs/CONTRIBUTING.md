@@ -32,7 +32,7 @@ Dependabot ([dependabot.yml](../.github/dependabot.yml)) opens `@thomasfosterau/
 
 Versions live only in the `pnpm-workspace.yaml` catalog; never edit one in a `package.json`. After changing the catalog, run `vp install` and commit `pnpm-lock.yaml`.
 
-Dependabot can't make the toolchain moves, so make them in a PR from a new branch started from its head (never push to a `dependabot/*` branch, which stops it rebasing), and it closes its own PR once yours merges. There, also move: the `vite` alias (equal to `vite-plus`), the `typescript` / `@typescript/native` aliases (to a pairing `@effect/tsgo` supports), and the devcontainer image tag (equal to `vite-plus`). Raise or drop the advisory floors under `overrides` when `pnpm audit` or their dependents change.
+Dependabot can't make the toolchain moves, so make them in a PR from a new branch started from its head (never push to a `dependabot/*` branch, which stops it rebasing), and it closes its own PR once yours merges. There, also move: the `vite` alias (equal to `vite-plus`), the `typescript` / `@typescript/native` aliases (to a pairing `@effect/tsgo` supports), and the devcontainer image tag (equal to `vite-plus`) with its digest. Raise or drop the advisory floors under `overrides` when `pnpm audit` or their dependents change.
 
 ## Coding guidelines
 
@@ -71,4 +71,4 @@ Run `vp run ci` (or each gate in its order). CI runs it on Node `lts`, and `vp r
 
 ## Changesets
 
-Every change to the published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow runs `vp run release` (`vp run release:dry-run` shows what it would publish); see [PUBLISHING.md](PUBLISHING.md).
+Every change to the published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow builds with `vp run release:pack` and publishes the tarball (`vp run release:dry-run` shows what it would publish); see [PUBLISHING.md](PUBLISHING.md).

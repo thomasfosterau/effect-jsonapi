@@ -23,6 +23,9 @@ coverage/
 # Built package output (`vp run build`); published to npm, never committed.
 dist/
 
+# The release tarball (`vp run release:pack`).
+pack/
+
 # The Vite+ task cache and vitest scratch dirs.
 .vite/
 # The generated git-hook runner; the editable hook itself is committed.
