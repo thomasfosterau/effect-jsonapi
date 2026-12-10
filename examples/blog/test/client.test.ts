@@ -86,7 +86,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             baseUrl: "http://blog.example.com",
           });
           yield* client.articles.delete({ params: { id: Article.Id.make("1") } });
-        }).pipe(Effect.provideService(HttpClient.HttpClient, recorder)) as Effect.Effect<void>;
+        }).pipe(Effect.provideService(HttpClient.HttpClient, recorder));
 
         const expected = `${MEDIA_TYPE};ext="https://jsonapi.org/ext/atomic"`;
         // A bodyless DELETE carries the label too — the detail independent
@@ -109,7 +109,7 @@ layer(Provided, { buildPerTest: true })((it) => {
         yield* Effect.gen(function* () {
           const client = yield* HttpApiClient.make(Api, { baseUrl: "http://blog.example.com" });
           yield* client.articles.delete({ params: { id: Article.Id.make("1") } });
-        }).pipe(Effect.provideService(HttpClient.HttpClient, recorder)) as Effect.Effect<void>;
+        }).pipe(Effect.provideService(HttpClient.HttpClient, recorder));
 
         expect(sent[0]?.["accept"]).toBeUndefined();
         expect(sent[0]?.["content-type"]).toBeUndefined();
@@ -123,17 +123,11 @@ layer(Provided, { buildPerTest: true })((it) => {
         const failure = yield* Effect.gen(function* () {
           const client = yield* blogClient;
           return yield* client.articles.get({ params: { id: Article.Id.make("999") }, query: {} });
-        }).pipe(Effect.scoped, Effect.flip) as Effect.Effect<
-          unknown,
-          never,
-          Layer.Success<typeof Provided>
-        >;
+        }).pipe(Effect.scoped, Effect.flip);
 
-        expect(failure).toBeInstanceOf(ArticleNotFound);
+        assert(failure instanceof ArticleNotFound);
         // The typed error and a decoded wire document meet at the same accessor.
-        expect(Client.errorMessage(ApiError.toDocument(failure as ArticleNotFound))).toBe(
-          "Article 999 not found",
-        );
+        expect(Client.errorMessage(ApiError.toDocument(failure))).toBe("Article 999 not found");
       }),
     );
 
@@ -156,7 +150,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             gateway(jsonText(document), 503, MEDIA_TYPE),
           ),
           Effect.flip,
-        ) as Effect.Effect<unknown>;
+        );
 
         expect(yield* describeFailure(cause)).toBe("Upstream is draining");
       }),
@@ -176,7 +170,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             gateway("<html><body><h1>502 Bad Gateway</h1></body></html>", 502, "text/html"),
           ),
           Effect.flip,
-        ) as Effect.Effect<unknown>;
+        );
 
         expect(yield* describeFailure(cause)).toBe("The blog could not be reached");
       }),
@@ -201,7 +195,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             gateway(jsonText(ApiError.toDocument(new Offline())), 503, MEDIA_TYPE),
           ),
           Effect.flip,
-        ) as Effect.Effect<unknown>;
+        );
 
         expect(yield* Client.errorDocument(cause)).toStrictEqual(document);
       }),

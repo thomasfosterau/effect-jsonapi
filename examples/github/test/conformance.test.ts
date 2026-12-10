@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
-import { Conformance } from "@thomasfosterau/effect-jsonapi";
+import { Conformance, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
 import { discardIssue, discardRepository, GitHubLive } from "../handlers.js";
 
@@ -104,9 +104,9 @@ class Run extends Context.Service<Run, Conformance.Report>()("example/Run") {}
 const RunLive = Layer.effect(
   Run,
   Conformance.verify(Api, { ids: IDS, mutating: true, writes: WRITES }).pipe(
-    Effect.provide(GitHubLive),
+    Effect.provide(Layer.mergeAll(GitHubLive, Registry.layerPlatform)),
     Effect.scoped,
-  ) as Effect.Effect<Conformance.Report>,
+  ),
 );
 
 layer(RunLive)("github: JSON:API conformance", (it) => {
@@ -315,9 +315,9 @@ layer(RunLive)("github: JSON:API conformance", (it) => {
   it.effect("runs the spec tier without the profile tier", () =>
     Effect.gen(function* () {
       const specOnly = yield* Conformance.verify(Api, { ids: IDS, tiers: ["spec"] }).pipe(
-        Effect.provide(GitHubLive),
+        Effect.provide(Layer.mergeAll(GitHubLive, Registry.layerPlatform)),
         Effect.scoped,
-      ) as Effect.Effect<Conformance.Report>;
+      );
       expect(specOnly.outcomes.every((outcome) => outcome.rule.tier === "spec")).toBe(true);
       expect(
         died(specOnly),
