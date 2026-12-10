@@ -66,12 +66,15 @@ const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUns
  * for an optional attribute, but the resource's own schema takes the key
  * absent, and under `exactOptionalPropertyTypes` the two spell differently.
  */
-const definedAttributes = <A extends Record<string, unknown>>(
+function definedAttributes<A extends Record<string, unknown>>(
   attributes: A,
-): { readonly [K in keyof A]: Exclude<A[K], undefined> } =>
-  R.fromEntries(R.toEntries(attributes).filter(([, value]) => value !== undefined)) as {
-    readonly [K in keyof A]: Exclude<A[K], undefined>;
-  };
+): { readonly [K in keyof A]: Exclude<A[K], undefined> };
+// Erased: the overload names the members the filter keeps.
+function definedAttributes<V>(
+  attributes: R.ReadonlyRecord<string, V>,
+): R.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return R.filter(attributes, P.isNotUndefined);
+}
 
 /**
  * Applies a PATCH's `attributes` over the current ones. An absent member —

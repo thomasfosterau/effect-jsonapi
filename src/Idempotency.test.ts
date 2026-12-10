@@ -1,7 +1,8 @@
-import { it } from "@effect/vitest";
+import { it, layer } from "@effect/vitest";
 import { describe, expect, onTestFinished } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
@@ -104,7 +105,7 @@ describe("Idempotency.canonical", () => {
   });
 });
 
-describe("Idempotency.fingerprint", () => {
+layer(Digest.layerWebCrypto)("Idempotency.fingerprint", (it) => {
   it.effect("is a 64-character hex digest of the canonical string", () =>
     Effect.gen(function* () {
       const print = yield* Idempotency.fingerprint({

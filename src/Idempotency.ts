@@ -54,8 +54,8 @@
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
 import * as Opt from "effect/Option";
 import * as Order from "effect/Order";
@@ -469,21 +469,20 @@ export const canonical = (request: Fingerprinted): string => {
   return `${request.method.toUpperCase()}\n${path ?? ""}\n${pairs.join("&")}\n${body}`;
 };
 
-const hex = (bytes: ArrayBuffer): string =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 /**
  * The fingerprint of a request: the SHA-256 of its {@link canonical} string,
  * hex-encoded.
  *
  * This is what a {@link Store} records beside the response and what a replay
  * is checked against — the same key with a different fingerprint is a client
- * bug, answered with {@link KeyMismatch}. Computed with Web Crypto, available
- * in every runtime this package targets.
+ * bug, answered with {@link KeyMismatch}. Computed with `effect/crypto`'s
+ * `Digest`, which {@link layer} provides from Web Crypto; provide
+ * `Digest.layerWebCrypto` to call it directly.
  *
  * @example
  * ```ts
  * import { Effect } from "effect"
+ * import { Digest } from "effect/crypto"
  * import { Idempotency } from "@thomasfosterau/effect-jsonapi"
  *
  * const program = Effect.gen(function* () {
@@ -495,24 +494,21 @@ const hex = (bytes: ArrayBuffer): string =>
  *   return fingerprint.length // 64 hex characters
  * })
  *
- * Effect.runPromise(program)
+ * Effect.runPromise(program.pipe(Effect.provide(Digest.layerWebCrypto)))
  * ```
  *
  * @since 0.15.0
  * @category utils
  */
-export const fingerprint = (request: Fingerprinted): Effect.Effect<string> =>
-  Effect.tryPromise({
-    try: () =>
-      globalThis.crypto.subtle
-        .digest("SHA-256", new TextEncoder().encode(canonical(request)))
-        .then(hex),
-    catch: (cause) => new Cause.UnknownError(cause),
-  }).pipe(
-    // SHA-256 is mandatory in every WebCrypto implementation, so a rejection
-    // is a broken runtime, not a failure a caller could recover from.
-    Effect.orDie,
-  );
+export const fingerprint = (request: Fingerprinted): Effect.Effect<string, never, Digest.Digest> =>
+  Effect.flatMap(Digest.Digest, (digest) => fingerprintWith(digest, request));
+
+// `fingerprint` over a `Digest` already in hand.
+const fingerprintWith = (
+  digest: typeof Digest.Digest.Service,
+  request: Fingerprinted,
+): Effect.Effect<string> =>
+  digest.digestHex(Digest.sha256, new TextEncoder().encode(canonical(request)));
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -869,7 +865,7 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
 export const layer = (store: Store): Layer.Layer<Middleware> =>
   Layer.effect(
     Middleware,
-    Effect.succeed<typeof Middleware.Service>(
+    Effect.map(Digest.Digest, (digest): typeof Middleware.Service =>
       Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
@@ -877,7 +873,11 @@ export const layer = (store: Store): Layer.Layer<Middleware> =>
 
         const key = unquote(raw);
         const body = yield* Effect.orDie(request.text);
-        const print = yield* fingerprint({ method: request.method, url: request.url, body });
+        const print = yield* fingerprintWith(digest, {
+          method: request.method,
+          url: request.url,
+          body,
+        });
         const attempt: Attempt = { key, fingerprint: print, request };
 
         const claim = yield* store.claim(attempt);
@@ -909,4 +909,4 @@ export const layer = (store: Store): Layer.Layer<Middleware> =>
         );
       }),
     ),
-  );
+  ).pipe(Layer.provide(Digest.layerWebCrypto));
