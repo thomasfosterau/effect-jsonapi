@@ -9,7 +9,6 @@
  */
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { cast } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -213,25 +212,28 @@ export const isStrategy = (u: unknown): u is Strategy<Schema.Struct.Fields, unkn
  * @since 0.25.0
  * @category constructors
  */
-export const make = <
+export function make<
   const Fields extends Schema.Struct.Fields,
   Page,
   Served,
   const Errors extends ReadonlyArray<ErrorClass> = readonly [],
->(
-  definition: Definition<Fields, Page, Served, Errors>,
-): Strategy<Fields, Page, Served, Errors> => ({
-  [TypeId]: TypeId,
-  name: definition.name,
-  fields: definition.fields,
-  // `Errors` defaults to `readonly []` and is inferred from `errors`
-  // whenever it is given, so an omitted list is the empty tuple.
-  errors: definition.errors ?? cast<readonly [], Errors>([]),
-  profiles: definition.profiles ?? [],
-  resolve: definition.resolve,
-  links: definition.links,
-  meta: definition.meta ?? (() => Option.none()),
-});
+>(definition: Definition<Fields, Page, Served, Errors>): Strategy<Fields, Page, Served, Errors>;
+// Erased: `Errors` defaults to `readonly []` and is inferred from `errors`
+// whenever it is given, so an omitted list is the empty tuple.
+export function make<Page, Served>(
+  definition: Definition<Schema.Struct.Fields, Page, Served, ReadonlyArray<ErrorClass>>,
+): Strategy<Schema.Struct.Fields, Page, Served, ReadonlyArray<ErrorClass>> {
+  return {
+    [TypeId]: TypeId,
+    name: definition.name,
+    fields: definition.fields,
+    errors: definition.errors ?? [],
+    profiles: definition.profiles ?? [],
+    resolve: definition.resolve,
+    links: definition.links,
+    meta: definition.meta ?? (() => Option.none()),
+  };
+}
 
 /**
  * What an offset or number page's handler served: the unpaged total, which

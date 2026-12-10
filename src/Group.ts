@@ -40,7 +40,6 @@ import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
 import * as Arr from "effect/Array";
-import { cast } from "effect/Function";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
@@ -48,6 +47,8 @@ import { AnyMeta, JsonApiObject } from "./Document.js";
 import { declarationError } from "./internal/errors.js";
 import { AtomicOperation, type AtomicKind } from "./internal/operation.js";
 import { definedMember } from "./internal/members.js";
+import type * as InternalEndpoint from "./internal/endpoint.js";
+import type * as Middleware from "./Middleware.js";
 import type { PageOption } from "./internal/pagination.js";
 import type * as Idempotency from "./Idempotency.js";
 import type { AnySurface } from "./Include.js";
@@ -710,11 +711,21 @@ export type CorrespondingErrors<Groups> =
 // The resources a set of correspondences names.
 type ResourcesOf<C> = C extends { readonly resource: infer Res extends Any } ? Res : never;
 
+// `operations`' options with every type parameter at its bound.
+type ErasedOperationsOptions = Endpoint.OperationsOptions<
+  string,
+  `/${string}`,
+  Endpoint.ErrorOption,
+  Schema.Top,
+  Idempotency.Option,
+  Endpoint.Responses,
+  Schema.Struct.Fields,
+  Schema.Struct.Fields
+>;
+
 // The endpoints a group holds, with the annotations its type leaves out.
 const endpointsOf = (group: HttpApiGroup.Constraint): ReadonlyArray<HttpApiEndpoint.Top> =>
-  // SAFETY: every `HttpApiGroup` holds `HttpApiEndpoint` values; `Constraint`
-  // only narrows what its type names.
-  cast<ReadonlyArray<unknown>, ReadonlyArray<HttpApiEndpoint.Top>>(R.values(group.endpoints));
+  Arr.filter(R.values(group.endpoints), HttpApiEndpoint.isHttpApiEndpoint);
 
 // One correspondence's key: two endpoints for the same operation (a write
 // served under two paths) are one operation.
@@ -806,7 +817,7 @@ const operationOf = (kind: AtomicKind): Schema.Top => {
  * @since 0.27.0
  * @category constructors
  */
-export const operations = <
+export function operations<
   const Groups extends Arr.NonEmptyReadonlyArray<HttpApiGroup.Constraint>,
   const Errors extends Endpoint.ErrorOption = readonly [],
   const Name extends string = "operations",
@@ -822,7 +833,38 @@ export const operations = <
 >(
   groups: Groups,
   options?: Endpoint.OperationsOptions<Name, Path, Errors, DocMeta, Idem, Success, Params, Headers>,
-) => {
+): HttpApiGroup.HttpApiGroup<
+  "operations",
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      Name,
+      "POST",
+      Path,
+      InternalEndpoint.ToStringTreeCodec<Endpoint.ExtraParams<Params>>,
+      never,
+      Schema.toCodecJson<
+        Schema.Struct<{
+          readonly "atomic:operations": Schema.$Array<
+            Schema.Union<readonly OperationOf<CorrespondenceOf<Groups[number]>>[]>
+          >;
+          readonly meta: Schema.optionalKey<typeof AnyMeta>;
+          readonly jsonapi: Schema.optionalKey<typeof JsonApiObject>;
+        }>
+      >,
+      InternalEndpoint.ToStringTreeCodec<Endpoint.HeadersWith<Idem, Headers>>,
+      InternalEndpoint.ToSuccessCodec<Success>,
+      InternalEndpoint.ToJsonCodec<CorrespondingErrors<Groups[number]> | Endpoint.Wires<Errors>>,
+      Middleware.ContentNegotiation | Middleware.SchemaErrors
+    >,
+    Idem
+  >
+>;
+// Erased: the overload names the payload, errors and resources the
+// correspondences derive.
+export function operations(
+  groups: ReadonlyArray<HttpApiGroup.Constraint>,
+  options?: ErasedOperationsOptions,
+): HttpApiGroup.Constraint {
   const corresponding = Arr.flatMap(groups, (group) =>
     Arr.flatMap(
       endpointsOf(group),
@@ -848,34 +890,19 @@ export const operations = <
   // which a resource operation's ref forbids, so decoding is unambiguous.
   const relationshipKinds = Arr.filter(kinds, (kind) => "relationship" in kind);
   const resourceKinds = Arr.filter(kinds, (kind) => !("relationship" in kind));
-  type Payload = OperationsPayload<OperationOf<CorrespondenceOf<Groups[number]>>>;
-  // SAFETY: the union holds one schema per correspondence, as `OperationOf` names them.
-  const payload = cast<Schema.Top, Payload>(
-    Schema.Struct({
-      "atomic:operations": Schema.Array(
-        Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
-      ).check(Schema.isMinLength(1)),
-      meta: Schema.optionalKey(AnyMeta),
-      jsonapi: Schema.optionalKey(JsonApiObject),
-    }),
-  );
+  const payload = Schema.Struct({
+    "atomic:operations": Schema.Array(
+      Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
+    ).check(Schema.isMinLength(1)),
+    meta: Schema.optionalKey(AnyMeta),
+    jsonapi: Schema.optionalKey(JsonApiObject),
+  });
   const derived = Arr.flatMap(corresponding, ({ kind }) => kind.errors);
-  // SAFETY: the declared errors and the corresponding endpoints' own, the
-  // union `Wires` reads back.
-  const error = cast<
-    ReadonlyArray<Schema.Top>,
-    ReadonlyArray<Endpoint.Wires<Errors> | CorrespondingErrors<Groups[number]>>
-  >(
-    Arr.dedupe([
-      ...Arr.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),
-      ...derived,
-    ]),
-  );
-  // SAFETY: the resources of the correspondences, as `ResourcesOf` names them.
-  const resources = cast<
-    ReadonlyArray<Any>,
-    ReadonlyArray<ResourcesOf<CorrespondenceOf<Groups[number]>>>
-  >(Arr.dedupe(Arr.map(kinds, (kind) => kind.resource)));
+  const error = Arr.dedupe([
+    ...Arr.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),
+    ...derived,
+  ]);
+  const resources = Arr.dedupe(Arr.map(kinds, (kind) => kind.resource));
   const { errors: _errors, ...rest } = options ?? {};
   return make("operations", Endpoint.operations(resources, { ...rest, error, payload }));
-};
+}

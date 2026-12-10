@@ -111,7 +111,6 @@ import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { cast } from "effect/Function";
 import { Headers, HttpClient, HttpClientError, HttpClientRequest, UrlParams } from "effect/http";
 import type { HttpMethod } from "effect/http";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -598,19 +597,16 @@ export const make = <
 > =>
   // `decodeErrors` re-fails every error response as an `ErrorResponse`,
   // the error the client type then names.
-  Effect.map(
-    HttpApiClient.make(api, {
-      baseUrl: options?.baseUrl,
-      transformResponse: responseTransform(options),
-      transformClient: (client) => {
-        const negotiatedClient = negotiated(client, options);
-        return options?.transformClient === undefined
-          ? negotiatedClient
-          : options.transformClient(negotiatedClient);
-      },
-    }),
-    cast<HttpApiClient.Client<Groups>, HttpApiClient.Client<Groups, DecodedErrors<Options>>>,
-  );
+  HttpApiClient.make(api, {
+    baseUrl: options?.baseUrl,
+    transformResponse: responseTransform(options),
+    transformClient: (client) => {
+      const negotiatedClient = negotiated(client, options);
+      return options?.transformClient === undefined
+        ? negotiatedClient
+        : options.transformClient(negotiatedClient);
+    },
+  });
 
 /**
  * {@link make} over an `HttpClient` you pass, as `HttpApiClient.makeWith`:
@@ -662,21 +658,11 @@ export const makeWith = <
   never,
   HttpApiGroup.MiddlewareClient<Groups>
 > =>
-  Effect.map(
-    HttpApiClient.makeWith(api, {
-      httpClient: negotiated(options.httpClient, options),
-      baseUrl: options.baseUrl,
-      transformResponse: responseTransform(options),
-    }),
-    cast<
-      HttpApiClient.Client<Groups, Exclude<E, HttpClientError.HttpClientError>, R>,
-      HttpApiClient.Client<
-        Groups,
-        Exclude<E, HttpClientError.HttpClientError> | DecodedErrors<Options>,
-        R
-      >
-    >,
-  );
+  HttpApiClient.makeWith(api, {
+    httpClient: negotiated(options.httpClient, options),
+    baseUrl: options.baseUrl,
+    transformResponse: responseTransform(options),
+  });
 
 /**
  * The client of one group of an api, as `HttpApiClient.group`, with
@@ -707,22 +693,12 @@ export const group = <
   never,
   HttpApiGroup.MiddlewareClient<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>>
 > =>
-  Effect.map(
-    HttpApiClient.group(api, {
-      group: options.group,
-      httpClient: negotiated(options.httpClient, options),
-      baseUrl: options.baseUrl,
-      transformResponse: responseTransform(options),
-    }),
-    cast<
-      HttpApiClient.Client.Group<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>, E, R>,
-      HttpApiClient.Client.Group<
-        HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>,
-        E | DecodedErrors<Options>,
-        R
-      >
-    >,
-  );
+  HttpApiClient.group(api, {
+    group: options.group,
+    httpClient: negotiated(options.httpClient, options),
+    baseUrl: options.baseUrl,
+    transformResponse: responseTransform(options),
+  });
 
 /**
  * The client method of one endpoint, as `HttpApiClient.endpoint`, with
@@ -758,23 +734,13 @@ export const endpoint = <
   never,
   HttpApiEndpoint.MiddlewareClient<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>>
 > =>
-  Effect.map(
-    HttpApiClient.endpoint(api, {
-      group: options.group,
-      endpoint: options.endpoint,
-      httpClient: negotiated(options.httpClient, options),
-      baseUrl: options.baseUrl,
-      transformResponse: responseTransform(options),
-    }),
-    cast<
-      HttpApiClient.Client.Method<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>, E, R>,
-      HttpApiClient.Client.Method<
-        EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>,
-        E | DecodedErrors<Options>,
-        R
-      >
-    >,
-  );
+  HttpApiClient.endpoint(api, {
+    group: options.group,
+    endpoint: options.endpoint,
+    httpClient: negotiated(options.httpClient, options),
+    baseUrl: options.baseUrl,
+    transformResponse: responseTransform(options),
+  });
 
 // The endpoint one group and endpoint identifier name.
 type EndpointOf<
