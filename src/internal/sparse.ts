@@ -32,7 +32,7 @@ import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import { isSurface } from "../Include.js";
-import type { Any, WireStruct } from "../Resource.js";
+import type { Any, IncludeDepth, WireStruct } from "../Resource.js";
 import { isFamily, memberNames } from "../Resource.js";
 import { wireStruct } from "./schemaExt.js";
 import { expandFamilies, includedResources, includePathsFor } from "./includeGraph.js";
@@ -114,7 +114,7 @@ export interface SparseUnion<Members, Types extends string> extends Schema.Union
  */
 export type IncludeArgument =
   | boolean
-  | { readonly paths?: ReadonlyArray<string>; readonly depth?: number };
+  | { readonly paths?: ReadonlyArray<string>; readonly depth?: IncludeDepth };
 
 /**
  * A resource definition as the struct it is: `Any` declares only the
