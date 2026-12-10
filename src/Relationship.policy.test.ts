@@ -134,7 +134,8 @@ describe("includable", () => {
   });
 
   it("is refused through a surface", () => {
-    expect(() => Include.make(Article, { reviewer: Person } as never)).toThrow(/is not includable/);
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => Include.make(Article, { reviewer: Person })).toThrow(/is not includable/);
   });
 });
 

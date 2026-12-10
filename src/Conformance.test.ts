@@ -166,12 +166,10 @@ const runOver =
     live: Layer.Layer<ROut>,
   ) =>
   (options?: Conformance.Options) =>
-    // SAFETY: `live` and `Middleware.layer` provide every service the router
-    // needs; the platform services `verify` names are never used.
     Conformance.verify(target, { ids: { articles: "1" }, ...options }).pipe(
-      Effect.provide(live),
+      Effect.provide(Layer.mergeAll(live, Registry.layerPlatform)),
       Effect.scoped,
-    ) as Effect.Effect<Conformance.Report>;
+    );
 
 const verifyCanned = verifyOver(api);
 
@@ -1552,7 +1550,7 @@ describe("Conformance: detects a deliberately broken server", () => {
     (canned) =>
       withData(canned, (body) => {
         const data = body["data"];
-        const bad = <A>(resource: A) => ({ ...(resource as object), id: 1 });
+        const bad = <A>(resource: A) => (P.isObject(resource) ? { ...resource, id: 1 } : resource);
         return { ...body, data: Array.isArray(data) ? data.map(bad) : bad(data) };
       }),
   );
@@ -6150,8 +6148,8 @@ describe("Conformance: the write fixture", () => {
     "an update whose resource object names another type, accepted",
     "spec/status/update-conflict-type",
     (canned, request) =>
-      request.method === "PATCH" && canned.status === 409 && P.isObject(request.body)
-        ? (request.body as { data: { type: string } }).data.type === "articles"
+      request.method === "PATCH" && canned.status === 409 && P.hasProperty(request.body, "data")
+        ? P.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
           ? canned
           : { body: { data: { type: "articles", id: "1", attributes: {} } } }
         : canned,
@@ -6161,8 +6159,8 @@ describe("Conformance: the write fixture", () => {
     "an update whose resource object names another id, accepted",
     "spec/status/update-conflict-id",
     (canned, request) =>
-      request.method === "PATCH" && canned.status === 409 && P.isObject(request.body)
-        ? (request.body as { data: { type: string } }).data.type === "articles"
+      request.method === "PATCH" && canned.status === 409 && P.hasProperty(request.body, "data")
+        ? P.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
           ? { body: { data: { type: "articles", id: "1", attributes: {} } } }
           : canned
         : canned,
@@ -6260,9 +6258,9 @@ describe("Conformance: the write fixture", () => {
     (canned, request) =>
       creates(request, canned)
         ? withData(canned, (body) => {
-            const data = body["data"] as R.ReadonlyRecord<string, unknown>;
-            const attributes = data["attributes"] as R.ReadonlyRecord<string, unknown>;
-            return { ...body, data: { ...data, attributes: { ...attributes, rating: 5 } } };
+            const data = body["data"];
+            assert(P.hasProperty(data, "attributes") && P.isObject(data.attributes));
+            return { ...body, data: { ...data, attributes: { ...data.attributes, rating: 5 } } };
           })
         : canned,
     0,
@@ -6275,9 +6273,12 @@ describe("Conformance: the write fixture", () => {
     (canned, request) =>
       updates(request, canned) && canned.status === undefined
         ? withData(canned, (body) => {
-            const data = body["data"] as R.ReadonlyRecord<string, unknown>;
-            const attributes = data["attributes"] as R.ReadonlyRecord<string, unknown>;
-            return { ...body, data: { ...data, attributes: { ...attributes, title: "unstored" } } };
+            const data = body["data"];
+            assert(P.hasProperty(data, "attributes") && P.isObject(data.attributes));
+            return {
+              ...body,
+              data: { ...data, attributes: { ...data.attributes, title: "unstored" } },
+            };
           })
         : canned,
     0,
@@ -6300,7 +6301,8 @@ describe("Conformance: the write fixture", () => {
         }
         return request.method === "GET" && MutableHashSet.has(patched, id)
           ? withData(canned, (body) => {
-              const data = body["data"] as R.ReadonlyRecord<string, unknown>;
+              const data = body["data"];
+              assert(P.isObject(data));
               return { ...body, data: { ...data, attributes: { title: "unstored" } } };
             })
           : canned;
@@ -11581,9 +11583,9 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
           if (absent(request.method, data)) return refused(404);
           if (breakage.ignores?.includes(request.method) === true) return { status: 204 };
           const before = post[name];
-          if (Array.isArray(data)) post.tags = applied(request.method, post.tags, data);
-          else if (data !== null || breakage.keepsOnNull !== true)
-            post.author = data as typeof ToOneLinkage.Type;
+          if (data !== null && !("type" in data))
+            post.tags = applied(request.method, post.tags, data);
+          else if (data !== null || breakage.keepsOnNull !== true) post.author = data;
           return answer(post, name, before);
         },
       });

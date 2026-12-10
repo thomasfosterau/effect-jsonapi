@@ -14,7 +14,7 @@
  * type-level half is `test/sparse-default.types.ts`.
  */
 import { it } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -33,6 +33,11 @@ import * as Relationship from "./Relationship.js";
 import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { definedMember } from "./internal/members.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 const Company = Resource.make("companies", { attributes: { name: Schema.String } });
 const Person = Resource.make("people", {
@@ -138,10 +143,15 @@ const projected = <
 };
 
 // An endpoint's success document schema, for decoding wire documents.
-const successOf = (endpoint: { readonly success: Iterable<Schema.Top> }) =>
-  // SAFETY: every endpoint under test declares exactly one success schema, a
+const successOf = (endpoint: {
+  readonly success: Iterable<Schema.Top>;
+}): Schema.Codec<unknown, unknown> => {
+  // Every endpoint under test declares exactly one success schema, a
   // JSON:API document codec; decoding unknown input is what it is for.
-  [...endpoint.success][0] as Schema.Codec<unknown, unknown>;
+  const schema = [...endpoint.success][0];
+  assert(isCodec(schema));
+  return schema;
+};
 
 // A wire resource object or document, as a client receives it.
 type Wire = R.ReadonlyRecord<string, unknown>;

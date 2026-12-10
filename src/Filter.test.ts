@@ -2,12 +2,17 @@ import * as R from "effect/Record";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as Filter from "./Filter.js";
 import * as Relationship from "./Relationship.js";
 import { attribute, filterable, make as Resource } from "./Resource.js";
+
+// `Filter.able` stamps a `Filter.Annotation` under `Filter.AnnotationId`.
+const isAnnotation = (u: unknown): u is Filter.Annotation =>
+  P.hasProperty(u, "operators") && Arr.isArray(u.operators);
 
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 const now = (): Date => DateTime.toDateUtc(DateTime.nowUnsafe());
@@ -83,8 +88,7 @@ describe("Filter", () => {
     const declared = Schema.Int.pipe(Filter.able(["eq", Filter.Op.gt, "eq"]));
     const annotationOf = (schema: Schema.Top) =>
       Option.fromUndefinedOr(Schema.resolveAnnotations(schema)?.[Filter.AnnotationId]).pipe(
-        // SAFETY: `Filter.able` stamps a `Filter.Annotation` under this id.
-        Option.map((annotation) => annotation as Filter.Annotation),
+        Option.filter(isAnnotation),
       );
 
     it("stamps the declaration as an annotation under Filter.AnnotationId, duplicates dropped", () => {
@@ -125,12 +129,13 @@ describe("Filter", () => {
 
     it("throws at definition time on an empty list or an operator outside the core", () => {
       expect(() => Filter.able([])).toThrow(/Filter\.able declares filter: \[\]/);
-      expect(() => Filter.able(["eq", "like" as never])).toThrow(
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      expect(() => Filter.able(["eq", "like"])).toThrow(
         /declares filter operator "like"; expected one of eq, ne, lt, lte, gt, gte, in, nin, isnull/,
       );
       // also a compile error (test/rejected-calls.types.ts)
-      // SAFETY: deliberately ill-typed, to reach the definition-time check.
-      expect(() => Filter.able(["between" as never])).toThrow();
+      // @ts-expect-error: deliberately ill-typed, to reach the definition-time check.
+      expect(() => Filter.able(["between"])).toThrow();
     });
 
     it("records an explicit literal codec, checked against the schema", () => {
@@ -278,9 +283,10 @@ describe("Filter AST", () => {
       expect(() => Filter.normalise(Filter.eq("nope", 1), fields)).toThrow(
         /Unknown filter field "nope"/,
       );
-      expect(() => Filter.normalise(Filter.eq("age", "abc" as never), fields)).toThrow();
+      expect(() => Filter.normalise(Filter.eq("age", "abc"), fields)).toThrow();
       expect(() =>
-        Filter.normalise({ _tag: "In", field: "age", values: [] as never }, fields),
+        // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+        Filter.normalise({ _tag: "In", field: "age", values: [] }, fields),
       ).toThrow(/at least one value/);
     });
   });

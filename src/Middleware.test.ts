@@ -574,8 +574,8 @@ describe("layerSchemaErrors() and response encoding", () => {
   const MisencodingLive = HttpApiBuilder.group(MisencodingApi, "articles", (handlers) =>
     handlers
       .handle("get", () =>
-        // SAFETY: the point of the test — a success the endpoint's schema rejects.
-        Effect.succeed({ data: [] } as never),
+        // @ts-expect-error: the point of the test — a success the endpoint's schema rejects.
+        Effect.succeed({ data: [] }),
       )
       .handle("create", ({ payload }) =>
         Effect.succeed({

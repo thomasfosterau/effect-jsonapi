@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as P from "effect/Predicate";
@@ -41,12 +41,15 @@ const adminCapabilities = Assemble.roleCapabilities((viewer?: User) => viewer?.r
 
 /** The applications' family rule: political types by role, ingested types never. */
 const POLITICAL = HashSet.make("people", "places");
+// A resource both the assembler and an include target take.
+type Fixture = Assemble.ResourceLike & Handlers.ResourceValue;
+
 const familyCapabilities = (resource: Assemble.ResourceLike, viewer?: User) =>
   HashSet.has(POLITICAL, resource.type)
     ? adminCapabilities(resource, viewer)
     : { canEdit: false, canDelete: false };
 
-const person = (id: string): Assemble.ResourceLike => ({
+const person = (id: string): Fixture => ({
   type: "people",
   id,
   attributes: {
@@ -67,7 +70,7 @@ const person = (id: string): Assemble.ResourceLike => ({
   links: { self: new URL(`https://example.test/people/${id}`) },
 });
 
-const contest = (id: string): Assemble.ResourceLike => ({
+const contest = (id: string): Fixture => ({
   type: "contests",
   id,
   attributes: { name: `Contest ${id}` },
@@ -83,19 +86,19 @@ const contest = (id: string): Assemble.ResourceLike => ({
   links: { self: `https://example.test/contests/${id}` },
 });
 
-const place: Assemble.ResourceLike = {
+const place: Fixture = {
   type: "places",
   id: "place-1",
   attributes: { name: "Sydney" },
 };
-const election: Assemble.ResourceLike = {
+const election: Fixture = {
   type: "elections",
   id: "election-1",
   attributes: { name: "House" },
   relationships: { electionEvent: { data: { type: "election-events", id: "event-1" } } },
 };
-const event: Assemble.ResourceLike = { type: "election-events", id: "event-1", attributes: {} };
-const candidate = (id: string, party?: string): Assemble.ResourceLike => ({
+const event: Fixture = { type: "election-events", id: "event-1", attributes: {} };
+const candidate = (id: string, party?: string): Fixture => ({
   type: "candidates",
   id,
   attributes: {},
@@ -104,19 +107,17 @@ const candidate = (id: string, party?: string): Assemble.ResourceLike => ({
     party === undefined ? undefined : { party: { data: { type: "parties", id: party } } },
   ),
 });
-const party = (id: string): Assemble.ResourceLike => ({ type: "parties", id, attributes: {} });
+const party = (id: string): Fixture => ({ type: "parties", id, attributes: {} });
 
 /** A loader registry over a fixed set of resources, recording every call. */
-const registry = (known: ReadonlyArray<Assemble.ResourceLike>) => {
+const registry = (known: ReadonlyArray<Fixture>) => {
   const calls: Array<{ type: string; ids: ReadonlyArray<string> }> = [];
   const target =
     (type: string): Handlers.IncludeTarget =>
     (ids) =>
       Effect.sync(() => {
         calls.push({ type, ids });
-        return known.filter(
-          (r) => r.type === type && ids.includes(r.id),
-        ) as ReadonlyArray<Handlers.ResourceValue>;
+        return known.filter((r) => r.type === type && ids.includes(r.id));
       });
   const targets = R.fromEntries(
     Arr.dedupe(known.map((r) => r.type)).map((type) => [type, target(type)]),
@@ -158,9 +159,13 @@ describe("Assemble.resource", () => {
     Effect.gen(function* () {
       const document = yield* Assemble.resource(person("p1"));
       expect(P.isString(document.data.links?.self)).toBe(true);
-      const rels = document.data.relationships as Record<string, { links: { related: unknown } }>;
-      expect(rels["birthPlace"]?.links.related).toBe("https://example.test/people/p1/birthPlace");
-      expect(rels["officeHoldings"]?.links.related).toBe(
+      const rels = document.data.relationships;
+      expect(rels).toHaveProperty(
+        ["birthPlace", "links", "related"],
+        "https://example.test/people/p1/birthPlace",
+      );
+      expect(rels).toHaveProperty(
+        ["officeHoldings", "links", "related"],
         "https://example.test/people/p1/officeHoldings",
       );
     }),
@@ -385,8 +390,8 @@ describe("Assemble.resource", () => {
       const error = yield* Effect.flip(
         Assemble.resource(person("p1"), { include: ["candidacies"], includable: ["birthPlace"] }),
       );
-      expect(error).toBeInstanceOf(ApiError.UnsupportedIncludePath);
-      expect((error as ApiError.UnsupportedIncludePath).includablePaths).toEqual(["birthPlace"]);
+      assert(error instanceof ApiError.UnsupportedIncludePath);
+      expect(error.includablePaths).toEqual(["birthPlace"]);
     }),
   );
 

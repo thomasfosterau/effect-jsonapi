@@ -13,7 +13,7 @@
  * pointers, and one summary error at the member for the rest.
  */
 import { it } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as R from "effect/Record";
@@ -1248,7 +1248,9 @@ describe("an @-member is ignored, wherever it appears", () => {
     const response = await send(method, path, body("@context"));
     expect(response.status).toBeLessThan(300);
     expect(received).toHaveLength(1);
-    const [{ attributes = {}, relationships = {} }] = received as [Received];
+    const [first] = received;
+    assert(first !== undefined);
+    const { attributes = {}, relationships = {} } = first;
     expect([...R.keys(attributes), ...R.keys(relationships)]).not.toContain("@context");
   });
 

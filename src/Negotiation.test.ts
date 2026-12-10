@@ -424,12 +424,9 @@ describe("errorResponse", () => {
     });
     expect(response.status).toBe(415);
     expect(response.headers.get("content-type")).toBe(MEDIA_TYPE);
-    const body = (await response.json()) as {
-      errors: ReadonlyArray<{ status: string; code: string }>;
-      jsonapi: { version: string };
-    };
-    expect(body.jsonapi.version).toBe("1.1");
-    expect(body.errors[0]).toEqual({
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty(["jsonapi", "version"], "1.1");
+    expect(body).toHaveProperty(["errors", 0], {
       status: "415",
       code: "unsupported_media_type",
       title: "Unsupported Media Type",
@@ -440,14 +437,10 @@ describe("errorResponse", () => {
   it("serialises the host guards as 403 / 503 documents", async () => {
     const forbidden = Negotiation.errorResponse(Negotiation.CROSS_ORIGIN_REJECTED);
     expect(forbidden.status).toBe(403);
-    expect(
-      ((await forbidden.json()) as { errors: ReadonlyArray<{ code: string }> }).errors[0]?.code,
-    ).toBe("auth.forbidden");
+    expect(await forbidden.json()).toHaveProperty(["errors", 0, "code"], "auth.forbidden");
     const unavailable = Negotiation.errorResponse(Negotiation.SERVICE_UNAVAILABLE);
     expect(unavailable.status).toBe(503);
-    expect(
-      ((await unavailable.json()) as { errors: ReadonlyArray<{ code: string }> }).errors[0]?.code,
-    ).toBe("unavailable");
+    expect(await unavailable.json()).toHaveProperty(["errors", 0, "code"], "unavailable");
   });
 });
 

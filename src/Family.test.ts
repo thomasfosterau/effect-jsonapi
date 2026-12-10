@@ -1,5 +1,5 @@
 import * as R from "effect/Record";
-import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
@@ -14,6 +14,11 @@ import {
   isFamily,
   make as Resource,
 } from "./Resource.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 // ---------------------------------------------------------------------------
 // Fixtures: a base "Node" with a shared relationship, and two subtypes whose
@@ -275,12 +280,13 @@ describe("family endpoints", () => {
 
   it("polymorphic success document data is the member union", () => {
     const successSchema = [...fetchNode.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       data: personWire,
-    }) as { readonly data: { readonly type: string } };
-    expect(decoded.data.type).toBe("people");
+    });
+    expect(decoded).toHaveProperty(["data", "type"], "people");
     expect(() =>
-      Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+      Schema.decodeSync(successSchema)({
         data: { type: "tags", id: "1", attributes: { label: "x" } },
       }),
     ).toThrow();

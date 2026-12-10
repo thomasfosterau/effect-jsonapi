@@ -95,11 +95,9 @@ describe("layerSchemaErrors() re-checks full linkage on the encoded document", (
       Layer.provide(
         HttpApiBuilder.group(Api, "articles", (handlers) =>
           handlers
-            // SAFETY: the point of the test — a document carrying a relationship
-            // its endpoint's schema does not declare, as an untyped source would.
-            .handle("get", () => Effect.succeed(document as never))
-            // SAFETY: an empty collection document is what `list` encodes.
-            .handle("list", () => Effect.succeed(Handlers.collection([]) as never)),
+            // @ts-expect-error: the point of the test — a document carrying a relationship its endpoint's schema does not declare, as an untyped source would.
+            .handle("get", () => Effect.succeed(document))
+            .handle("list", () => Effect.succeed(Handlers.collection([]))),
         ),
       ),
     );
@@ -210,8 +208,8 @@ describe("layerSchemaErrors() walks from primary identifiers in a relationship d
       Layer.provide(
         HttpApiBuilder.group(Api, "articles", (handlers) =>
           handlers.handle("commentsRelationship", () =>
-            // SAFETY: the members under test, whatever the schema's union infers.
-            Effect.succeed({ data: [{ type: "comments", id: "5" }], included } as never),
+            // @ts-expect-error: the members under test, whatever the schema's union infers.
+            Effect.succeed({ data: [{ type: "comments", id: "5" }], included }),
           ),
         ),
       ),
@@ -261,8 +259,8 @@ describe("layerSchemaErrors() exempts what the request's sparse fieldsets exclud
     const appLayer = HttpApiBuilder.layer(Api).pipe(
       Layer.provide(
         HttpApiBuilder.group(Api, "articles", (handlers) =>
-          // SAFETY: the wire document under test, its loose builder type aside.
-          handlers.handle("get", () => Effect.succeed(projected as never)),
+          // @ts-expect-error: the wire document under test, its loose builder type aside.
+          handlers.handle("get", () => Effect.succeed(projected)),
         ),
       ),
       Layer.provide(Middleware.layer),

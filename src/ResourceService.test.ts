@@ -302,21 +302,19 @@ const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApi
 
 const failedRules = (options: Conformance.Options, policy?: JsonApiConfig.Policy) =>
   Effect.flatMap(live(policy), (layer) =>
-    // SAFETY: `layer` and `Middleware.layer` provide every service the router
-    // needs; the platform services `verify` names are never used.
-    (
-      Conformance.verify(Api, {
-        tiers: ["spec"],
-        ids: { articles: "1", people: "1" },
-        ...options,
-      }).pipe(Effect.provide(layer), Effect.scoped) as Effect.Effect<Conformance.Report>
-    ).pipe(
-      Effect.map((report) =>
-        report.outcomes
-          .filter((outcome) => P.isTagged(outcome, "Failed"))
-          .map((outcome) => outcome.rule.id),
+    Conformance.verify(Api, {
+      tiers: ["spec"],
+      ids: { articles: "1", people: "1" },
+      ...options,
+    })
+      .pipe(Effect.provide(Layer.mergeAll(layer, layerPlatform)), Effect.scoped)
+      .pipe(
+        Effect.map((report) =>
+          report.outcomes
+            .filter((outcome) => P.isTagged(outcome, "Failed"))
+            .map((outcome) => outcome.rule.id),
+        ),
       ),
-    ),
   );
 
 describe("ResourceService.layer under the conformance kit", () => {

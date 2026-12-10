@@ -14,36 +14,43 @@ const Card = Resource.make("cards", { attributes: { text: Schema.String }, clien
 const Note = Resource.make("notes", { attributes: { text: Schema.String } });
 
 // The resource's createPayload declares the id…
-export const cardId: string = ({} as (typeof Card.createPayload)["Type"]).data.id;
+declare const cardIdValue: (typeof Card.createPayload)["Type"];
+export const cardId: string = cardIdValue.data.id;
+declare const noteIdValue: (typeof Note.createPayload)["Type"];
 // rejects: but not a resource's without a policy, which refuses one
-export const noteId: string = ({} as (typeof Note.createPayload)["Type"]).data.id;
+export const noteId: string = noteIdValue.data.id;
 // rejects: the option takes a presence or false
 Resource.make("bad", { attributes: {}, clientId: "sometimes" });
 
 // `Endpoint.create` follows the resource…
 const create = Endpoint.create(Card);
-export const createId: string = ({} as (typeof create)["~Request"]["payload"]).data.id;
+declare const createIdValue: (typeof create)["~Request"]["payload"];
+export const createId: string = createIdValue.data.id;
 const refusing = Endpoint.create(Card, { clientId: false });
+declare const refusingIdValue: (typeof refusing)["~Request"]["payload"];
 // rejects: unless it overrides the policy
-export const refusingId: string = ({} as (typeof refusing)["~Request"]["payload"]).data.id;
+export const refusingId: string = refusingIdValue.data.id;
 
 // …and so does `Group.resource`'s create
 const cards = Group.resource(Card, { relationships: false });
-export const groupId: string = ({} as (typeof cards.endpoints.create)["~Request"]["payload"]).data
-  .id;
+declare const groupIdValue: (typeof cards.endpoints.create)["~Request"]["payload"];
+export const groupId: string = groupIdValue.data.id;
 
 // The atomic `add` follows each resource's own policy
 type Add = Schema.Schema.Type<Atomic.Operations<typeof Card | typeof Note>>;
 type AddOf<T> = Extract<Add, { readonly op: "add"; readonly data: { readonly type: T } }>;
-export const addCardId: string = ({} as AddOf<"cards">).data.id;
+declare const addCardIdValue: AddOf<"cards">;
+export const addCardId: string = addCardIdValue.data.id;
+declare const addNoteIdValue: AddOf<"notes">;
 // rejects: a notes `add` declares no id
-export const addNoteId: string = ({} as AddOf<"notes">).data.id;
+export const addNoteId: string = addNoteIdValue.data.id;
 
 // `Group.operations` derives the `add` from `Group.resource`'s create
 const operations = Group.operations([cards]);
 type Derived =
   (typeof operations.endpoints.operations)["~Request"]["payload"]["atomic:operations"][number];
-export const derivedId: string = ({} as Extract<Derived, { readonly op: "add" }>).data.id;
+declare const derivedIdValue: Extract<Derived, { readonly op: "add" }>;
+export const derivedId: string = derivedIdValue.data.id;
 
 // `Group.flat` takes its own create payload, but its `add` follows the resource
 const flat = Group.flat({
@@ -57,4 +64,5 @@ type FlatAdd = Extract<
   (typeof flatOperations.endpoints.operations)["~Request"]["payload"]["atomic:operations"][number],
   { readonly op: "add" }
 >;
-export const flatId: string = ({} as FlatAdd).data.id;
+declare const flatIdValue: FlatAdd;
+export const flatId: string = flatIdValue.data.id;

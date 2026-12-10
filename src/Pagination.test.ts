@@ -99,8 +99,7 @@ const get = async (path: string) => {
   const response = await handler(
     new Request(`http://localhost${path}`, { headers: { accept: MEDIA_TYPE } }),
   );
-  // SAFETY: every response the api answers is a JSON document.
-  const body = (await response.json()) as Schema.Json;
+  const body = Schema.decodeUnknownSync(Schema.Json)(await response.json());
   return { status: response.status, contentType: response.headers.get("content-type"), body };
 };
 

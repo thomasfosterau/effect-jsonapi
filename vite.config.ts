@@ -190,12 +190,16 @@ export default defineConfig({
           "effect/use-command-executor-service": "off",
         },
       },
-      // Sequential requests on purpose, and prototype-pollution probes.
+      // Sequential requests on purpose, and prototype-pollution probes. A test
+      // that hands the runtime a value its types refuse (what an untyped
+      // caller can still pass) marks the call with a TypeScript expect-error
+      // directive, which also fails the build the day the call compiles.
       {
         files: ["**/*.test.ts"],
         rules: {
           "eslint/no-await-in-loop": "off",
           "eslint/no-extend-native": "off",
+          "effect/avoid-ts-ignore": "off",
         },
       },
       {

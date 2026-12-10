@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { describe, expect, expectTypeOf } from "vite-plus/test";
+import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -239,7 +239,8 @@ describe("ApiError.make source", () => {
     );
     const source = wire.errors[0]?.source;
     expect(source).toEqual({ pointer: "/data/attributes/a~1b" });
-    expect(Document.parsePointer((source as { pointer: string }).pointer)).toEqual(
+    assert(source !== undefined && "pointer" in source);
+    expect(Document.parsePointer(source.pointer)).toEqual(
       Option.some({ _tag: "attribute", name: "a/b" }),
     );
   });
@@ -458,8 +459,8 @@ describe("ApiError.toDocument", () => {
   });
 
   it("throws when given a value that is not an ApiError instance", () => {
-    // SAFETY: deliberately ill-typed, to reach the runtime check.
-    expect(() => ApiError.toDocument({ notAnError: true } as never)).toThrow();
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => ApiError.toDocument({ notAnError: true })).toThrow();
   });
 
   it("brands every make() instance, and isApiError recognises exactly those", () => {

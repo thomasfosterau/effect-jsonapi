@@ -98,7 +98,7 @@ describe("refs", () => {
 
   it("Ref rejects identifiers of other types", () => {
     expect(() =>
-      Schema.decodeSync(Ref(Article) as Schema.Codec<unknown, unknown>)({
+      Schema.decodeUnknownSync(Ref(Article))({
         type: "people",
         id: "9",
       }),
@@ -136,7 +136,7 @@ describe("operation schemas", () => {
         lid: "a1",
         attributes: { title: "Hello", body: "World" },
       },
-    }) as { op: string; data: { type: string; lid?: string } };
+    });
     expect(operation).toHaveProperty(["op"], "add");
     expect(operation).toHaveProperty(["data", "type"], "articles");
     expect(operation).toHaveProperty(["data", "lid"], "a1");
@@ -796,9 +796,7 @@ describe("per-attribute descriptors in operations", () => {
       op: "update",
       data: { type: "docs", id: "1", attributes: { title: "Renamed" } },
     });
-    expect((decoded as { data: { attributes: unknown } }).data.attributes).toEqual({
-      title: "Renamed",
-    });
+    expect(decoded).toHaveProperty(["data", "attributes"], { title: "Renamed" });
     type UpdateAttrs = NonNullable<
       Atomic.UpdateOperation<typeof Doc>["Type"]["data"]["attributes"]
     >;

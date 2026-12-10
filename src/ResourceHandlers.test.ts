@@ -91,7 +91,7 @@ const person = (id: string, name = `Person ${id}`): PersonLike => ({
   },
   links: { self: `https://example.test/people/${id}` },
 });
-const place: Assemble.ResourceLike = {
+const place: Assemble.ResourceLike & Handlers.ResourceValue = {
   type: "places",
   id: PLACE,
   attributes: { name: "Camperdown" },
@@ -213,9 +213,7 @@ const targetCalls: Array<ReadonlyArray<string>> = [];
 const targets = {
   places: ((requested) => {
     targetCalls.push(requested);
-    return Effect.succeed(
-      requested.filter((id) => id === PLACE).map(() => place as Handlers.ResourceValue),
-    );
+    return Effect.succeed(requested.filter((id) => id === PLACE).map(() => place));
   }) satisfies Handlers.IncludeTarget,
 } satisfies Handlers.IncludeTargets;
 
@@ -255,7 +253,7 @@ const failure = <A, E>(effect: Effect.Effect<A, E>) =>
     if (Exit.isSuccess(exit)) return expect.fail("expected a failure");
     const error = Cause.findErrorOption(exit.cause);
     assert(Option.isSome(error), "expected a typed failure");
-    return error.value as { readonly _tag: string };
+    return error.value;
   });
 
 /** Runs `effect` to its success, failing the test on any other exit. */
@@ -271,8 +269,8 @@ describe("assertIdMatchesPath", () => {
     Effect.gen(function* () {
       yield* ResourceHandlers.assertIdMatchesPath("a", "a");
       const error = yield* failure(ResourceHandlers.assertIdMatchesPath("a", "b"));
-      expect(error).toBeInstanceOf(ApiError.Conflict);
-      expect((error as ApiError.Conflict).detail).toBe('URL id "a" does not match payload id "b".');
+      assert(error instanceof ApiError.Conflict);
+      expect(error.detail).toBe('URL id "a" does not match payload id "b".');
     }),
   );
 });
@@ -1038,14 +1036,14 @@ describe("related", () => {
           key: "candidates",
           cardinality: "many",
         });
-        const document = (yield* handler({
+        const document = yield* handler({
           params: { id: "c1" },
           query: { limit: 2, offset: 0 },
-        })) as Assemble.CollectionDocument<Assemble.ResourceLike>;
+        });
         expect(calls).toEqual([["k1", "k2"]]);
-        expect(document.data.map((r) => r.id)).toEqual(["k1"]);
-        expect(document.meta.totalCount).toBe(3);
-        expect(document.links.self).toBe(
+        expect(document).toMatchObject({ data: [{ id: "k1" }], meta: { totalCount: 3 } });
+        expect(document).toHaveProperty(
+          ["links", "self"],
           "https://example.test/contests/c1/candidates?page[offset]=0&page[limit]=2",
         );
       }),
@@ -1077,10 +1075,8 @@ describe("related", () => {
   it.effect("answers a to-one as the related resource, or `data: null` for empty linkage", () =>
     Effect.gen(function* () {
       const one = ResourceHandlers.related({ ...config, key: "election", cardinality: "one" });
-      const document = (yield* one({
-        params: { id: "c1" },
-      })) as Assemble.ResourceDocument<Assemble.ResourceLike>;
-      expect(document.data).toMatchObject({ type: "elections", id: "e1" });
+      const document = yield* one({ params: { id: "c1" } });
+      expect(document).toMatchObject({ data: { type: "elections", id: "e1" } });
       const empty = ResourceHandlers.related({ ...config, key: "polity", cardinality: "one" });
       expect(yield* empty({ params: { id: "c1" } })).toEqual({
         data: null,

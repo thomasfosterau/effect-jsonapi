@@ -28,6 +28,11 @@ import type { FilterableKeys } from "./Resource.js";
 import { definedMember } from "./internal/members.js";
 import { parse } from "./internal/json.js";
 
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
+
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
 // ---------------------------------------------------------------------------
@@ -64,6 +69,9 @@ const inherited = ["constructor", "__proto__", "toString", "hasOwnProperty", "va
 const fields = filterable(Article);
 const codec = Query.Filter(Article);
 type Ast = typeof codec.Type;
+// A generated tree is an `Ast` when it holds only this resource's fields.
+const isAst = Schema.is(Schema.toType(codec));
+const isCompareOperator = Schema.is(Schema.Literals(["eq", "ne", "lt", "lte", "gt", "gte"]));
 const decode = (record: R.ReadonlyRecord<string, unknown>): Ast =>
   Schema.decodeUnknownSync(codec)(record);
 const encode = (ast: Ast): Record<string, string> => Schema.encodeSync(codec)(ast);
@@ -468,9 +476,8 @@ describe("Query.Filter: §6 semantics — the literal rules the codec enforces",
     // and a hand-built tree holding one is not encodable, with a pointer at isnull
     const hint = (field: string) =>
       `NULL is not a filter literal for field "${field}" (use the isnull operator)`;
-    // SAFETY: a deliberately ill-typed literal — the case under test is a tree
-    // built around the types, which the runtime must still refuse.
-    const NULL = null as never;
+    // @ts-expect-error: a deliberately ill-typed literal — the case under test is a tree built around the types, which the runtime must still refuse.
+    const NULL: never = null;
     expect(() => encode(eq("title", NULL))).toThrow(hint("title"));
     // (`gte`: `eq` is not declared on deletedAt, which would fail for that instead)
     expect(() => encode(Filter.gte("deletedAt", NULL))).toThrow(hint("deletedAt"));
@@ -974,12 +981,13 @@ const filterGenerator = (seed: number) => {
       Match.when("in", (): Filter.Node => ({ _tag: "In", field, values: values() })),
       Match.when("nin", (): Filter.Node => ({ _tag: "NotIn", field, values: values() })),
       Match.when("isnull", (): Filter.Node => ({ _tag: "IsNull", field, negated: random() < 0.5 })),
-      Match.orElse((op): Filter.Node => ({
+      Match.when(isCompareOperator, (op): Filter.Node => ({
         _tag: "Compare",
-        op: op as Filter.CompareOperator,
+        op,
         field,
         value: literal[field](),
       })),
+      Match.orElse((op) => expect.fail(`no node for the operator "${op}"`)),
     );
   };
 
@@ -1002,13 +1010,14 @@ describe(`Query.Filter: generated round trips (seed ${SEED}, ${CASES} cases)`, (
   it.each(cases)(
     "case %i: decode ∘ encode is identity on normal form, and encode ∘ decode ∘ encode is encode",
     (_, tree) => {
-      const normal = Filter.normalise(tree as Ast, fields);
+      assert(isAst(tree));
+      const normal = Filter.normalise(tree, fields);
       const encoded = encode(normal);
       const decoded = decode(encoded);
       expect(decoded).toEqual(normal);
       expect(R.toEntries(encode(decoded))).toEqual(R.toEntries(encoded));
       // encoding never depends on the input's order or duplicates
-      expect(R.toEntries(encode(tree as Ast))).toEqual(R.toEntries(encoded));
+      expect(R.toEntries(encode(tree))).toEqual(R.toEntries(encoded));
     },
   );
 
@@ -1168,7 +1177,11 @@ describe("Query.canonical with filter: true", () => {
         if (random() < 0.7 || Arr.isReadonlyArrayEmpty(R.keys(page))) page.limit = int(100);
         q.page = page;
       }
-      if (random() < 0.8) q.filter = Filter.normalise(node(0) as Ast, fields);
+      if (random() < 0.8) {
+        const tree = node(0);
+        assert(isAst(tree));
+        q.filter = Filter.normalise(tree, fields);
+      }
       return q;
     };
 
@@ -1583,7 +1596,8 @@ describe("Endpoint.list with filter: true, end to end", () => {
   });
 
   it("decodes through the endpoint's query schema directly", () => {
-    const listQuery = list.query as Schema.Codec<unknown, unknown>;
+    const listQuery = list.query;
+    assert(isCodec(listQuery));
     expect(Schema.decodeSync(listQuery)({ "filter[priority]": "2,1" })).toEqual({
       filter: Filter.isIn("priority", [1, 2]),
     });

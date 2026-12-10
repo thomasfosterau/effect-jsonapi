@@ -148,8 +148,8 @@ describe("Query.extend", () => {
   });
 
   it("throws for a schema Query.schema did not build", () => {
-    // SAFETY: the point is a schema of the wrong provenance.
-    expect(() => Query.extend(Schema.Struct({}) as never, {})).toThrow(/Query.schema/);
+    // @ts-expect-error: the point is a schema of the wrong provenance.
+    expect(() => Query.extend(Schema.Struct({}), {})).toThrow(/Query.schema/);
   });
 
   it("refuses a bracketed or family name", () => {

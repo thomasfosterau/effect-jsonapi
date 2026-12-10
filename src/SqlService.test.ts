@@ -1,4 +1,4 @@
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as Cause from "effect/Cause";
@@ -20,6 +20,7 @@ import * as Middleware from "./Middleware.js";
 import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
+import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 import * as ResourceService from "./ResourceService.js";
 import * as SqlService from "./SqlService.js";
@@ -217,7 +218,8 @@ describe("SqlService.make", () => {
       const { articles } = yield* services();
       const where = (node: Filter.Node) =>
         Effect.map(
-          articles.list({ filter: node as never, sort: [{ field: "rank", direction: "asc" }] }),
+          // @ts-expect-error: a list query types `filter` as the flat record; SqlService also takes a grammar tree.
+          articles.list({ filter: node, sort: [{ field: "rank", direction: "asc" }] }),
           ids,
         );
       expect(yield* where({ _tag: "Compare", op: "gte", field: "rank", value: 2 })).toEqual([
@@ -269,12 +271,19 @@ describe("SqlService.make", () => {
         table: "articles",
         notFound,
         relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
-        operators: { like: (sql, column, value) => sql`${column} LIKE ${value as string}` },
+        operators: {
+          like: (sql, column, value) => {
+            assert(P.isString(value));
+            return sql`${column} LIKE ${value}`;
+          },
+        },
       });
       const node: Filter.Custom = { _tag: "Custom", op: "like", field: "title", value: "%har%" };
-      expect(ids(yield* like.list({ filter: node as never }))).toEqual(["3"]);
+      // @ts-expect-error: a list query types `filter` as the flat record; SqlService also takes a grammar tree.
+      expect(ids(yield* like.list({ filter: node }))).toEqual(["3"]);
       const { articles } = yield* services();
-      const exit = yield* Effect.exit(articles.list({ filter: node as never }));
+      // @ts-expect-error: a list query types `filter` as the flat record; SqlService also takes a grammar tree.
+      const exit = yield* Effect.exit(articles.list({ filter: node }));
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
     }).pipe(Effect.provide(database)),
   );
@@ -339,21 +348,19 @@ const live = Layer.unwrap(
 ).pipe(Layer.provideMerge(Middleware.layer), Layer.provide(database));
 
 const failedRules = (options: Conformance.Options) =>
-  // SAFETY: `live` and `Middleware.layer` provide every service the router
-  // needs; the platform services `verify` names are never used.
-  (
-    Conformance.verify(Api, {
-      tiers: ["spec"],
-      ids: { articles: "1", people: "1" },
-      ...options,
-    }).pipe(Effect.provide(live), Effect.scoped) as Effect.Effect<Conformance.Report>
-  ).pipe(
-    Effect.map((report) =>
-      report.outcomes
-        .filter((outcome) => P.isTagged(outcome, "Failed"))
-        .map((outcome) => outcome.rule.id),
-    ),
-  );
+  Conformance.verify(Api, {
+    tiers: ["spec"],
+    ids: { articles: "1", people: "1" },
+    ...options,
+  })
+    .pipe(Effect.provide(Layer.mergeAll(live, layerPlatform)), Effect.scoped)
+    .pipe(
+      Effect.map((report) =>
+        report.outcomes
+          .filter((outcome) => P.isTagged(outcome, "Failed"))
+          .map((outcome) => outcome.rule.id),
+      ),
+    );
 
 describe("SqlService under the conformance kit", () => {
   it.effect("passes every spec read rule", () =>
