@@ -2,7 +2,7 @@
 # Type-checks test/floor/consumer.ts against the PUBLISHED shape of this
 # package and the lowest effect its peer range admits.
 #
-#   test/floor/check.sh              # effect as pinned in package.json (4.1.0)
+#   test/floor/check.sh              # effect as pinned in package.json (4.2.0)
 #   EFFECT_VERSION=4.0.6 test/floor/check.sh   # must FAIL: the bug it guards
 #
 # The package is installed from `pnpm pack`'s tarball, so the consumer sees

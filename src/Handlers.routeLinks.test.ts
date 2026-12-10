@@ -87,7 +87,10 @@ describe("Handlers.links", () => {
   it("skips a route with path parameters besides `:id`", () => {
     const Scoped = HttpApi.make("scoped").add(
       HttpApiGroup.make("articles").add(
-        Endpoint.get(Article, { path: "/tenants/:tenant/articles/:id" }),
+        Endpoint.get(Article, {
+          path: "/tenants/:tenant/articles/:id",
+          params: { tenant: Schema.String },
+        }),
       ),
     );
     const document = Handlers.data(article, { onResource: Handlers.links(Scoped) });
