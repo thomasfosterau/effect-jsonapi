@@ -233,8 +233,9 @@ export const resource = <
   const GRelFields extends boolean = false,
   const GParams extends Schema.Struct.Fields = Record<never, never>,
   const GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  ResClientId extends false | ClientIdPresence = false,
 >(
-  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
+  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
   options?: Endpoint.ResourceOptions<
     Type,
     Attributes,
@@ -277,7 +278,8 @@ export const resource = <
     GRelInclude,
     GRelFields,
     GParams,
-    GHeaders
+    GHeaders,
+    ResClientId
   >
 > =>
   make(
@@ -301,7 +303,8 @@ export const resource = <
       GRelInclude,
       GRelFields,
       GParams,
-      GHeaders
+      GHeaders,
+      ResClientId
     >(resource, options),
   );
 
@@ -578,9 +581,10 @@ export const flat = <
   Surface extends AnySurface = never,
   const Hidden extends boolean = false,
   TM extends Schema.Top = never,
+  ResClientId extends false | ClientIdPresence = false,
 >(
   options: FlatOptions<
-    Parameter<Type, Attributes, Rels, Meta, IdSchema>,
+    Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
     List,
     Filters,
     Surface,

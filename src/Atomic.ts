@@ -76,6 +76,7 @@ import * as Relationship from "./Relationship.js";
 import type { Relationships } from "./Relationship.js";
 import type {
   Any,
+  ClientIdOf,
   ClientIdPresence,
   CreateAttributes,
   DeclaredAttributesOf,
@@ -428,7 +429,7 @@ const updateRelationshipFields = (resource: Any, cap: number): Schema.Top => {
  */
 export interface AddOperation<
   Res extends Any,
-  ClientId extends false | ClientIdPresence = false,
+  ClientId extends false | ClientIdPresence = ClientIdOf<Res>,
 > extends Schema.Struct<{
   readonly op: Schema.tag<"add">;
   readonly data: Schema.Struct<AddDataFields<Res, ClientId>>;
@@ -443,7 +444,10 @@ export interface AddOperation<
  * @since 0.25.0
  * @category models
  */
-export type AddDataFields<Res extends Any, ClientId extends false | ClientIdPresence = false> = {
+export type AddDataFields<
+  Res extends Any,
+  ClientId extends false | ClientIdPresence = ClientIdOf<Res>,
+> = {
   readonly type: Schema.tag<Res["type"]>;
   readonly lid: Schema.optionalKey<Schema.String>;
   readonly attributes: WireStruct<
@@ -469,9 +473,11 @@ export type AddDataFields<Res extends Any, ClientId extends false | ClientIdPres
 export interface OperationOptions<ClientId extends false | ClientIdPresence = false> {
   /**
    * Whether an `add` accepts a client-generated `data.id`, decoded with the
-   * resource's `Id` schema: `"optional"`, `"required"`, or `false` (the
-   * default), which answers one with 403 Forbidden at
-   * `/atomic:operations/N/data/id` (§Client-Generated IDs).
+   * resource's `Id` schema: `"optional"`, `"required"`, or `false`, which
+   * answers one with 403 Forbidden at `/atomic:operations/N/data/id`
+   * (§Client-Generated IDs). Defaults to each resource's own `clientId`
+   * (`Resource.make`'s option), itself `false` by default; when given, it
+   * applies to every resource.
    */
   readonly clientId?: ClientId;
 }
@@ -490,7 +496,7 @@ export interface OperationOptions<ClientId extends false | ClientIdPresence = fa
  */
 export function AddOperation<
   Res extends Any,
-  const ClientId extends false | ClientIdPresence = false,
+  const ClientId extends false | ClientIdPresence = ClientIdOf<Res>,
 >(resource: Res, options?: OperationOptions<ClientId>): AddOperation<Res, ClientId>;
 // Erased: the struct has exactly the fields `AddDataFields` names for its
 // `ClientId`.
@@ -512,7 +518,7 @@ export function AddOperation(
     ),
     relationships: required ? struct : Schema.optionalKey(struct),
   };
-  const clientId = options?.clientId ?? false;
+  const clientId = options?.clientId ?? resource.clientId ?? false;
   return Schema.Struct({
     op: Schema.tag("add"),
     data:
@@ -740,7 +746,7 @@ export type RelationshipOperationsFor<Res extends Any, K extends string, Rel> =
  */
 export interface ResourceOperations<
   Res extends Any,
-  ClientId extends false | ClientIdPresence = false,
+  ClientId extends false | ClientIdPresence = ClientIdOf<Res>,
 > {
   /** `{ op: "add", data: { type, lid?, attributes, relationships } }` — create the resource. */
   readonly add: AddOperation<Res, ClientId>;
@@ -803,7 +809,7 @@ interface ErasedOperations {
  */
 export function operationsFor<
   Res extends Any,
-  const ClientId extends false | ClientIdPresence = false,
+  const ClientId extends false | ClientIdPresence = ClientIdOf<Res>,
 >(resource: Res, options?: OperationOptions<ClientId>): ResourceOperations<Res, ClientId>;
 // Erased over the relationship keys and operations, which the overload names.
 export function operationsFor(
@@ -881,10 +887,10 @@ export type RelationshipOperation<Res extends Any> = {
  */
 export type Operation<
   Res extends Any,
-  ClientId extends false | ClientIdPresence = false,
+  ClientId extends false | ClientIdPresence = never,
 > = Res extends Any
   ? | RelationshipOperation<Res>
-    | AddOperation<Res, ClientId>
+    | AddOperation<Res, [ClientId] extends [never] ? ClientIdOf<Res> : ClientId>
     | UpdateOperation<Res>
     | RemoveOperation<Res>
   : never;
@@ -897,7 +903,7 @@ export type Operation<
  */
 export interface Operations<
   Res extends Any,
-  ClientId extends false | ClientIdPresence = false,
+  ClientId extends false | ClientIdPresence = never,
 > extends Schema.Union<ReadonlyArray<Operation<Res, ClientId>>> {}
 
 // Flattens one resource's operations record into union members. Relationship
@@ -948,7 +954,7 @@ const flattenOperations = (
  */
 export function Operations<
   const Resources extends ReadonlyArray<Any>,
-  const ClientId extends false | ClientIdPresence = false,
+  const ClientId extends false | ClientIdPresence = never,
 >(
   resources: Resources,
   options?: OperationOptions<ClientId>,
@@ -972,7 +978,7 @@ export function Operations(
  */
 export interface RequestDocument<
   Res extends Any,
-  ClientId extends false | ClientIdPresence = false,
+  ClientId extends false | ClientIdPresence = never,
 > extends Schema.Struct<{
   readonly "atomic:operations": Schema.$Array<Operations<Res, ClientId>>;
   readonly meta: Schema.optionalKey<typeof AnyMeta>;
@@ -1014,7 +1020,7 @@ export interface RequestDocument<
  */
 export const RequestDocument = <
   const Resources extends ReadonlyArray<Any>,
-  const ClientId extends false | ClientIdPresence = false,
+  const ClientId extends false | ClientIdPresence = never,
 >(
   resources: Resources,
   options?: OperationOptions<ClientId>,

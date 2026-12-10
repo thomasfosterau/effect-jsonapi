@@ -131,6 +131,7 @@ import type {
   SortKeys,
   ClientIdPayload,
   ClientIdPresence,
+  CreatePayload,
   DefaultIncluded,
   Family,
   FamilyDefaultIncluded,
@@ -146,6 +147,7 @@ import type {
   WireNameOf,
 } from "./Resource.js";
 import { clientIdPayload, directTargets, memberNames } from "./Resource.js";
+import { refusingClientId } from "./internal/refusedClientId.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
@@ -1399,33 +1401,37 @@ export const list = <
 // create — POST /<type>
 // ---------------------------------------------------------------------------
 
-// A create's default payload: the resource's `createPayload`, or the one that
-// accepts a client-generated id when `clientId` opts in.
 // A create's default request payload: the resource's `createPayload`, or the
-// `clientId` option's variant of it.
+// variant of it its `clientId` option asks for.
 type DefaultCreatePayload<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
-  Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
   ClientId extends false | ClientIdPresence,
 > = [ClientId] extends [ClientIdPresence]
   ? ClientIdPayload<
-      Resource<Type, Attributes, Rels, Meta, IdSchema>["createPayload"]["fields"]["data"]["fields"],
+      CreatePayload<Type, Attributes, Rels>["fields"]["data"]["fields"],
       ClientId,
       IdSchema
     >
-  : Resource<Type, Attributes, Rels, Meta, IdSchema>["createPayload"];
+  : CreatePayload<Type, Attributes, Rels>;
 
 const defaultCreatePayload = (
   resource: {
     readonly Id: Schema.Top;
+    readonly clientId?: false | ClientIdPresence;
     readonly createPayload: Schema.Struct<{ readonly data: Schema.Struct<Schema.Struct.Fields> }>;
   },
-  clientId: false | ClientIdPresence = false,
-): Schema.Top =>
-  clientId === false ? resource.createPayload : clientIdPayload(resource, { presence: clientId });
+  clientId: false | ClientIdPresence,
+): Schema.Top => {
+  if (clientId === (resource.clientId ?? false)) return resource.createPayload;
+  if (clientId !== false) return clientIdPayload(resource, { presence: clientId });
+  // The resource accepts a client-generated id and this endpoint doesn't: its
+  // payload without `data.id`, which refuses one at `/data/id` (403).
+  const { id: _id, ...fields } = resource.createPayload.fields.data.fields;
+  return Schema.Struct({ data: refusingClientId(Schema.Struct(fields)) });
+};
 
 /**
  * `POST /<type>` — create a resource.
@@ -1543,6 +1549,7 @@ export const create = <
   Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
+  ResClientId extends false | ClientIdPresence = false,
   const Errors extends ErrorOption = readonly [],
   const Name extends string = "create",
   const Path extends `/${string}` = `/${Type}`,
@@ -1559,15 +1566,8 @@ export const create = <
     Fields
   >,
   DocMeta extends Schema.Top = Meta,
-  const ClientId extends false | ClientIdPresence = false,
-  Payload extends Schema.Top = DefaultCreatePayload<
-    Type,
-    Attributes,
-    Rels,
-    Meta,
-    IdSchema,
-    ClientId
-  >,
+  const ClientId extends false | ClientIdPresence = ResClientId,
+  Payload extends Schema.Top = DefaultCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>,
   Success extends Responses = DefaultDocument<
     Type,
     Attributes,
@@ -1583,7 +1583,7 @@ export const create = <
   const Headers extends Schema.Struct.Fields = Record<never, never>,
   const Atomic extends boolean = true,
 >(
-  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
+  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
   options?: AtomicOption<Atomic> &
     CommonOptions<Name, Path, Errors, Params, Headers> & {
       /** Override the success document's `meta` schema. */
@@ -1624,7 +1624,7 @@ export const create = <
        * the derived payload extends it instead (since 0.23.0).
        */
       readonly payload?: Override<
-        DefaultCreatePayload<Type, Attributes, Rels, Meta, IdSchema, ClientId>,
+        DefaultCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>,
         Payload
       >;
       /**
@@ -1639,9 +1639,11 @@ export const create = <
       /**
        * Accept a client-generated `data.id` (JSON:API 1.1 §Client-Generated
        * IDs): `"optional"` or `"required"`, decoded with the resource's `Id`
-       * schema (`Resource.clientIdPayload`). Defaults to `false`, which
-       * answers a `data.id` with 403. Ignored when `payload` is given. Answer
-       * a taken id with `ApiError.DuplicateId` (409).
+       * schema (`Resource.clientIdPayload`), or `false`, which answers a
+       * `data.id` with 403. Defaults to the resource's own `clientId`
+       * (`Resource.make`'s option), `false` unless it sets one. Ignored when
+       * `payload` is given. Answer a taken id with `ApiError.DuplicateId`
+       * (409).
        *
        * @since 0.23.0
        */
@@ -1698,7 +1700,10 @@ export const create = <
               Option.fromUndefinedOr(options?.payload),
               () =>
                 // SAFETY: `defaultCreatePayload` builds the schema `DefaultCreatePayload` names.
-                defaultCreatePayload(resource, options?.clientId) as never,
+                defaultCreatePayload(
+                  resource,
+                  options?.clientId ?? resource.clientId ?? false,
+                ) as never,
             ) as Payload,
             options?.payloadMediaType ?? MEDIA_TYPE,
           ),
@@ -1731,7 +1736,12 @@ export const create = <
       options?.idempotency,
     ),
     options,
-    { op: "add", resource, clientId: (options?.clientId ?? false) as ClientId },
+    {
+      op: "add",
+      resource,
+      // SAFETY: `ClientId` defaults to the resource's own policy, which `clientId` carries.
+      clientId: (options?.clientId ?? resource.clientId) as ClientId,
+    },
   );
 
 // ---------------------------------------------------------------------------
@@ -4397,7 +4407,7 @@ export const operations = <
   const Path extends `/${string}` = "/operations",
   DocMeta extends Schema.Top = typeof AnyMeta,
   const Idem extends Idempotency.Option = false,
-  const ClientId extends false | ClientIdPresence = false,
+  const ClientId extends false | ClientIdPresence = never,
   Payload extends Schema.Top = Atomic.RequestDocument<Resources[number], ClientId>,
   Success extends Responses = Atomic.ResultDocument<Resources[number], DocMeta>,
   const Params extends Schema.Struct.Fields = Record<never, never>,
@@ -4408,9 +4418,11 @@ export const operations = <
     /**
      * Whether an `add` operation accepts a client-generated `data.id`,
      * decoded with its resource's `Id` schema: `"optional"`, `"required"`, or
-     * `false` (the default), which answers one with 403 Forbidden at
-     * `/atomic:operations/N/data/id`. A duplicate id is the handler's to
-     * answer, with `ApiError.DuplicateId`. Ignored when `payload` is given.
+     * `false`, which answers one with 403 Forbidden at
+     * `/atomic:operations/N/data/id`. Defaults to each resource's own
+     * `clientId` (`Resource.make`'s option); when given, it applies to every
+     * resource. A duplicate id is the handler's to answer, with
+     * `ApiError.DuplicateId`. Ignored when `payload` is given.
      *
      * @since 0.25.0
      */
@@ -4943,10 +4955,10 @@ type EffPayload<C, Default extends Schema.Top> =
 
 // The effective `clientId` option of a `create` config: the captured value,
 // else `false`.
-type EffClientId<C> =
-  FieldOr<C, "clientId", false> extends false | ClientIdPresence
-    ? FieldOr<C, "clientId", false>
-    : false;
+type EffClientId<C, ResClientId extends false | ClientIdPresence> =
+  FieldOr<C, "clientId", ResClientId> extends false | ClientIdPresence
+    ? FieldOr<C, "clientId", ResClientId>
+    : ResClientId;
 
 // The effective `idempotency` option of a write config: the captured
 // per-endpoint value, else the top-level default.
@@ -5146,6 +5158,7 @@ type GeneratedCreate<
   GIdem extends Idempotency.Option,
   GParams extends Schema.Struct.Fields,
   GHeaders extends Schema.Struct.Fields,
+  ResClientId extends false | ClientIdPresence,
   C = ConfigObject<E, "create">,
 > =
   EmitOp<E, "create"> extends true
@@ -5156,6 +5169,7 @@ type GeneratedCreate<
           Rels,
           Meta,
           IdSchema,
+          ResClientId,
           ErrorsOf<C, GErrors> extends ErrorOption ? ErrorsOf<C, GErrors> : GErrors,
           IdentifierOf<C, "create"> extends string ? IdentifierOf<C, "create"> : "create",
           FieldOr<C, "path", `/${Type}`> extends `/${string}`
@@ -5173,10 +5187,10 @@ type GeneratedCreate<
             ListFields<C, false>
           >,
           EffMeta<C, GMeta, Meta>,
-          EffClientId<C>,
+          EffClientId<C, ResClientId>,
           EffPayload<
             C,
-            DefaultCreatePayload<Type, Attributes, Rels, Meta, IdSchema, EffClientId<C>>
+            DefaultCreatePayload<Type, Attributes, Rels, IdSchema, EffClientId<C, ResClientId>>
           >,
           EffSuccess<
             C,
@@ -5601,6 +5615,7 @@ export type ResourceEndpoint<
   GRelFields extends boolean = false,
   GParams extends Schema.Struct.Fields = Record<never, never>,
   GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  ResClientId extends false | ClientIdPresence = false,
 > =
   | GeneratedGet<
       Type,
@@ -5644,7 +5659,8 @@ export type ResourceEndpoint<
       GMeta,
       GIdem,
       GParams,
-      GHeaders
+      GHeaders,
+      ResClientId
     >
   | GeneratedUpdate<
       Type,
@@ -5715,6 +5731,7 @@ export type ResourceEndpoints<
   GRelFields extends boolean = false,
   GParams extends Schema.Struct.Fields = Record<never, never>,
   GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  ResClientId extends false | ClientIdPresence = false,
 > = NonEmpty<
   ResourceEndpoint<
     Type,
@@ -5735,7 +5752,8 @@ export type ResourceEndpoints<
     GRelInclude,
     GRelFields,
     GParams,
-    GHeaders
+    GHeaders,
+    ResClientId
   >
 >;
 
@@ -6036,8 +6054,9 @@ export const resource = <
   const GRelFields extends boolean = false,
   const GParams extends Schema.Struct.Fields = Record<never, never>,
   const GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  ResClientId extends false | ClientIdPresence = false,
 >(
-  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
+  resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
   options?: ResourceOptions<
     Type,
     Attributes,
@@ -6078,7 +6097,8 @@ export const resource = <
   GRelInclude,
   GRelFields,
   GParams,
-  GHeaders
+  GHeaders,
+  ResClientId
 > => {
   const gInclude = options?.include ?? true;
   const gFields = options?.fields ?? true;
