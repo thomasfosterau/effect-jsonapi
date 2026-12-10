@@ -1,5 +1,26 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.29.0
+
+### Minor Changes
+
+- 6e4acb9: The conformance kit has two new spec-tier rules for mutating runs. They probe create and update endpoints that declare `include` or `fields[TYPE]`. `spec/document/included-on-include-write` sends `?include=` and wants a top-level `included` array in the answer. `spec/query/sparse-fieldsets-empty-write` sends an empty `fields[TYPE]` for the written resource's type and wants that resource answered with no `attributes` or `relationships`. A 202, a 204 or a document without primary data decides neither rule. A run that previously passed can now fail on these rules.
+- fcee5b9: Depend on `@thomasfosterau/effect-ext` `^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0`, so an app on a current effect-ext keeps one copy of it. Those releases peer on `effect` `^4.2.0`, so this package's `effect` peer rises from `^4.1.0` to `^4.2.0`.
+  
+  Migration: move `effect` to 4.2 or later.
+- 6e0d2ab: `Idempotency.fingerprint` hashes with `effect/crypto`'s `Digest` and requires it in its context; `Idempotency.layer` provides it from Web Crypto.
+- d688ea2: Add `Resource.make(type, { clientId })`: a resource's own client-generated id policy (`"optional"`, `"required"` or `false`, the default). Its `createPayload` declares `data.id` to match, and `Endpoint.create`, `Group.resource`, the atomic `add` (`Atomic.AddOperation`, `Atomic.Operations`, `Atomic.RequestDocument`, `Endpoint.operations`, `Group.operations`) and the client follow it unless an endpoint's own `clientId` overrides it. The resource definition exposes it as `clientId`, and `Resource.ClientIdOf` reads it at the type level.
+  
+  Breaking at the type level: `Resource.Resource` and `Resource.Parameter` take a sixth type parameter, and `Endpoint.create` takes a new one after `IdSchema`, so explicit type arguments after it shift by one. `Atomic.Operations`, `Atomic.RequestDocument` and `Atomic.Operation` default their `ClientId` to each resource's own policy.
+
+### Patch Changes
+
+- f68415f: The conformance kit's client-generated id rules read `supported` from the create endpoint's declared `clientId` policy when a fixture's `clientId` leaves it out. Pass `supported` for a create whose `payload` is overridden, which declares no policy. `Annotations.Operation`'s `create` kind carries that `clientId`.
+- c2861f2: The conformance kit reads a resource's own `clientId` policy (`Resource.make`'s option) from its create endpoint, as it reads the endpoint's own.
+- 57a2ee9: The endpoint constructors (`Endpoint.get`, `list`, `create`, `update`, `delete`, `collection`, `polymorphic`, `polymorphicCreate`, `related`, the relationship endpoints, `action`, `collectionAction` and `operations`) are now function declarations whose overload names their return type, over an implementation with the type parameters erased. Their types are unchanged. `Idempotency.headersFor` names the header struct it returns, and `Endpoint.collection` called from untyped code with neither `identifier` nor `name` throws a declaration error.
+- 890c6f8: `Endpoint.resource` (and so `Group.resource`) accepts a schema class as `meta`: it replaces the base meta, where it was called as a function of it and threw. `Endpoint.resource` is now a function declaration whose overload names its endpoints; its type is unchanged.
+- 2dc0761: `Group.operations` and `Pagination.make` are overloads over erased implementations, and the `Client` constructors return the `HttpApiClient` client directly; no public type changes.
+
 ## 0.28.0
 
 ### Minor Changes
