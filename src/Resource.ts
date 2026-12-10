@@ -1270,6 +1270,41 @@ export interface CreatePayload<
 }> {}
 
 /**
+ * A resource's `createPayload`: {@link CreatePayload}, or, with a `clientId`
+ * policy, the {@link ClientIdPayload} over its `data` fields. Distributes over
+ * a union `ClientId`, as a resource of unknown policy's payload is any of them.
+ *
+ * @since 0.29.0
+ * @category type-level
+ */
+export type ResourceCreatePayload<
+  Type extends string,
+  Attributes extends Schema.Struct.Fields,
+  Rels extends Relationships,
+  IdSchema extends Schema.Codec<unknown, string>,
+  ClientId extends false | ClientIdPresence,
+> = ClientId extends ClientIdPresence
+  ? ClientIdPayload<
+      CreatePayload<Type, Attributes, Rels>["fields"]["data"]["fields"],
+      ClientId,
+      IdSchema
+    >
+  : CreatePayload<Type, Attributes, Rels>;
+
+/**
+ * The `clientId` policy of a resource definition: what {@link make}'s
+ * `clientId` option gave it, `false` for one built without it.
+ *
+ * @since 0.29.0
+ * @category type-level
+ */
+export type ClientIdOf<Res> = Res extends {
+  readonly clientId: infer ClientId extends false | ClientIdPresence;
+}
+  ? ClientId
+  : false;
+
+/**
  * The partial attributes of an update payload.
  *
  * Each attribute becomes `Schema.optional`, which captures the three update
@@ -1430,6 +1465,8 @@ export interface Resource<
   Rels extends Relationships = Record<never, never>,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
+  // Any policy unless given: a definition of unknown policy is any of them.
+  ClientId extends false | ClientIdPresence = false | ClientIdPresence,
 > extends Schema.Struct<ResourceFields<Type, Attributes, Rels, Meta, IdSchema>> {
   /** The resource type name. */
   readonly type: Type;
@@ -1467,8 +1504,20 @@ export interface Resource<
    * issue at that member, any more as one issue at the `attributes` /
    * `relationships` member saying how many. An @-member (`@context`), which
    * JSON:API 1.1 §7.10.2 says to ignore, is accepted and dropped.
+   *
+   * With {@link make}'s `clientId` option, `data.id` is accepted instead,
+   * decoded with the resource's `Id` schema, as {@link clientIdPayload}'s.
    */
-  readonly createPayload: CreatePayload<Type, Attributes, Rels>;
+  readonly createPayload: ResourceCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>;
+  /**
+   * Whether a create accepts a client-generated `data.id`: {@link make}'s
+   * `clientId` option, `false` when it isn't given. `createPayload`, the
+   * `Endpoint.create` default payload and the atomic `add` operation follow
+   * it.
+   *
+   * @since 0.29.0
+   */
+  readonly clientId: ClientId;
   /**
    * Request body schema for updating this resource (`id` required, attributes
    * partial). Its `attributes` and `relationships` members reject, when
@@ -1581,7 +1630,8 @@ export type Parameter<
   Rels extends Relationships = Record<never, never>,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
-> = Resource<NoInfer<Type>, Attributes, Rels, Meta, IdSchema> & { readonly type: Type };
+  ClientId extends false | ClientIdPresence = false | ClientIdPresence,
+> = Resource<NoInfer<Type>, Attributes, Rels, Meta, IdSchema, ClientId> & { readonly type: Type };
 
 /**
  * The structural interface every {@link Resource} definition satisfies.
@@ -1620,6 +1670,13 @@ export interface Any extends Schema.Top {
    * @since 0.17.0
    */
   readonly maxUndeclaredMemberErrors?: number;
+  /**
+   * The resource's `clientId` policy (see {@link make}). Every definition
+   * {@link make} or {@link extend} builds carries one; absent is `false`.
+   *
+   * @since 0.29.0
+   */
+  readonly clientId?: false | ClientIdPresence;
 }
 
 /**
@@ -3420,6 +3477,7 @@ interface Definition {
   readonly meta: Schema.Top;
   readonly annotations: Option.Option<Schema.Annotations.Annotations>;
   readonly maxUndeclaredMemberErrors: number;
+  readonly clientId: false | ClientIdPresence;
   readonly memberNames: R.ReadonlyRecord<string, string>;
 }
 
@@ -3568,6 +3626,7 @@ export function make<
   // Not `never`: a context-sensitive function is typed from the default, and
   // the whole union reads as "no option" (`NamedMembers`).
   const Names extends MemberNames = MemberNames,
+  const ClientId extends false | ClientIdPresence = false,
 >(
   type: Type,
   options: {
@@ -3642,8 +3701,28 @@ export function make<
      * @since 0.24.0
      */
     readonly memberNames?: Names;
+    /**
+     * Accept a client-generated `data.id` on create (JSON:API 1.1
+     * §Client-Generated IDs): `"optional"` or `"required"`, decoded with the
+     * resource's `Id` schema. It sets the resource's own `createPayload`, so
+     * `Endpoint.create` (and `Endpoint.resource`, `Group.resource` and
+     * `Group.flat`), the atomic `add` operation and the `Client` all follow
+     * it; an endpoint's own `clientId` option still overrides it. Defaults to
+     * `false`, which answers a `data.id` with 403. Answer a taken id with
+     * `ApiError.DuplicateId` (409). {@link extend} does not inherit it.
+     *
+     * @since 0.29.0
+     */
+    readonly clientId?: ClientId;
   },
-): Resource<Type, NamedMembers<Attributes, Names>, NamedMembers<Rels, Names>, Meta, IdSchema>;
+): Resource<
+  Type,
+  NamedMembers<Attributes, Names>,
+  NamedMembers<Rels, Names>,
+  Meta,
+  IdSchema,
+  ClientId
+>;
 // Erased: the wire names are phantom, so the named members are the declared
 // ones at runtime, and `makeNamed` builds every wire key from the names.
 export function make(
@@ -3662,6 +3741,7 @@ interface ErasedDeclaration {
   readonly annotations?: Schema.Annotations.Annotations;
   readonly maxUndeclaredMemberErrors?: number;
   readonly undeclaredMembers?: UndeclaredMembers;
+  readonly clientId?: false | ClientIdPresence;
 }
 
 // `make` with the members' wire names resolved from `memberNames` (code names
@@ -3673,6 +3753,7 @@ function makeNamed<
   const Rels extends Relationships,
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string>,
+  const ClientId extends false | ClientIdPresence = false,
 >(
   type: Type,
   options: {
@@ -3683,9 +3764,10 @@ function makeNamed<
     readonly annotations?: Schema.Annotations.Annotations;
     readonly maxUndeclaredMemberErrors?: number;
     readonly undeclaredMembers?: UndeclaredMembers;
+    readonly clientId?: ClientId;
   },
   memberNames: Option.Option<MemberNames>,
-): Resource<Type, Attributes, Rels, Meta, IdSchema>;
+): Resource<Type, Attributes, Rels, Meta, IdSchema, ClientId>;
 // Erased: every projection below is built from the declared members, so the
 // overload's member-wise types describe it.
 function makeNamed(
@@ -3788,20 +3870,26 @@ function makeNamed(
     maxUndeclaredMemberErrors,
   );
 
-  // A `data.id` is a client-generated id, which this payload does not
-  // support: rejected at `/data/id` rather than dropped, and answered 403 by
-  // `Middleware.SchemaErrors`.
+  const createDataFields = {
+    type: Schema.tag(type),
+    lid: Schema.optionalKey(Schema.String),
+    attributes: createAttributes,
+    relationships: hasRequiredRelationship
+      ? createRelationshipsStruct
+      : Schema.optionalKey(createRelationshipsStruct),
+  };
+  const clientId = options.clientId ?? false;
   const createPayload = Schema.Struct({
-    data: refusingClientId(
-      Schema.Struct({
-        type: Schema.tag(type),
-        lid: Schema.optionalKey(Schema.String),
-        attributes: createAttributes,
-        relationships: hasRequiredRelationship
-          ? createRelationshipsStruct
-          : Schema.optionalKey(createRelationshipsStruct),
-      }),
-    ),
+    data:
+      clientId === false
+        ? // A `data.id` is a client-generated id, which this payload does not
+          // support: rejected at `/data/id` rather than dropped, and answered
+          // 403 by `Middleware.SchemaErrors`.
+          refusingClientId(Schema.Struct(createDataFields))
+        : Schema.Struct({
+            ...createDataFields,
+            id: clientId === "required" ? id : Schema.optionalKey(id),
+          }),
   });
 
   // Update payload relationships: every non-`paginated` relationship, optional.
@@ -3862,6 +3950,7 @@ function makeNamed(
     relationships,
     declaredAttributes: options.attributes,
     maxUndeclaredMemberErrors,
+    clientId,
     createPayload,
     updatePayload,
     createInput,
@@ -3890,6 +3979,7 @@ function makeNamed(
     meta,
     annotations: Option.fromUndefinedOr(options.annotations),
     maxUndeclaredMemberErrors,
+    clientId,
     memberNames: wire,
   });
   wireNamesCache.set(resource, wire);
@@ -4025,6 +4115,7 @@ export function annotate(resource: Any, annotationsToAdd: Schema.Annotations.Ann
         ...annotationsToAdd,
       },
       maxUndeclaredMemberErrors: definition.maxUndeclaredMemberErrors,
+      clientId: definition.clientId,
     },
     Option.some(definition.memberNames),
   );
@@ -4220,6 +4311,7 @@ export function extend<
   // Not `never`: a context-sensitive function is typed from the default, and
   // the whole union reads as "no option" (`NamedMembers`).
   const Names extends MemberNames = MemberNames,
+  const ClientId extends false | ClientIdPresence = false,
 >(
   base: Parameter<BaseType, BaseAttributes, BaseRels, BaseMeta, BaseId>,
   type: Type,
@@ -4274,13 +4366,21 @@ export function extend<
      * @since 0.24.0
      */
     readonly memberNames?: Names;
+    /**
+     * This resource's `clientId` policy, exactly as {@link make}'s option.
+     * Not inherited: defaults to `false` whatever the base's.
+     *
+     * @since 0.29.0
+     */
+    readonly clientId?: ClientId;
   },
 ): Resource<
   Type,
   ExtendedAttributes<BaseAttributes, NamedMembers<ExtraAttributes, Names>>,
   ExtendedRelationships<BaseRels, NamedMembers<ExtraRels, Names>>,
   Meta,
-  ExtendedId<BaseId, Type, InheritId, IdSchema>
+  ExtendedId<BaseId, Type, InheritId, IdSchema>,
+  ClientId
 >;
 // Erased: the spread maps are the declared members, which `ExtendedAttributes`
 // / `ExtendedRelationships` (`Struct.Assign`) and `ExtendedId` describe.
@@ -4325,6 +4425,8 @@ export function extend(
     annotations: { ...Schema.resolveAnnotations(base), ...options?.annotations },
     // Validated here, so a bad value names the call that passed it.
     ...extendedUndeclaredPolicy(`Resource.extend("${type}")`, base, options),
+    // Not inherited: the child's own policy, `false` by default.
+    clientId: options?.clientId ?? false,
   };
   // The base's wire names for the members this call doesn't redeclare, then
   // this call's for those it does; `makeNamed` checks them all together.

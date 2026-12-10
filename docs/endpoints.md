@@ -136,6 +136,17 @@ Endpoint.create(Article, { clientId: "optional", error: [ApiError.DuplicateId] }
 
 `"optional"` lets the server assign an id when the client sends none; `"required"` insists on one. The id is decoded with the resource's `Id` schema, and every other member is the default payload's, so an undeclared attribute is still a 400. A handler answers a taken id with `ApiError.DuplicateId`, the spec's 409, whose `source.pointer` is `/data/id`. For a narrower id schema (a UUID), build the payload with `Resource.clientIdPayload(Article, { id })` and pass it as `payload`.
 
+When every write path for a resource should take client ids, set the policy on the resource instead:
+
+```ts
+const Article = Resource.make("articles", {
+  attributes: { title: Schema.String },
+  clientId: "optional",
+});
+```
+
+Its `createPayload` then declares `data.id`, and `Endpoint.create`, `Group.resource`, `Group.flat`, the atomic `add` and the client follow it. An endpoint's own `clientId` still overrides it, `false` included. `Resource.extend` does not inherit it.
+
 ## Overriding the write payload
 
 `Endpoint.create` and `Endpoint.update` bind their request body to the resource's `createPayload` / `updatePayload` — the nested JSON:API envelope — which is what a spec-compliant client sends. Some apis deliberately keep a **flat** write contract instead: a command input carrying foreign-key ids or nested arrays that JSON:API's relationship-linkage model can't express, while still _answering_ with JSON:API documents.
@@ -820,7 +831,7 @@ The extension lets a server answer `204 No Content` when no operation needs to r
 
 An `add` operation's `data` declares no `id`, as `createPayload`'s doesn't, so the default request document does not support client-generated ids. An `add` that sends one is refused rather than having its id dropped: `Middleware.SchemaErrors` answers the whole request with a 403 whose `source.pointer` is `/atomic:operations/N/data/id`, and the handler never runs, so no operation is performed (the extension answers a failed operation as the base specification does, and §Client-Generated IDs requires the 403). The decode stops at the first operation that fails, so that operation decides the answer: a malformed operation before it is a 400, one after it is not reached.
 
-To support client ids, pass `Endpoint.operations` `clientId: "optional"` (or `"required"`), as `Endpoint.create` takes it. Every `add` then decodes `data.id` with its resource's `Id` schema, the rest of the operation is unchanged (an undeclared attribute is still a 400), and the handler receives the id. Answering a duplicate with 409 (`ApiError.DuplicateId`) is the handler's to do:
+To support client ids, give the resource a `clientId` policy ([above](#client-generated-ids)), and its `add` follows it; or pass `Endpoint.operations` `clientId: "optional"` (or `"required"`), as `Endpoint.create` takes it, which applies to every resource. Every such `add` then decodes `data.id` with its resource's `Id` schema, the rest of the operation is unchanged (an undeclared attribute is still a 400), and the handler receives the id. Answering a duplicate with 409 (`ApiError.DuplicateId`) is the handler's to do:
 
 ```ts
 Endpoint.operations([Article], { clientId: "optional", error: [ApiError.DuplicateId] });
