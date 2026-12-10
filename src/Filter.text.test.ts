@@ -50,7 +50,8 @@ describe("Filter text operators", () => {
       Resource("bad", {
         attributes: {
           // the compile-time refusal: test/rejected-calls.types.ts
-          n: Schema.Finite.pipe(Filter.able(["contains"]) as (self: Schema.Top) => never),
+          // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+          n: Schema.Finite.pipe(Filter.able(["contains"])),
         },
       }),
     ).toThrow(
@@ -92,8 +93,8 @@ describe("Filter text operators", () => {
   });
 
   it("refuse to encode a text operator the field does not declare", () => {
-    // SAFETY: deliberately ill-typed: `age` declares no text operator
-    expect(() => encode(Filter.contains("age", "1") as never)).toThrow(
+    // @ts-expect-error: deliberately ill-typed: `age` declares no text operator
+    expect(() => encode(Filter.contains("age", "1"))).toThrow(
       /Operator "contains" is not declared on field "age"/,
     );
   });

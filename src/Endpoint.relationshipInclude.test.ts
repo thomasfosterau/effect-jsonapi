@@ -20,7 +20,7 @@
  * reach — never the parent's own, which the document does not carry.
  */
 import { it } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -44,6 +44,11 @@ import * as Relationship from "./Relationship.js";
 import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 import { definedMember, someMember } from "./internal/members.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 // The walk reads a document as JSON, so a typed one is checked as JSON first.
 const onWire = Schema.decodeUnknownSync(Schema.JsonObject);
@@ -95,13 +100,25 @@ const wire = {
 type WireType = keyof typeof wire;
 const types: ReadonlyArray<WireType> = R.keys(wire);
 
-const successOf = (endpoint: { readonly success: Iterable<Schema.Top> }) =>
-  // SAFETY: every endpoint under test declares exactly one success schema, a
+const successOf = (endpoint: {
+  readonly success: Iterable<Schema.Top>;
+}): Schema.Codec<unknown, unknown> => {
+  // Every endpoint under test declares exactly one success schema, a
+
   // JSON:API document codec; decoding unknown input is what it is for.
-  [...endpoint.success][0] as Schema.Codec<unknown, unknown>;
-const queryOf = (endpoint: Pick<HttpApiEndpoint.Top, "query">) =>
-  // SAFETY: every endpoint under test declares a query codec.
-  endpoint.query as Schema.Codec<unknown, unknown>;
+
+  const schema = [...endpoint.success][0];
+
+  assert(isCodec(schema));
+
+  return schema;
+};
+const queryOf = (endpoint: Pick<HttpApiEndpoint.Top, "query">): Schema.Codec<unknown, unknown> => {
+  // Every endpoint under test declares a query codec.
+  const schema = endpoint.query;
+  assert(isCodec(schema));
+  return schema;
+};
 
 // Resource linkage as a relationship document's primary data.
 interface Identifier {
@@ -128,11 +145,7 @@ const admitted = (
 // it with a 400, as the HTTP cases below show).
 const accepts = (endpoint: Pick<HttpApiEndpoint.Top, "query">, paths: string): boolean => {
   const decoded = Schema.decodeExit(queryOf(endpoint))({ include: paths });
-  return (
-    Exit.isSuccess(decoded) &&
-    // SAFETY: a query codec decodes to a struct.
-    R.has(decoded.value as R.ReadonlyRecord<string, unknown>, "include")
-  );
+  return Exit.isSuccess(decoded) && P.hasProperty(decoded.value, "include");
 };
 
 const commentIds = [{ type: "comments", id: "5" }];
@@ -197,13 +210,13 @@ describe("`getRelationship`'s `?include=`", () => {
   it("refuses an allow-list or a surface naming a path outside the relationship", () => {
     // Compile errors too (`test/relationship-include.types.ts`); erased, they throw.
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the runtime check.
-      Endpoint.getRelationship(Article, "comments", { include: { paths: ["editor"] } } as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      Endpoint.getRelationship(Article, "comments", { include: { paths: ["editor"] } }),
     ).toThrow(/not rooted at the relationship "comments"/);
     const surface = Include.make(Article, { comments: Comment, editor: Person });
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the runtime check.
-      Endpoint.getRelationship(Article, "comments", { include: surface } as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      Endpoint.getRelationship(Article, "comments", { include: surface }),
     ).toThrow(/"editor" are not rooted at the relationship "comments"/);
   });
 
@@ -470,12 +483,12 @@ describe("a compound relationship document served over HTTP", () => {
 
   // The kit's verdicts on the rules `only` names, run against this api.
   const verify = (only: ReadonlyArray<string>) =>
-    // SAFETY: `ArticlesLive` and `Middleware.layer` provide every service the
-    // router needs; the platform services `verify` names are never used.
     Conformance.verify(Api, { ids: { articles: "1" }, only }).pipe(
-      Effect.provide(Layer.provideMerge(ArticlesLive, Middleware.layer)),
+      Effect.provide(
+        Layer.mergeAll(Layer.provideMerge(ArticlesLive, Middleware.layer), layerPlatform),
+      ),
       Effect.scoped,
-    ) as Effect.Effect<Conformance.Report>;
+    );
 
   it("answers `include=comments.author` with the comments and their authors", async () => {
     const response = await serve("/articles/1/relationships/comments?include=comments.author");
@@ -628,8 +641,8 @@ describe("`getRelationship`'s `?include=` on a `paginated` relationship", () => 
     expect(accepts(listed, "comments")).toBe(false);
     expect(admitted(listed, threadComments)).toEqual(["comments", "people"]);
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the runtime check.
-      Endpoint.getRelationship(Thread, "comments", { include: { paths: ["subject"] } } as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      Endpoint.getRelationship(Thread, "comments", { include: { paths: ["subject"] } }),
     ).toThrow(/not rooted at the relationship "comments" of "threads"/);
   });
 
@@ -805,15 +818,15 @@ describe("a paginated compound relationship document served over HTTP", () => {
 
   it.effect("passes the compound-document rules, which the kit probes it for", () =>
     Effect.gen(function* () {
-      // SAFETY: `ThreadsLive` and `Middleware.layer` provide every service the
-      // router needs; the platform services `verify` names are never used.
       const report = yield* Conformance.verify(Api, {
         ids: { threads: "1" },
         only: ["spec/document/full-linkage", "spec/document/included-on-include"],
       }).pipe(
-        Effect.provide(Layer.provideMerge(ThreadsLive, Middleware.layer)),
+        Effect.provide(
+          Layer.mergeAll(Layer.provideMerge(ThreadsLive, Middleware.layer), layerPlatform),
+        ),
         Effect.scoped,
-      ) as Effect.Effect<Conformance.Report>;
+      );
       expect(report.outcomes.map((outcome) => `${outcome.rule.id}: ${outcome._tag}`)).toEqual([
         "spec/document/full-linkage: Passed",
         "spec/document/included-on-include: Passed",

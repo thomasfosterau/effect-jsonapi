@@ -222,7 +222,7 @@ describe("Client.make", () => {
           readonly get: (request: {
             readonly params: { readonly id: typeof Article.Id.Type };
             readonly query: object;
-          }) => Effect.Effect<unknown, unknown, unknown>;
+          }) => Effect.Effect<unknown, unknown>;
         };
       }) => client.articles.get({ params: { id: Article.Id.make("1") }, query: {} });
 
@@ -231,7 +231,8 @@ describe("Client.make", () => {
         yield* read(client);
       }).pipe(
         Effect.provideService(HttpClient.HttpClient, recordingClient(bare, articleDocument, 200)),
-      ) as Effect.Effect<void>;
+        Effect.orDie,
+      );
 
       yield* Effect.gen(function* () {
         const client = yield* make(Api, { baseUrl: "http://localhost" });
@@ -241,7 +242,8 @@ describe("Client.make", () => {
           HttpClient.HttpClient,
           recordingClient(negotiated, articleDocument, 200),
         ),
-      ) as Effect.Effect<void>;
+        Effect.orDie,
+      );
 
       expect(bare[0]?.headers["accept"]).toBeUndefined();
       expect(negotiated[0]?.headers["accept"]).toBe(MEDIA_TYPE);
@@ -257,7 +259,7 @@ describe("Client.make", () => {
         readonly articles: {
           readonly delete: (request: {
             readonly params: { readonly id: typeof Article.Id.Type };
-          }) => Effect.Effect<unknown, unknown, unknown>;
+          }) => Effect.Effect<unknown, unknown>;
         };
       }) => client.articles.delete({ params: { id: Article.Id.make("1") } });
 
@@ -266,14 +268,16 @@ describe("Client.make", () => {
         yield* remove(client);
       }).pipe(
         Effect.provideService(HttpClient.HttpClient, recordingClient(bare, "", 204)),
-      ) as Effect.Effect<void>;
+        Effect.orDie,
+      );
 
       yield* Effect.gen(function* () {
         const client = yield* make(Api, { baseUrl: "http://localhost" });
         yield* remove(client);
       }).pipe(
         Effect.provideService(HttpClient.HttpClient, recordingClient(negotiated, "", 204)),
-      ) as Effect.Effect<void>;
+        Effect.orDie,
+      );
 
       expect(bare[0]?.headers["content-type"]).toBeUndefined();
       expect(negotiated[0]?.headers["content-type"]).toBe(MEDIA_TYPE);
@@ -297,7 +301,8 @@ describe("Client.make", () => {
           yield* client.articles.get({ params: { id: Article.Id.make("1") }, query: {} });
         }).pipe(
           Effect.provideService(HttpClient.HttpClient, recordingClient(sent, articleDocument, 200)),
-        ) as Effect.Effect<void>;
+          Effect.orDie,
+        );
 
         expect(sent[0]?.headers["authorization"]).toBe("Bearer token");
         expect(sent[0]?.headers["accept"]).toBe(MEDIA_TYPE);
@@ -362,7 +367,8 @@ describe("Client.decodeErrorDocument", () => {
     ])("%s", (_name, body) => {
       // Outside the declared input: what an untyped (JavaScript) caller can
       // still hand it. It must degrade, not throw.
-      expect(Option.isNone(decodeErrorDocument(body as never))).toBe(true);
+      // @ts-expect-error: outside the declared input.
+      expect(Option.isNone(decodeErrorDocument(body))).toBe(true);
     });
 
     it("a hostile value whose own accessors throw", () => {

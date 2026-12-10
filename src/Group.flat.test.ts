@@ -12,7 +12,7 @@ import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpApi, OpenApi } from "effect/http-api";
+import { HttpApi, HttpApiEndpoint, OpenApi } from "effect/http-api";
 import * as Endpoint from "./Endpoint.js";
 import * as FlatQuery from "./FlatQuery.js";
 import * as Group from "./Group.js";
@@ -20,6 +20,11 @@ import * as Include from "./Include.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
   Schema.decodeUnknownSync(schema);
@@ -29,21 +34,22 @@ interface GroupLike {
   readonly identifier: string;
   readonly endpoints: R.ReadonlyRecord<string, unknown>;
 }
-interface EndpointLike {
-  readonly method: string;
-  readonly path: string;
-  readonly query?: Schema.Codec<unknown, unknown>;
-  readonly error: ReadonlySet<Schema.Top>;
-  readonly success: ReadonlySet<Schema.Codec<unknown>>;
-}
-const endpointOf = (group: GroupLike, name: string): EndpointLike => {
+const endpointOf = (group: GroupLike, name: string): HttpApiEndpoint.Top => {
   const endpoint = group.endpoints[name];
-  assert(endpoint !== undefined, `no '${name}' endpoint`);
-  return endpoint as EndpointLike;
+  assert(HttpApiEndpoint.isHttpApiEndpoint(endpoint), `no '${name}' endpoint`);
+  return endpoint;
+};
+// A flat query decodes from a record of strings; `canonicalPairs` encodes
+// through it, failing at runtime on any other.
+const isFlatQuery = (schema: unknown): schema is Query.FlatQuerySchema => Schema.isSchema(schema);
+const flatQueryOf = (group: GroupLike, name: string): Query.FlatQuerySchema => {
+  const query = endpointOf(group, name).query;
+  assert(isFlatQuery(query));
+  return query;
 };
 const queryOf = (group: GroupLike, name: string): Schema.Codec<unknown, unknown> => {
   const query = endpointOf(group, name).query;
-  assert(query !== undefined, `${name} declares no query`);
+  assert(isCodec(query), `${name} declares no query`);
   return query;
 };
 
@@ -111,7 +117,10 @@ describe("Group.flat: hiddenWrites", () => {
   const successOf = (group: GroupLike, name: string): Schema.Codec<unknown> =>
     Option.match(Arr.head(Arr.fromIterable(endpointOf(group, name).success)), {
       onNone: () => expect.fail(`${name} declares no success schema`),
-      onSome: (success) => success,
+      onSome: (success) => {
+        assert(isCodec(success));
+        return success;
+      },
     });
   const encode = (group: GroupLike, name: string) =>
     Schema.encodeUnknownExit(successOf(group, name));
@@ -186,7 +195,7 @@ describe("Group.flatReadOnly", () => {
   it("hands back the list query the endpoint decodes with, spelling the same pairs", () => {
     const query = { limit: 5, offset: 10, owner: "ada", include: ["maker"] };
     expect(Query.canonicalPairs(listQuery)(query)).toEqual(
-      Query.canonicalPairs(queryOf(group, "list") as Query.FlatQuerySchema)(query),
+      Query.canonicalPairs(flatQueryOf(group, "list"))(query),
     );
     expect(Query.canonicalPairs(listQuery)(query)).toEqual([
       ["include", "maker"],
@@ -214,7 +223,9 @@ describe("Endpoint.flatRelated", () => {
     });
     expect(many.identifier).toBe("related_items");
     expect(many.path).toBe("/:id/items");
-    expect(decode(many.query as Schema.Codec<unknown, unknown>)({ "page[limit]": "5" })).toEqual({
+    const manyQuery = many.query;
+    assert(isCodec(manyQuery));
+    expect(decode(manyQuery)({ "page[limit]": "5" })).toEqual({
       limit: 5,
       offset: 0,
     });
@@ -232,7 +243,9 @@ describe("Endpoint.flatRelated", () => {
       target: Gadget,
       included: Gadget,
     });
-    expect(decode(included.query as Schema.Codec<unknown, unknown>)({ include: "a,b" })).toEqual({
+    const includedQuery = included.query;
+    assert(isCodec(includedQuery));
+    expect(decode(includedQuery)({ include: "a,b" })).toEqual({
       include: ["a", "b"],
     });
   });
@@ -256,7 +269,8 @@ describe("the wire contract", () => {
     ),
   });
   const render = (api: HttpApi.Constraint): ReadonlyArray<string> => {
-    const spec = Schema.decodeUnknownSync(OpenApiPaths)(OpenApi.fromApi(api as never));
+    assert(HttpApi.isHttpApi(api));
+    const spec = Schema.decodeUnknownSync(OpenApiPaths)(OpenApi.fromApi(api));
     return R.toEntries(spec.paths)
       .flatMap(([path, operations]) =>
         R.toEntries(operations).map(
@@ -322,7 +336,7 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
   });
   const successOf = (group: GroupLike, name: string): Schema.Codec<unknown> => {
     const [success] = endpointOf(group, name).success;
-    assert.isDefined(success, `${name} declares a success schema`);
+    assert(isCodec(success), `${name} declares a success schema`);
     return success;
   };
 

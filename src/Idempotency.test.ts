@@ -1,11 +1,11 @@
 import { it, layer } from "@effect/vitest";
-import { describe, expect, onTestFinished } from "vite-plus/test";
+import { assert, describe, expect, onTestFinished } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import type { HttpApiGroup } from "effect/http-api";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
@@ -147,7 +147,7 @@ layer(Digest.layerWebCrypto)("Idempotency.fingerprint", (it) => {
 const attempt = (key: string, fingerprint: string): Idempotency.Attempt => ({
   key,
   fingerprint,
-  request: undefined as never,
+  request: HttpServerRequest.fromWeb(new Request("http://localhost/articles")),
 });
 
 describe("Idempotency.memoryStore", () => {
@@ -246,9 +246,12 @@ type LiveGroup = Layer.Layer<
   Layer.Success<typeof Middleware.layer> | Idempotency.Middleware
 >;
 
-// SAFETY: an `HttpApi` with its identifier and groups erased; the builder
-// reads the groups and endpoints at runtime all the same.
-const erase = (api: HttpApi.Constraint): HttpApi.Top => api as HttpApi.Top;
+// An `HttpApi` with its identifier and groups erased; the builder reads the
+// groups and endpoints at runtime all the same.
+const erase = (api: HttpApi.Constraint): HttpApi.Top => {
+  assert(HttpApi.isHttpApi(api));
+  return api;
+};
 
 const liveGroup = (api: HttpApi.Constraint, group: string, handlers: LooseHandlers): LiveGroup =>
   HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(handlers));
@@ -296,7 +299,7 @@ const server = (options: {
 };
 
 const articlesApi = (idempotency: Idempotency.Option) =>
-  HttpApi.make("blog").add(Group.make(Article, Endpoint.create(Article, { idempotency } as never)));
+  HttpApi.make("blog").add(Group.make(Article, Endpoint.create(Article, { idempotency })));
 
 const articlesLive = (api: HttpApi.Constraint, handle: () => Effect.Effect<unknown, unknown>) =>
   liveGroup(api, "articles", { create: handle });

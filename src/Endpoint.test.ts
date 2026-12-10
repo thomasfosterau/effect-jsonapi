@@ -1,4 +1,5 @@
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import { it, layer } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -33,6 +34,11 @@ import { MEDIA_TYPE } from "./internal/media.js";
 import { definedMember } from "./internal/members.js";
 import { parse, stringify } from "./internal/json.js";
 
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
+
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
 /**
@@ -41,12 +47,15 @@ const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUns
  * for an optional attribute, but the resource's own schema takes the key
  * absent, and under `exactOptionalPropertyTypes` the two spell differently.
  */
-const definedAttributes = <A extends Record<string, unknown>>(
+function definedAttributes<A extends Record<string, unknown>>(
   attributes: A,
-): { readonly [K in keyof A]: Exclude<A[K], undefined> } =>
-  R.fromEntries(R.toEntries(attributes).filter(([, value]) => value !== undefined)) as {
-    readonly [K in keyof A]: Exclude<A[K], undefined>;
-  };
+): { readonly [K in keyof A]: Exclude<A[K], undefined> };
+// Erased: the overload names the members the filter keeps.
+function definedAttributes<V>(
+  attributes: R.ReadonlyRecord<string, V>,
+): R.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return R.filter(attributes, P.isNotUndefined);
+}
 
 /**
  * Applies a PATCH's `attributes` over the current ones. An absent member —
@@ -308,9 +317,12 @@ type LiveGroup = Layer.Layer<
   Layer.Success<typeof Middleware.layer>
 >;
 
-// SAFETY: an `HttpApi` with its identifier and groups erased; the builder
-// reads the groups and endpoints at runtime all the same.
-const erase = (api: HttpApi.Constraint): HttpApi.Top => api as HttpApi.Top;
+// An `HttpApi` with its identifier and groups erased; the builder reads the
+// groups and endpoints at runtime all the same.
+const erase = (api: HttpApi.Constraint): HttpApi.Top => {
+  assert(HttpApi.isHttpApi(api));
+  return api;
+};
 
 const liveGroup = (api: HttpApi.Constraint, group: string, handlers: LooseHandlers): LiveGroup =>
   HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(handlers));
@@ -447,7 +459,8 @@ describe("Endpoint.collection", () => {
   it("success document data is the union of the searched resources", () => {
     // the success schema decodes mixed collections, discriminated by type
     const successSchema = [...searchEndpoint.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       data: [
         {
           type: "articles",
@@ -457,14 +470,15 @@ describe("Endpoint.collection", () => {
         { type: "people", id: "9", attributes: { firstName: "John", lastName: "Doe" } },
       ],
       meta: { total: 2 },
-    }) as { readonly data: ReadonlyArray<{ readonly type: string }> };
-    expect(decoded.data.map((item) => item.type)).toEqual(["articles", "people"]);
+    });
+    expect(decoded).toMatchObject({ data: [{ type: "articles" }, { type: "people" }] });
   });
 
   it("rejects resources outside the searched union", () => {
     const successSchema = [...searchEndpoint.success][0];
+    assert(isCodec(successSchema));
     expect(() =>
-      Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+      Schema.decodeSync(successSchema)({
         data: [{ type: "comments", id: "5", attributes: { body: "Nice" } }],
         meta: { total: 1 },
       }),
@@ -472,7 +486,8 @@ describe("Endpoint.collection", () => {
   });
 
   it("query spans both resources: fieldsets for each type, include across graphs", () => {
-    const query = searchEndpoint.query as Schema.Codec<unknown, unknown>;
+    const query = searchEndpoint.query;
+    assert(isCodec(query));
     const decoded = Schema.decodeSync(query)({
       include: "author,comments.author",
       "fields[articles]": "title",
@@ -561,12 +576,12 @@ describe("relationship endpoint conventions", () => {
     // Unknown names are compile errors (test/rejected-calls.types.ts) *and*
     // descriptive construction errors.
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the construction-time check.
-      Endpoint.related(Article, "publisher" as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the construction-time check.
+      Endpoint.related(Article, "publisher"),
     ).toThrow(/Unknown relationship "publisher"/);
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the construction-time check.
-      Endpoint.getRelationship(Article, "publisher" as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the construction-time check.
+      Endpoint.getRelationship(Article, "publisher"),
     ).toThrow(/Unknown relationship "publisher"/);
   });
 
@@ -587,14 +602,15 @@ describe("relationship endpoint conventions", () => {
 describe("relationship endpoint schemas", () => {
   it("getRelationship success is a linkage document (identifiers, not resources)", () => {
     const successSchema = [...getCommentsRelationship.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       data: [{ type: "comments", id: "5" }],
-    }) as { readonly data: ReadonlyArray<{ readonly type: string; readonly id: string }> };
-    expect(decoded.data).toEqual([{ type: "comments", id: "5" }]);
+    });
+    expect(decoded).toHaveProperty("data", [{ type: "comments", id: "5" }]);
 
     // Full resource objects are not linkage
     expect(() =>
-      Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)(
+      Schema.decodeSync(successSchema)(
         { data: [{ type: "comments", id: "5", attributes: { body: "Nice" } }] },
         { onExcessProperty: "error" },
       ),
@@ -604,37 +620,38 @@ describe("relationship endpoint schemas", () => {
   it("updateRelationship payload follows the relationship kind", () => {
     // `author` is optional → payload data may be null (clearing the relationship)
     const authorPayload = [...updateAuthorRelationship.payload.values()][0].schemas[0];
-    const cleared = Schema.decodeSync(authorPayload as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(authorPayload));
+    const cleared = Schema.decodeSync(authorPayload)({
       data: null,
-    }) as {
-      readonly data: null;
-    };
-    expect(cleared.data).toBeNull();
+    });
+    expect(cleared).toHaveProperty("data", null);
 
     // `one` relationships can't be cleared
     const updateCommentAuthor = Endpoint.updateRelationship(Comment, "author");
     const commentAuthorPayload = [...updateCommentAuthor.payload.values()][0].schemas[0];
+    assert(isCodec(commentAuthorPayload));
     expect(() =>
-      Schema.decodeSync(commentAuthorPayload as Schema.Codec<unknown, unknown>)({
+      Schema.decodeSync(commentAuthorPayload)({
         data: null,
       }),
     ).toThrow();
-    const replaced = Schema.decodeSync(commentAuthorPayload as Schema.Codec<unknown, unknown>)({
+    const replaced = Schema.decodeSync(commentAuthorPayload)({
       data: { type: "people", id: "9" },
-    }) as { readonly data: { readonly id: string } };
-    expect(replaced.data.id).toBe("9");
+    });
+    expect(replaced).toHaveProperty(["data", "id"], "9");
   });
 
   it("addRelationship payload is an identifier array of the target type", () => {
     const payloadSchema = [...addCommentsRelationship.payload.values()][0].schemas[0];
-    const decoded = Schema.decodeSync(payloadSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(payloadSchema));
+    const decoded = Schema.decodeSync(payloadSchema)({
       data: [{ type: "comments", id: "12" }],
-    }) as { readonly data: ReadonlyArray<{ readonly id: string }> };
-    expect(decoded.data[0]?.id).toBe("12");
+    });
+    expect(decoded).toHaveProperty(["data", 0, "id"], "12");
 
     // Wrong target type fails
     expect(() =>
-      Schema.decodeSync(payloadSchema as Schema.Codec<unknown, unknown>)({
+      Schema.decodeSync(payloadSchema)({
         data: [{ type: "people", id: "9" }],
       }),
     ).toThrow();
@@ -670,7 +687,8 @@ describe("Endpoint.operations", () => {
 
   it("payload accepts operations across all of the given resources", () => {
     const payloadSchema = [...operationsEndpoint.payload.values()][0].schemas[0];
-    const decoded = Schema.decodeSync(payloadSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(payloadSchema));
+    const decoded = Schema.decodeSync(payloadSchema)({
       "atomic:operations": [
         {
           op: "add",
@@ -692,14 +710,15 @@ describe("Endpoint.operations", () => {
         },
         { op: "remove", ref: { type: "comments", id: "5" } },
       ],
-    }) as { readonly "atomic:operations": ReadonlyArray<unknown> };
-    expect(decoded["atomic:operations"]).toHaveLength(3);
+    });
+    expect(decoded).toHaveProperty(["atomic:operations", "length"], 3);
   });
 
   it("rejects add operations missing required (`one`) relationships", () => {
     const payloadSchema = [...operationsEndpoint.payload.values()][0].schemas[0];
+    assert(isCodec(payloadSchema));
     expect(() =>
-      Schema.decodeSync(payloadSchema as Schema.Codec<unknown, unknown>)({
+      Schema.decodeSync(payloadSchema)({
         "atomic:operations": [
           { op: "add", data: { type: "comments", attributes: { body: "No author" } } },
         ],
@@ -709,7 +728,8 @@ describe("Endpoint.operations", () => {
 
   it("success documents results as the union of the given resources", () => {
     const successSchema = [...operationsEndpoint.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       "atomic:results": [
         {
           data: {
@@ -720,11 +740,9 @@ describe("Endpoint.operations", () => {
         },
         {},
       ],
-    }) as {
-      readonly "atomic:results": ReadonlyArray<{ readonly data?: { readonly type: string } }>;
-    };
-    expect(decoded["atomic:results"][0]?.data?.type).toBe("articles");
-    expect(decoded["atomic:results"][1]?.data).toBeUndefined();
+    });
+    expect(decoded).toHaveProperty(["atomic:results", 0, "data", "type"], "articles");
+    expect(decoded).not.toHaveProperty(["atomic:results", 1, "data"]);
   });
 });
 
@@ -898,7 +916,8 @@ layer(providedArticlesLive, { buildPerTest: true })("HTTP round-trip via HttpApi
             return yield* client.articles.get({
               params: { id: Article.Id.make("1") },
               // Bypass client-side validation to test the server's response
-              query: { include: ["publisher"] } as never,
+              // @ts-expect-error: `publisher` is not an include path of articles.
+              query: { include: ["publisher"] },
             });
           }),
         ),
@@ -1186,15 +1205,15 @@ describe("Endpoint.resource / Group.resource", () => {
         endpoints: { get: { include: false } },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    const getQuery = byName.get.query as Schema.Codec<unknown, unknown>;
-    const listQuery = byName.list.query as Schema.Codec<unknown, unknown>;
+    const getQuery = byName.get.query;
+    assert(isCodec(getQuery));
+    const listQuery = byName.list.query;
+    assert(isCodec(listQuery));
     // list keeps `include`; get dropped it (the param is gone from get's query)
-    expect(
-      (Schema.decodeSync(listQuery)({ include: "author" }) as { include?: unknown }).include,
-    ).toEqual(["author"]);
-    expect(
-      (Schema.decodeSync(getQuery)({ include: "author" }) as { include?: unknown }).include,
-    ).toBeUndefined();
+    expect(Schema.decodeSync(listQuery)({ include: "author" })).toHaveProperty("include", [
+      "author",
+    ]);
+    expect(Schema.decodeSync(getQuery)({ include: "author" })).not.toHaveProperty("include");
   });
 
   it("`meta` as a function extends the resource's base meta rather than overriding it", () => {
@@ -1210,11 +1229,12 @@ describe("Endpoint.resource / Group.resource", () => {
     );
     // the list success document's meta now carries both the base `revision` and the added `total`
     const successSchema = [...byName.list.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       data: [{ type: "widgets", id: "1", attributes: { name: "Gear" } }],
       meta: { revision: 3, total: 1 },
-    }) as { readonly meta: { readonly revision: number; readonly total: number } };
-    expect(decoded.meta).toEqual({ revision: 3, total: 1 });
+    });
+    expect(decoded).toHaveProperty("meta", { revision: 3, total: 1 });
   });
 
   it("`meta` as a schema class replaces the base meta rather than being called", () => {
@@ -1228,11 +1248,12 @@ describe("Endpoint.resource / Group.resource", () => {
       ]),
     );
     const successSchema = [...byName.list.success][0];
-    const decoded = Schema.decodeSync(successSchema as Schema.Codec<unknown, unknown>)({
+    assert(isCodec(successSchema));
+    const decoded = Schema.decodeSync(successSchema)({
       data: [],
       meta: { total: 0 },
-    }) as { readonly meta: Stats };
-    expect(decoded.meta).toBeInstanceOf(Stats);
+    });
+    expect(decoded).toHaveProperty("meta", expect.any(Stats));
   });
 
   // Comment has a single `author: one(Person)` relationship → 8 endpoints.
@@ -1323,7 +1344,11 @@ describe("Endpoint.resource / Group.resource", () => {
 // payload tests above do.
 const payloadSchemaOf = (endpoint: {
   readonly payload: ReadonlyMap<string, { readonly schemas: ReadonlyArray<unknown> }>;
-}) => [...endpoint.payload.values()][0].schemas[0] as Schema.Codec<unknown, unknown>;
+}): Schema.Codec<unknown, unknown> => {
+  const schema = [...endpoint.payload.values()][0].schemas[0];
+  assert(isCodec(schema));
+  return schema;
+};
 
 describe("Endpoint.create / Endpoint.update payload override", () => {
   const envelopedCreate = {
@@ -1682,8 +1707,15 @@ describe("Endpoint.list query override", () => {
     }),
   );
 
-  const queryOf = (endpoint: Pick<HttpApiEndpoint.Top, "query">) =>
-    endpoint.query as Schema.Codec<unknown, unknown>;
+  const queryOf = (
+    endpoint: Pick<HttpApiEndpoint.Top, "query">,
+  ): Schema.Codec<unknown, unknown> => {
+    const schema = endpoint.query;
+
+    assert(isCodec(schema));
+
+    return schema;
+  };
 
   it("composes the query from the feature options when none is given (regression: unchanged default)", () => {
     const endpoint = Endpoint.list(Article, {
@@ -1858,8 +1890,13 @@ describe("HTTP round-trip with an overridden list query", () => {
 // ---------------------------------------------------------------------------
 
 describe("Endpoint include path constraints", () => {
-  const queryOf = (endpoint: Pick<HttpApiEndpoint.Top, "query">) =>
-    endpoint.query as Schema.Codec<unknown, unknown>;
+  const queryOf = (
+    endpoint: Pick<HttpApiEndpoint.Top, "query">,
+  ): Schema.Codec<unknown, unknown> => {
+    const schema = endpoint.query;
+    assert(isCodec(schema));
+    return schema;
+  };
 
   it("advertises the whole graph at depth 2 when `include: true` (regression: the default)", () => {
     const endpoint = Endpoint.get(Article, { include: true });
@@ -1949,26 +1986,14 @@ describe("Endpoint include path constraints", () => {
 // Success document override (Endpoint.get / list / create / update)
 // ---------------------------------------------------------------------------
 
-// The decoded shape these tests read: a resource whose `links.self` is under
-// test.
-interface LinkedResource {
-  readonly links: { readonly self: unknown };
-}
-
 // Reads the success schema off a constructed endpoint.
 const successSchemaOf = (endpoint: {
   readonly success: Iterable<unknown>;
-}): Schema.Codec<{ readonly data: LinkedResource }, unknown> =>
-  [...endpoint.success][0] as Schema.Codec<{ readonly data: LinkedResource }, unknown>;
-
-// …and the collection variant.
-const collectionSchemaOf = (endpoint: {
-  readonly success: Iterable<unknown>;
-}): Schema.Codec<{ readonly data: ReadonlyArray<LinkedResource> }, unknown> =>
-  [...endpoint.success][0] as Schema.Codec<
-    { readonly data: ReadonlyArray<LinkedResource> },
-    unknown
-  >;
+}): Schema.Codec<unknown, unknown> => {
+  const schema = [...endpoint.success][0];
+  assert(isCodec(schema));
+  return schema;
+};
 
 describe("primary-data success override", () => {
   // The wire variant of the resource: identical but for its link members, which
@@ -1996,14 +2021,13 @@ describe("primary-data success override", () => {
 
   it("decodes `links.self` as a URL by default (regression: unchanged without `success`)", () => {
     const decoded = Schema.decodeSync(successSchemaOf(fetchArticle))({ data: wireArticle });
-    expect(decoded.data.links.self).toBeInstanceOf(URL);
+    expect(decoded).toHaveProperty(["data", "links", "self"], expect.any(URL));
   });
 
   it("decodes `links.self` as a plain string when `success` is the wire variant", () => {
     const wire = Endpoint.get(Article, { success: WireDocument });
     const decoded = Schema.decodeSync(successSchemaOf(wire))({ data: wireArticle });
-    expect(decoded.data.links.self).toBe("https://api.example.com/articles/1");
-    expect(decoded.data.links.self).not.toBeInstanceOf(URL);
+    expect(decoded).toHaveProperty(["data", "links", "self"], "https://api.example.com/articles/1");
   });
 
   it("types the overridden success as the supplied schema, and the default as the resource document", () => {
@@ -2079,10 +2103,16 @@ describe("primary-data success override", () => {
       const decoded = Schema.decodeSync(successSchemaOf(byName[name]))({
         data: wireArticle,
       });
-      expect(decoded.data.links.self).toBe("https://api.example.com/articles/1");
+      expect(decoded).toHaveProperty(
+        ["data", "links", "self"],
+        "https://api.example.com/articles/1",
+      );
     });
-    const listed = Schema.decodeSync(collectionSchemaOf(byName.list))({ data: [wireArticle] });
-    expect(listed.data[0]?.links.self).toBe("https://api.example.com/articles/1");
+    const listed = Schema.decodeSync(successSchemaOf(byName.list))({ data: [wireArticle] });
+    expect(listed).toHaveProperty(
+      ["data", 0, "links", "self"],
+      "https://api.example.com/articles/1",
+    );
   });
 
   it("leaves Endpoint.resource's documents at the resource's own when no override is given (regression)", () => {
@@ -2097,10 +2127,10 @@ describe("primary-data success override", () => {
       const decoded = Schema.decodeSync(successSchemaOf(byName[name]))({
         data: wireArticle,
       });
-      expect(decoded.data.links.self).toBeInstanceOf(URL);
+      expect(decoded).toHaveProperty(["data", "links", "self"], expect.any(URL));
     });
-    const listed = Schema.decodeSync(collectionSchemaOf(byName.list))({ data: [wireArticle] });
-    expect(listed.data[0]?.links.self).toBeInstanceOf(URL);
+    const listed = Schema.decodeSync(successSchemaOf(byName.list))({ data: [wireArticle] });
+    expect(listed).toHaveProperty(["data", 0, "links", "self"], expect.any(URL));
   });
 
   it("threads through Group.resource, typed end to end", () => {
@@ -2544,8 +2574,15 @@ describe("Endpoint.get query override", () => {
     includeDeleted: Schema.optionalKey(Schema.Literals(["true", "false"])),
   });
 
-  const queryOf = (endpoint: Pick<HttpApiEndpoint.Top, "query">) =>
-    endpoint.query as Schema.Codec<unknown, unknown>;
+  const queryOf = (
+    endpoint: Pick<HttpApiEndpoint.Top, "query">,
+  ): Schema.Codec<unknown, unknown> => {
+    const schema = endpoint.query;
+
+    assert(isCodec(schema));
+
+    return schema;
+  };
 
   it("composes the query from the feature options when none is given (regression: unchanged default)", () => {
     const endpoint = Endpoint.get(Article, { include: true, fields: true });

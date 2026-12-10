@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Document from "./Document.js";
@@ -13,9 +13,9 @@ describe("Url", () => {
 
   it("decodes an absolute reference to a real URL", () => {
     const url = decode("https://example.com/articles/1?page[offset]=10");
-    expect(url).toBeInstanceOf(URL);
-    expect((url as URL).host).toBe("example.com");
-    expect((url as URL).pathname).toBe("/articles/1");
+    assert(url instanceof URL);
+    expect(url.host).toBe("example.com");
+    expect(url.pathname).toBe("/articles/1");
   });
 
   it("leaves a relative reference as a string", () => {

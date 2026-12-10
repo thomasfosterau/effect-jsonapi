@@ -6,7 +6,7 @@
  * object carries `links.self` the two MUST match. `Endpoint.create` attaches
  * `Middleware.CreatedLocation`, which copies that link into the header.
  */
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -75,11 +75,12 @@ const server = (options: {
   readonly handle: () => Effect.Effect<unknown>;
   readonly store?: Idempotency.Store;
 }) => {
-  // SAFETY: the handlers deliberately answer outside the endpoint's declared
-  // success type (raw responses, malformed bodies) — this harness asserts the
-  // wire, not the types — so the group is built over the erased api, whose
-  // groups and endpoints the builder reads at runtime all the same.
-  const api = options.api as HttpApi.Top;
+  // The handlers deliberately answer outside the endpoint's declared success
+  // type (raw responses, malformed bodies) — this harness asserts the wire,
+  // not the types — so the group is built over the erased api, whose groups
+  // and endpoints the builder reads at runtime all the same.
+  const api = options.api;
+  assert(HttpApi.isHttpApi(api));
   const live = liveGroup(api, "articles", { create: options.handle });
   const appLayer = HttpApiBuilder.layer(api).pipe(
     Layer.provide(live),

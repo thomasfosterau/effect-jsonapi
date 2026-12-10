@@ -48,7 +48,7 @@ const Book = Resource.make("books", {
 
 const Api = HttpApi.make("library").add(Group.make(Person, Endpoint.get(Person)));
 
-/** An `HttpClient` answering every request with one canned response. */
+/** An `HttpClient` answering every request with one canned error. */
 const canned = (status: number, body: string, contentType = MEDIA_TYPE): HttpClient.HttpClient =>
   HttpClient.make((request) =>
     Effect.succeed(
@@ -84,11 +84,10 @@ describe("Client.make({ decodeErrors: true })", () => {
       Effect.gen(function* () {
         const body = stringify(ApiError.toDocument(new ApiError.Conflict({ detail: "taken" })));
         const error = failureOf(yield* call(canned(409, body)));
-        expect(Client.isErrorResponse(error)).toBe(true);
-        const response = error as Client.ErrorResponse;
-        expect(response.status).toBe(409);
-        expect(response.message).toBe("taken");
-        expect(Option.map(response.document, (d) => d.errors[0]?.code)).toEqual(
+        assert(Client.isErrorResponse(error));
+        expect(error.status).toBe(409);
+        expect(error.message).toBe("taken");
+        expect(Option.map(error.document, (d) => d.errors[0]?.code)).toEqual(
           Option.some("conflict"),
         );
       }),
@@ -97,11 +96,10 @@ describe("Client.make({ decodeErrors: true })", () => {
   it.effect("falls back to a status message when the body carries no document", () =>
     Effect.gen(function* () {
       const error = failureOf(yield* call(canned(502, "<html>bad gateway</html>", "text/html")));
-      expect(Client.isErrorResponse(error)).toBe(true);
-      const response = error as Client.ErrorResponse;
-      expect(response.status).toBe(502);
-      expect(response.message).toBe("Request failed (502)");
-      expect(Option.isNone(response.document)).toBe(true);
+      assert(Client.isErrorResponse(error));
+      expect(error.status).toBe(502);
+      expect(error.message).toBe("Request failed (502)");
+      expect(Option.isNone(error.document)).toBe(true);
     }),
   );
 
@@ -112,7 +110,7 @@ describe("Client.make({ decodeErrors: true })", () => {
         const body = stringify(ApiError.toDocument(new ApiError.Conflict({})));
         const raw = failureOf(yield* call(canned(409, body), false));
         expect(Client.isErrorResponse(raw)).toBe(false);
-        expect((raw as { readonly _tag?: string })._tag).toBe("HttpClientError");
+        expect(raw).toHaveProperty("_tag", "HttpClientError");
         const faulty = HttpClient.make(() => Effect.die(new Boom({ message: "connection reset" })));
         const exit = yield* call(faulty);
         expect(Exit.isFailure(exit)).toBe(true);
@@ -149,8 +147,8 @@ describe("Client.make({ decodeErrors: true })", () => {
         .execute(request)
         .pipe(Effect.flatMap((response) => HttpClientResponse.filterStatusOk(response)));
       const error = failureOf(yield* Effect.exit(Client.failWithErrorResponse(effect)));
-      expect(Client.isErrorResponse(error)).toBe(true);
-      expect((error as Client.ErrorResponse).message).toBe("Not found");
+      assert(Client.isErrorResponse(error));
+      expect(error.message).toBe("Not found");
     }),
   );
 });

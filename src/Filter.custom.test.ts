@@ -62,7 +62,8 @@ describe("Filter.operator", () => {
     expect(() => Filter.operator("not a name")).toThrow(/letters, digits and _/);
     expect(() => Filter.operator("contains")).toThrow(/taken by the built-in vocabulary/);
     expect(() => Filter.operator("OR")).toThrow(/taken by the built-in vocabulary/);
-    expect(() => Filter.operator("x", { appliesTo: [] as never })).toThrow(/appliesTo names/);
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => Filter.operator("x", { appliesTo: [] })).toThrow(/appliesTo names/);
     expect(Filter.isCustomOperator(like)).toBe(true);
     expect(Filter.isCustomOperator("like")).toBe(false);
     expect(Filter.isOperator("like")).toBe(false);
@@ -136,10 +137,10 @@ describe("custom operators in the bracket grammar", () => {
     expect(encode(Filter.custom(within, "location", 1.5))).toEqual({
       "filter[location][within]": "1.5",
     });
-    expect(() => encode(Filter.custom(anyOf, "kind", "cafe" as never))).toThrow(
-      /takes a list of literals/,
-    );
-    expect(() => encode(Filter.custom(like, "rating" as "name", "x"))).toThrow(/not declared/);
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => encode(Filter.custom(anyOf, "kind", "cafe"))).toThrow(/takes a list of literals/);
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => encode(Filter.custom(like, "rating", "x"))).toThrow(/not declared/);
   });
 
   it("normalises and validates Custom nodes outside a codec", () => {

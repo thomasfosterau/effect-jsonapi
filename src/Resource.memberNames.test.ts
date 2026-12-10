@@ -193,7 +193,7 @@ describe("memberNames", () => {
       }),
     ).toThrow(/members "a" and "b" are both formatted as "a"/);
     expect(() =>
-      Resource("bad", { attributes: { a: Schema.String }, memberNames: { c: "d" } as never }),
+      Resource("bad", { attributes: { a: Schema.String }, memberNames: { c: "d" } }),
     ).toThrow(/memberNames names "c", which the resource does not declare/);
   });
 

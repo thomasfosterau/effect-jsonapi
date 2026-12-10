@@ -1319,8 +1319,8 @@ describe("Resource.extend custom id injection", () => {
   it("rejects `id` together with `inheritId: true` — at the type level and at definition time", () => {
     // a compile error too: test/rejected-calls.types.ts
     expect(() =>
-      // SAFETY: deliberately ill-typed, to reach the definition-time check.
-      extend(Account, "contradictory", { id: AdminId, inheritId: true } as never),
+      // @ts-expect-error: deliberately ill-typed, to reach the definition-time check.
+      extend(Account, "contradictory", { id: AdminId, inheritId: true }),
     ).toThrow("Resource.extend: `id` and `inheritId: true` are contradictory");
     // `inheritId: false` alongside `id` is redundant but not contradictory
     const Explicit = extend(Account, "explicit", { id: AdminId, inheritId: false });

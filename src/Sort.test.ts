@@ -1,9 +1,14 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Filter from "./Filter.js";
 import * as Sort from "./Sort.js";
+
+// `Filter.able` stamps a `Filter.Annotation` under `Filter.AnnotationId`.
+const isAnnotation = (u: unknown): u is Filter.Annotation =>
+  P.hasProperty(u, "operators") && Arr.isArray(u.operators);
 
 describe("Sort.able", () => {
   const declared = Schema.DateFromString.pipe(Sort.able());
@@ -28,8 +33,7 @@ describe("Sort.able", () => {
     Arr.forEach([filterFirst, sortFirst], (schema) => {
       const annotations = Schema.resolveAnnotations(schema);
       const filter = Option.fromUndefinedOr(annotations?.[Filter.AnnotationId]).pipe(
-        // SAFETY: `Filter.able` stamps a `Filter.Annotation` under this id.
-        Option.map((annotation) => annotation as Filter.Annotation),
+        Option.filter(isAnnotation),
       );
       expect(annotations?.[Sort.AnnotationId]).toBe(true);
       expect(Option.map(filter, (declared) => declared.operators)).toEqual(Option.some(["eq"]));

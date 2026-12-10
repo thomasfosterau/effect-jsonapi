@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
+import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -21,6 +22,11 @@ import {
 } from "./Resource.js";
 import type { Filterable, FilterableKeys, FilterOperators, SortableKeys } from "./Resource.js";
 import * as Sort from "./Sort.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
@@ -105,7 +111,8 @@ describe("Resource.filterable / Resource.sortable", () => {
   });
 
   it("rejects an attribute operator outside the closed core at definition time", () => {
-    expect(() => attribute(Schema.String, { filter: ["eq", "like" as never] })).toThrow(
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => attribute(Schema.String, { filter: ["eq", "like"] })).toThrow(
       /declares filter operator "like"; expected one of eq, ne/,
     );
   });
@@ -175,7 +182,8 @@ describe("Resource.filterable / Resource.sortable", () => {
     >();
 
     const list = Endpoint.list(Product, { sort: sortable(Product) });
-    const listQuery = list.query as Schema.Codec<unknown, unknown>;
+    const listQuery = list.query;
+    assert(isCodec(listQuery));
     expect(Schema.decodeSync(listQuery)({ sort: "priceCents" })).toEqual({
       sort: [{ field: "priceCents", direction: "asc" }],
     });
@@ -283,7 +291,8 @@ describe("Resource.filterable / Resource.sortable", () => {
         Resource("bad", {
           attributes: { title: Schema.String },
           relationships: {
-            author: Relationship.one(() => Person, { filter: ["eq", "lt" as never] }),
+            // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+            author: Relationship.one(() => Person, { filter: ["eq", "lt"] }),
           },
         }),
       ).toThrow(/Resource\.make\("bad"\): relationship "author" declares filter operator "lt"/);
@@ -443,7 +452,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       expect(decode("rating")("4.5")).toBe(4.5);
       expect(() => decode("rating")("null")).toThrow();
       expect(() => decode("rating")("")).toThrow();
-      expect(() => encode("rating")(null as never)).toThrow();
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      expect(() => encode("rating")(null)).toThrow();
       expectTypeOf(declared.rating.literal.Type).toEqualTypeOf<number>();
       expect(decode("priority")("2")).toBe(2);
       expect(() => decode("priority")("4")).toThrow();
@@ -489,7 +499,7 @@ describe("Resource.filterable / Resource.sortable", () => {
           ["price", "1250"],
         ] as const,
         ([key, input]) => {
-          expect(encode(key)(decode(key)(input) as never)).toBe(input);
+          expect(encode(key)(decode(key)(input))).toBe(input);
         },
       );
       expect(decode("count")(encode("count")(1e21))).toBe(1e21);
@@ -663,9 +673,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       const hint = (field: string) =>
         `NULL is not a filter literal for field "${field}" (use the isnull operator)`;
       const normalise = (node: Filter.Node) => () => Filter.normalise(node, fields);
-      // SAFETY: a deliberately ill-typed literal — the case under test is a tree
-      // built around the types, which the runtime must still refuse.
-      const NULL = null as never;
+      // @ts-expect-error: a deliberately ill-typed literal — the case under test is a tree built around the types, which the runtime must still refuse.
+      const NULL: never = null;
       expect(normalise(Filter.eq("title", NULL))).toThrow(hint("title"));
       expect(normalise(Filter.eq("age", NULL))).toThrow(hint("age"));
       expect(normalise(Filter.eq("rating", NULL))).toThrow(hint("rating"));
@@ -760,9 +769,8 @@ describe("Resource.filterable / Resource.sortable", () => {
 
     it("stamps only the projection config on the descriptor; the inner schema carries the declaration", () => {
       const field = attribute(Schema.Finite, { filter: ["eq"], sort: true });
-      const descriptor = Schema.resolveAnnotations(field)?.[AttributeDescriptorAnnotationId] as {
-        readonly schema: Schema.Top;
-      };
+      const descriptor = Schema.resolveAnnotations(field)?.[AttributeDescriptorAnnotationId];
+      assert(P.hasProperty(descriptor, "schema") && Schema.isSchema(descriptor.schema));
       expect(R.keys(descriptor)).toEqual(["schema", "resource", "create", "update", "clearable"]);
       expect(annotationsOf(descriptor.schema)).toEqual({
         filter: { operators: ["eq"], literal: undefined },
@@ -771,9 +779,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       // a descriptor without declarations stamps the schema untouched
       const plain = Schema.resolveAnnotations(attribute(Schema.Finite))?.[
         AttributeDescriptorAnnotationId
-      ] as {
-        readonly schema: Schema.Top;
-      };
+      ];
+      assert(P.hasProperty(plain, "schema"));
       expect(plain.schema).toBe(Schema.Finite);
     });
 
@@ -1010,7 +1017,10 @@ describe("Resource.filterable / Resource.sortable", () => {
       // narrower than the attribute: a valid value `"b"` could not be filtered on — rejected by both
       const Narrow = Schema.String.pipe(
         Schema.decodeTo(Schema.Literals(["a"]), {
-          decode: SchemaGetter.transform((s: string) => s as "a"),
+          decode: SchemaGetter.transform((s: string): "a" => {
+            assert(s === "a");
+            return s;
+          }),
           encode: SchemaGetter.transform((a: "a") => a),
         }),
       );

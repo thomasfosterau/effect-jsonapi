@@ -8,12 +8,13 @@
  * The type-level half is the `Endpoint.resource` section of
  * `test/relationship-include.types.ts`.
  */
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
@@ -28,6 +29,11 @@ import * as Middleware from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 const Revision = Resource.make("revisions", { attributes: { editedAt: Schema.String } });
 const Company = Resource.make("companies", { attributes: { name: Schema.String } });
@@ -75,10 +81,17 @@ const named = (endpoints: ReadonlyArray<HttpApiEndpoint.Top>, name: string) =>
     () => expect.unreachable(`no generated endpoint "${name}"`),
   );
 
-const successOf = (endpoint: HttpApiEndpoint.Top) =>
-  // SAFETY: every endpoint under test declares exactly one success schema, a
+const successOf = (endpoint: HttpApiEndpoint.Top): Schema.Codec<unknown, unknown> => {
+  // Every endpoint under test declares exactly one success schema, a
+
   // JSON:API document codec; decoding unknown input is what it is for.
-  [...endpoint.success][0] as Schema.Codec<unknown, unknown>;
+
+  const schema = [...endpoint.success][0];
+
+  assert(isCodec(schema));
+
+  return schema;
+};
 
 // Resource linkage as a relationship document's primary data.
 interface Identifier {
@@ -107,14 +120,10 @@ const decodesInto = (
   input: R.ReadonlyRecord<string, string>,
   key: string,
 ): boolean => {
-  // SAFETY: every endpoint under test declares a query codec.
-  const query = endpoint.query as Schema.Codec<unknown, unknown>;
+  const query = endpoint.query;
+  assert(isCodec(query));
   const decoded = Schema.decodeExit(query)(input);
-  return (
-    Exit.isSuccess(decoded) &&
-    // SAFETY: a query codec decodes to a struct.
-    R.has(decoded.value as R.ReadonlyRecord<string, unknown>, key)
-  );
+  return Exit.isSuccess(decoded) && P.hasProperty(decoded.value, key);
 };
 
 // Whether a relationship endpoint's query accepts `?include=<paths>`.

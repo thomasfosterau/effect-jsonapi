@@ -3,7 +3,7 @@
  * the service receives the resolved page as `pagination`, and the document's
  * links and `meta` are the strategy's.
  */
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,10 +40,19 @@ const comments = Arr.map(["c1", "c2", "c3"], (id) =>
 );
 
 // The items after the cursor `after` (an id), `size` of them.
-const cursorPage = <A extends { readonly id: string }>(
+// The pages `Pagination.cursor` and `Pagination.offset` decode.
+const isCursorPage = Schema.is(
+  Schema.Struct({ size: Schema.Finite, after: Schema.Option(Schema.String) }),
+);
+const isOffsetPage = Schema.is(
+  Schema.Struct({ offset: Schema.Finite, limit: Schema.Option(Schema.Finite) }),
+);
+
+const cursorPage = <A extends { readonly id: string }, Page>(
   items: ReadonlyArray<A>,
-  page: Pagination.CursorPage,
+  page: Page,
 ) => {
+  assert(isCursorPage(page), "the cursor group pages by cursor");
   const { after, size } = page;
   const start = Option.match(after, {
     onNone: () => 0,
@@ -78,18 +87,15 @@ const serve = (page: "cursor" | "offset") => {
     list: (query) =>
       Effect.succeed(
         page === "cursor"
-          ? // SAFETY: the cursor group pages with `Pagination.cursor`.
-            cursorPage(articles, query.pagination as Pagination.CursorPage)
+          ? cursorPage(articles, query.pagination)
           : (() => {
-              // SAFETY: the offset group pages with `Pagination.offset`.
-              const { offset, limit } = query.pagination as Pagination.OffsetPage;
+              assert(isOffsetPage(query.pagination), "the offset group pages by offset");
+              const { offset, limit } = query.pagination;
               const size = Option.getOrElse(limit, () => articles.length);
               return { items: articles.slice(offset, offset + size), total: articles.length };
             })(),
       ),
-    related: (_id, _relationship, query) =>
-      // SAFETY: the relationship pages with `Pagination.cursor`.
-      Effect.succeed(cursorPage(comments, query.pagination as Pagination.CursorPage)),
+    related: (_id, _relationship, query) => Effect.succeed(cursorPage(comments, query.pagination)),
     setRelationship: () => Effect.void,
     addToRelationship: () => Effect.void,
     removeFromRelationship: () => Effect.void,

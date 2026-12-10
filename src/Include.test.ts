@@ -3,7 +3,7 @@ import * as R from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import { it } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
@@ -15,6 +15,11 @@ import * as Include from "./Include.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
+
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 const Company = Resource.make("companies", {
   attributes: { name: Schema.NonEmptyString },
@@ -186,26 +191,28 @@ describe("make", () => {
   });
 
   it("rejects a key the resource has no relationship for", () => {
-    expect(() => Include.make(Article, { editor: Person } as never)).toThrow(
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => Include.make(Article, { editor: Person })).toThrow(
       /resource "articles" declares no relationship "editor"/,
     );
   });
 
   it("rejects a paginated relationship: it carries no inline linkage", () => {
-    expect(() => Include.make(Article, { revisions: Revision } as never)).toThrow(
-      /is not includable/,
-    );
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => Include.make(Article, { revisions: Revision })).toThrow(/is not includable/);
   });
 
   it("rejects a key declared against the wrong target", () => {
-    expect(() => Include.make(Article, { author: Tag } as never)).toThrow(
+    // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+    expect(() => Include.make(Article, { author: Tag })).toThrow(
       /targets "people", but the surface declares "tags"/,
     );
   });
 
   it("checks nested hops against their own target, not the root", () => {
     expect(() =>
-      Include.make(Article, { comments: Include.nested(Comment, { company: Company } as never) }),
+      // @ts-expect-error: deliberately ill-typed, to reach the runtime check.
+      Include.make(Article, { comments: Include.nested(Comment, { company: Company }) }),
     ).toThrow(/"comments.company" — resource "comments" declares no relationship "company"/);
   });
 
@@ -351,8 +358,11 @@ describe("endpoint documents", () => {
     comments: Include.nested(Comment, { author: Person }),
   });
 
-  const successOf = (endpoint: { readonly success: Iterable<unknown> }) =>
-    Schema.decodeUnknownSync([...endpoint.success][0] as Schema.Codec<unknown, unknown>);
+  const successOf = (endpoint: { readonly success: Iterable<unknown> }) => {
+    const schema = [...endpoint.success][0];
+    assert(isCodec(schema));
+    return Schema.decodeUnknownSync(schema);
+  };
 
   const article = { type: "articles", id: "1", attributes: { title: "Hello" } };
   const comment = { type: "comments", id: "c1", attributes: { body: "Nice" } };
@@ -363,10 +373,8 @@ describe("endpoint documents", () => {
     const decode = successOf(Endpoint.get(Article, { include: surface }));
     // `comments.author` hoists a Comment *and* the Person behind it: both arms
     // must be present, or the deeper one is stripped on encode.
-    const decoded = decode({ data: article, included: [comment, person] }) as {
-      readonly included: ReadonlyArray<{ readonly type: string }>;
-    };
-    expect(decoded.included.map((r) => r.type)).toEqual(["comments", "people"]);
+    const decoded = decode({ data: article, included: [comment, person] });
+    expect(decoded).toMatchObject({ included: [{ type: "comments" }, { type: "people" }] });
   });
 
   it("refuses a resource the declaration cannot hoist, though the graph can", () => {
@@ -379,19 +387,15 @@ describe("endpoint documents", () => {
 
   it("gives `list` the same union, so `get` and `list` cannot disagree", () => {
     const decode = successOf(Endpoint.list(Article, { include: surface }));
-    const decoded = decode({ data: [article], included: [comment, person] }) as {
-      readonly included: ReadonlyArray<{ readonly type: string }>;
-    };
-    expect(decoded.included.map((r) => r.type)).toEqual(["comments", "people"]);
+    const decoded = decode({ data: [article], included: [comment, person] });
+    expect(decoded).toMatchObject({ included: [{ type: "comments" }, { type: "people" }] });
     expect(() => decode({ data: [article], included: [tag] })).toThrow();
   });
 
   it("falls back to the relationship graph when `include` is a boolean", () => {
     const decode = successOf(Endpoint.get(Article, { include: true }));
-    const decoded = decode({ data: article, included: [tag] }) as {
-      readonly included: ReadonlyArray<{ readonly type: string }>;
-    };
-    expect(decoded.included.map((r) => r.type)).toEqual(["tags"]);
+    const decoded = decode({ data: article, included: [tag] });
+    expect(decoded).toMatchObject({ included: [{ type: "tags" }] });
   });
 
   it("falls back to the relationship graph for `Query.IncludeOptions`", () => {
@@ -407,10 +411,8 @@ describe("endpoint documents", () => {
     });
     const decode = successOf(Endpoint.related(Article, "comments", { include: commentSurface }));
     const company = { type: "companies", id: "co1", attributes: { name: "Acme" } };
-    const decoded = decode({ data: [comment], included: [person, company] }) as {
-      readonly included: ReadonlyArray<{ readonly type: string }>;
-    };
-    expect(decoded.included.map((r) => r.type)).toEqual(["people", "companies"]);
+    const decoded = decode({ data: [comment], included: [person, company] });
+    expect(decoded).toMatchObject({ included: [{ type: "people" }, { type: "companies" }] });
   });
 
   it("leaves a `related` endpoint without a surface on its target's graph", () => {

@@ -48,6 +48,10 @@ const comments = Group.make(
   Endpoint.update(Comment, { atomic: false }),
 );
 
+// An endpoint holds its schemas as `Schema.Top`; decoding fails at runtime
+// on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: Schema.Top): schema is Schema.Codec<unknown> => Schema.isSchema(schema);
+
 const payloadOf = (endpoint: HttpApiEndpoint.Top): Schema.Top => {
   const entry = endpoint.payload.get(MEDIA_TYPE);
   assert(entry !== undefined && "schemas" in entry, "no JSON:API payload");
@@ -55,9 +59,9 @@ const payloadOf = (endpoint: HttpApiEndpoint.Top): Schema.Top => {
 };
 
 const decodes = (group: { readonly endpoints: { readonly operations: HttpApiEndpoint.Top } }) => {
-  const decode = Schema.decodeUnknownExit(
-    payloadOf(group.endpoints.operations) as Schema.Codec<unknown>,
-  );
+  const payload = payloadOf(group.endpoints.operations);
+  assert(isCodec(payload));
+  const decode = Schema.decodeUnknownExit(payload);
   return (...operations: ReadonlyArray<unknown>) =>
     Exit.isSuccess(decode({ "atomic:operations": operations }));
 };

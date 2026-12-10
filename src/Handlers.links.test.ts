@@ -56,7 +56,8 @@ const get = async (path: string) => {
   const response = await handler(
     new Request(`http://localhost${path}`, { headers: { accept: MEDIA_TYPE } }),
   ).finally(dispose);
-  return { status: response.status, body: (await response.json()) as { data: { id: string } } };
+  const body: unknown = await response.json();
+  return { status: response.status, body };
 };
 
 const ids = ["a/b", "a?b", "a#b", "100%", "with space", "e@x.com"];
@@ -65,13 +66,13 @@ describe("relationship links survive a round trip for an id with reserved charac
   it.each(ids)("%j through relationshipLink", async (id) => {
     const response = await get(Handlers.relationshipLink("articles", id, "author"));
     expect(response.status).toBe(200);
-    expect(response.body.data.id).toBe(id);
+    expect(response.body).toHaveProperty(["data", "id"], id);
   });
 
   it.each(ids)("%j through relatedLink", async (id) => {
     const response = await get(Handlers.relatedLink("articles", id, "author"));
     expect(response.status).toBe(200);
-    expect(response.body.data.id).toBe(id);
+    expect(response.body).toHaveProperty(["data", "id"], id);
   });
 });
 

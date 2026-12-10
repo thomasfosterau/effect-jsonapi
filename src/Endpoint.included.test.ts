@@ -33,6 +33,11 @@ import * as Relationship from "./Relationship.js";
 import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
 
+// An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
+// runtime on one that needs services, so a schema is all there is to check.
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
+
 const Revision = Resource.make("revisions", { attributes: { editedAt: Schema.String } });
 const Archive = Resource.make("archives", { attributes: { label: Schema.String } });
 // Paginated: no path crosses `employer` here, at any hop.
@@ -101,10 +106,15 @@ type WireType = keyof typeof wire;
 const types: ReadonlyArray<WireType> = R.keys(wire);
 
 // An endpoint's success document schema, for decoding wire documents.
-const successOf = (endpoint: { readonly success: Iterable<Schema.Top> }) =>
-  // SAFETY: every endpoint under test declares exactly one success schema, a
+const successOf = (endpoint: {
+  readonly success: Iterable<Schema.Top>;
+}): Schema.Codec<unknown, unknown> => {
+  // Every endpoint under test declares exactly one success schema, a
   // JSON:API document codec; decoding unknown input is what it is for.
-  [...endpoint.success][0] as Schema.Codec<unknown, unknown>;
+  const schema = [...endpoint.success][0];
+  assert(isCodec(schema));
+  return schema;
+};
 
 // A wire resource object, as a document's primary data.
 interface WireResource {

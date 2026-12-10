@@ -440,7 +440,7 @@ const responseOf = (effect: Effect.Effect<unknown>) =>
       status: web.status,
       contentType: web.headers.get("content-type"),
       body: yield* Effect.tryPromise({
-        try: () => web.json() as Promise<{ errors: ReadonlyArray<{ code?: string }> }>,
+        try: () => web.json().then(Schema.decodeUnknownSync(Schema.Json)),
         catch: (cause) => new Cause.UnknownError(cause),
       }).pipe(Effect.orDie),
     };
@@ -464,7 +464,7 @@ describe("respond", () => {
       );
       expect(response.status).toBe(404);
       expect(response.contentType).toBe("application/vnd.api+json");
-      expect(response.body.errors[0]?.code).toBe("not-found");
+      expect(response.body).toHaveProperty(["errors", 0, "code"], "not-found");
     }),
   );
 
@@ -476,7 +476,7 @@ describe("respond", () => {
         ),
       );
       expect(response.status).toBe(400);
-      expect(response.body.errors[0]?.code).toBe("unsupported.include-path");
+      expect(response.body).toHaveProperty(["errors", 0, "code"], "unsupported.include-path");
     }),
   );
 
@@ -484,7 +484,7 @@ describe("respond", () => {
     Effect.gen(function* () {
       const failed = yield* responseOf(ServerErrors.respond(Effect.fail(new DbDown())));
       expect(failed.status).toBe(500);
-      expect(failed.body.errors[0]?.code).toBe("internal");
+      expect(failed.body).toHaveProperty(["errors", 0, "code"], "internal");
       const died = yield* responseOf(ServerErrors.respond(Effect.die("boom")));
       expect(died.status).toBe(500);
     }),
@@ -528,7 +528,7 @@ describe("respond", () => {
         ServerErrors.respond(Effect.fail(new ApiError.Conflict({})), { override }),
       );
       expect(overridden.status).toBe(409);
-      expect(overridden.body.errors).toEqual([
+      expect(overridden.body).toHaveProperty("errors", [
         { status: "409", code: "conflict", detail: "Someone else changed it" },
       ]);
       // a cause the override declines still reaches the catalogue

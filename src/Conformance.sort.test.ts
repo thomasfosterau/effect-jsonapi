@@ -74,9 +74,14 @@ type Scalar = string | number | boolean;
 /** An attribute's value; `Option.none()` is NULL, a wire `null` or an absent member alike. */
 type Value = Option.Option<Scalar>;
 
-const valueOf = (task: Wire, field: string): Value => {
-  const value = task.attributes[field];
-  return value === undefined || value === null ? Option.none() : Option.some(value as Scalar);
+const valueOf = <A>(task: A, field: string): Value => {
+  const value =
+    P.hasProperty(task, "attributes") && P.hasProperty(task.attributes, field)
+      ? task.attributes[field]
+      : undefined;
+  return P.isString(value) || P.isNumber(value) || P.isBoolean(value)
+    ? Option.some(value)
+    : Option.none();
 };
 
 /** UTF-8 byte order, which is code-point order (F-ORD-2). */
@@ -351,7 +356,8 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
       const reversedNullsLast = (path: string) => {
         const answer = serve(profileSorter)(path);
         if (!path.includes("sort=-")) return answer;
-        const data = (answer.body as { readonly data: ReadonlyArray<Wire> }).data;
+        assert(P.hasProperty(answer.body, "data") && Arr.isArray(answer.body.data));
+        const data = answer.body.data;
         return {
           ...answer,
           body: {

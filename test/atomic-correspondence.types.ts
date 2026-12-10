@@ -67,12 +67,11 @@ export const commentUpdate: Extract<
 >["op"] = "update";
 
 // create's `clientId: "required"` makes the comments `add`'s `data.id` required
-export const commentId: string = (
-  operation as Extract<
-    Operation,
-    { readonly op: "add"; readonly data: { readonly type: "comments" } }
-  >
-).data.id;
+declare const commentAdd: Extract<
+  Operation,
+  { readonly op: "add"; readonly data: { readonly type: "comments" } }
+>;
+export const commentId: string = commentAdd.data.id;
 
 // The endpoint declares the writes' errors
 type Errors = (typeof operations.endpoints.operations)["~Error"]["Type"];
