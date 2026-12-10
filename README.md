@@ -11,7 +11,7 @@ Type-safe, spec-compliant [JSON:API v1.1](https://jsonapi.org/format/1.1/) on [E
 pnpm add @thomasfosterau/effect-jsonapi effect
 ```
 
-`effect` (`^4.1.0`) is a peer dependency. Node.js 22 or newer.
+`effect` (`^4.2.0`) is a peer dependency. Node.js 22 or newer.
 
 ## Example
 
