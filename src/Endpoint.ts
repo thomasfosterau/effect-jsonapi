@@ -1713,7 +1713,14 @@ export const create = <
           error: wires(options?.error ?? options?.errors),
         },
       )
-        .annotate(Operation, { _tag: "create", type: resource.type })
+        .annotate(Operation, {
+          _tag: "create",
+          type: resource.type,
+          ...definedMember(
+            "clientId",
+            options?.payload === undefined ? (options?.clientId ?? false) : undefined,
+          ),
+        })
         .middleware(ContentNegotiation)
         .middleware(SchemaErrors)
         // Before `Idempotency.applied`, so inside its middleware: the recorded

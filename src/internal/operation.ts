@@ -9,7 +9,16 @@ import * as Context from "effect/Context";
 
 /** @internal */
 export type Kind =
-  | { readonly _tag: "get" | "list" | "create" | "update" | "delete"; readonly type: string }
+  | { readonly _tag: "get" | "list" | "update" | "delete"; readonly type: string }
+  | {
+      readonly _tag: "create";
+      readonly type: string;
+      /**
+       * The `clientId` policy the default payload follows; absent when the
+       * endpoint's `payload` is overridden, whose policy is its own.
+       */
+      readonly clientId?: false | "optional" | "required";
+    }
   | {
       readonly _tag:
         | "related"

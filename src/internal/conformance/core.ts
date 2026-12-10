@@ -10,6 +10,7 @@
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
+import * as EffectContext from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
@@ -44,6 +45,7 @@ import {
   linkageOf,
 } from "../linkage.js";
 import { ATOMIC_EXTENSION_URI, MEDIA_TYPE } from "../media.js";
+import { Operation } from "../operation.js";
 import { definedMember, someMember } from "../members.js";
 
 // The kit's identity and linkage over arbitrary JSON live beside the shared
@@ -311,6 +313,12 @@ export type Cardinality = "one" | "many" | "unshown";
 /** @internal */
 export interface Discovered {
   readonly group: string;
+  /**
+   * For a `create` endpoint built by `Endpoint.create` with its default
+   * payload, whether it accepts a client-generated id (its `clientId` option).
+   * `None` for every other endpoint.
+   */
+  readonly clientIdSupported: Option.Option<boolean>;
   readonly name: string;
   readonly method: string;
   readonly path: string;
@@ -499,6 +507,19 @@ const payloadSchemas = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Schema.Top
  * answers, or a relationship write endpoint's payload schemas agree it takes;
  * `"unshown"` for an endpoint of any other role.
  */
+/** Whether a create endpoint's declared `clientId` policy accepts a client-generated id. */
+const declaredClientId = (endpoint: HttpApiEndpoint.Top): Option.Option<boolean> =>
+  Option.flatMap(
+    Option.filter(EffectContext.getOption(endpoint.annotations, Operation), P.isTagged("create")),
+    (operation) =>
+      Option.map(
+        Option.fromUndefinedOr(
+          P.hasProperty(operation, "clientId") ? operation.clientId : undefined,
+        ),
+        (clientId) => clientId !== false,
+      ),
+  );
+
 const declaredCardinality = (endpoint: HttpApiEndpoint.Top, role: Role): Cardinality => {
   if (role === "relationship")
     return agreed(Array.from(endpoint.success, (success) => documentCardinality(success.ast)));
@@ -596,6 +617,7 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
       const role = atomic ? "operations" : roleOf(endpoint.method, segments);
       return {
         group,
+        clientIdSupported: declaredClientId(endpoint),
         name,
         method: endpoint.method,
         path: endpoint.path,
@@ -666,9 +688,12 @@ export interface ClientIdFixture {
    * `true` when the server accepts a client-generated id, so a create under
    * one answers 201 or 204 and a second create under the same id 409; `false`
    * when it does not, so a create under one answers 403 — and likewise for an
-   * atomic `add` under one.
+   * atomic `add` under one. Defaults to what the create endpoint declares
+   * (`Endpoint.create`'s `clientId`, through `Endpoint.resource` and
+   * `Group.resource` too); required for a create whose `payload` is
+   * overridden, which declares no policy the kit can read.
    */
-  readonly supported: boolean;
+  readonly supported?: boolean;
   /**
    * An id to create a resource under, called once per create that carries
    * one — so, where `supported` is `true`, one the server will accept and

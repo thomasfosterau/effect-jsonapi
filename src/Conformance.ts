@@ -355,8 +355,8 @@ export interface WritePayload extends Core.Payload {}
  *   as a release step, so a `cleanup` that never completes hangs the run —
  *   give one that talks to a remote store its own timeout.
  * - **`clientId`** — opts the type into the client-generated id rules
- *   ({@link ClientIdFixture}): whether the server supports a client-generated
- *   id, and an id to send. The kit never makes an id up, so without
+ *   ({@link ClientIdFixture}): an id to send, and whether the server supports
+ *   a client-generated id where its create endpoint doesn't declare it. The kit never makes an id up, so without
  *   `clientId` those rules skip naming it.
  *
  * Every member is optional, and each one gates only its own rules: a type with
@@ -437,7 +437,9 @@ export interface WriteFixture extends Core.Fixture {}
  * ([§Client-Generated IDs](https://jsonapi.org/format/1.1/#crud-creating-client-ids)).
  * The kit never makes up a client-generated id: each rule sends the one `id`
  * returns with `create`'s payload, and runs only for the case `supported`
- * declares.
+ * declares. Without `supported`, the kit reads it from the create endpoint's
+ * `clientId` option (`Endpoint.create`, `Endpoint.resource`, `Group.resource`);
+ * a create whose `payload` is overridden declares none, so give it there.
  *
  * - **`supported: true`** — `spec/status/create-client-id` creates under an
  *   `id` and wants a 201 carrying the resource under that id, or a 204 with no
