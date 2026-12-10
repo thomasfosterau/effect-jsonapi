@@ -7,6 +7,7 @@
  * only if the payload types follow the policy too.
  */
 import { describe, expect, it } from "vite-plus/test";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -17,6 +18,7 @@ import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
 import * as Handlers from "./Handlers.js";
 import { MEDIA_TYPE } from "./internal/media.js";
+import { Operation } from "./internal/operation.js";
 import * as Middleware from "./Middleware.js";
 import { layerPlatform } from "./Registry.js";
 import * as Resource from "./Resource.js";
@@ -125,5 +127,16 @@ describe("Resource.make clientId", () => {
     const refused = await add({ type: "notes", id: "n1", attributes: { text: "x" } });
     expect(refused.status).toBe(403);
     expect(refused.body.errors[0].source).toEqual({ pointer: "/atomic:operations/0/data/id" });
+  });
+
+  it("is the policy a create declares to the conformance kit", () => {
+    const declared = (endpoint: { readonly annotations: Context.Context<never> }) =>
+      Context.getOption(endpoint.annotations, Operation);
+    expect(declared(Endpoint.create(Card))).toMatchObject({
+      value: { _tag: "create", clientId: "optional" },
+    });
+    expect(declared(Endpoint.create(Card, { clientId: false }))).toMatchObject({
+      value: { clientId: false },
+    });
   });
 });

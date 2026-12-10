@@ -1723,7 +1723,9 @@ export const create = <
           type: resource.type,
           ...definedMember(
             "clientId",
-            options?.payload === undefined ? (options?.clientId ?? false) : undefined,
+            options?.payload === undefined
+              ? (options?.clientId ?? resource.clientId ?? false)
+              : undefined,
           ),
         })
         .middleware(ContentNegotiation)
