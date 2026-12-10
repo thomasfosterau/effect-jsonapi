@@ -197,7 +197,7 @@ type WriteRole = "create" | "update" | "delete" | "relationshipWrite";
  * @internal
  */
 export interface ClientId {
-  readonly supported: boolean;
+  readonly supported: Option.Option<boolean>;
   readonly id: () => string;
 }
 
@@ -226,7 +226,7 @@ const usableFixture = (key: string, fixture: Fixture): Result.Result<Usable, str
           (cleanup) => (id: string) => cleanup.call(fixture, id),
         ),
         clientId: Option.map(Option.fromUndefinedOr(fixture.clientId), (clientId) => ({
-          supported: clientId.supported,
+          supported: Option.fromUndefinedOr(clientId.supported),
           id: () => clientId.id(),
         })),
       }),
@@ -842,15 +842,32 @@ export const buildClientId = (
         `no client-generated id for "${target.key}" — pass writes["${target.key}"].clientId`,
       ),
     onSome: (clientId) =>
-      clientId.supported === supported
-        ? Result.try({
-            try: clientId.id,
-            catch: (error) => `writes["${target.key}"].clientId.id threw: ${renderThrown(error)}`,
-          })
-        : Result.fail(
-            `writes["${target.key}"].clientId declares client-generated ids ${clientId.supported ? "supported" : "unsupported"}, and this rule probes a server that ${supported ? "supports" : "does not support"} them`,
-          ),
+      Option.match(
+        Option.orElse(clientId.supported, () => target.createEndpoint.clientIdSupported),
+        {
+          onNone: () =>
+            Result.fail(
+              `${target.createEndpoint.method} ${target.createEndpoint.path} overrides its payload, so it declares no client-generated id policy — pass writes["${target.key}"].clientId.supported`,
+            ),
+          onSome: (declared) =>
+            declared === supported
+              ? Result.try({
+                  try: clientId.id,
+                  catch: (error) =>
+                    `writes["${target.key}"].clientId.id threw: ${renderThrown(error)}`,
+                })
+              : Result.fail(
+                  `${declaredBy(target, clientId)} client-generated ids ${declared ? "supported" : "unsupported"}, and this rule probes a server that ${supported ? "supports" : "does not support"} them`,
+                ),
+        },
+      ),
   });
+
+/** Who declared a target's client-generated id policy: its fixture, or its create endpoint. */
+const declaredBy = (target: WriteTarget, clientId: ClientId): string =>
+  Option.isSome(clientId.supported)
+    ? `writes["${target.key}"].clientId declares`
+    : `${target.createEndpoint.method} ${target.createEndpoint.path}'s \`clientId\` declares`;
 
 /**
  * Creates through the target's own create endpoint as {@link viaCreateEndpoint}

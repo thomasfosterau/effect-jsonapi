@@ -11590,6 +11590,58 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
       }),
   );
 
+  it.effect(
+    "reads `supported` from the create endpoint's `clientId` when the fixture omits it",
+    () =>
+      Effect.gen(function* () {
+        const accepting = HttpApi.make("accepting").add(
+          Group.make(Post, Endpoint.get(Post), Endpoint.create(Post, { clientId: "optional" })),
+        );
+        const id = () => `client-${++sequence}`;
+        const { report } = yield* run({}, { id }, undefined, verifyOver(accepting));
+        expect(
+          tags(report, [
+            "spec/status/create-client-id",
+            "spec/status/create-conflict-id",
+            "spec/status/create-client-id-unsupported",
+          ]),
+        ).toEqual(["Passed", "Passed", "Skipped"]);
+        // `Endpoint.create(Post)` declares `clientId: false`, so the kit probes for the 403.
+        const refusing = yield* run({ clientIds: "unsupported" }, { id });
+        expect(
+          tags(refusing.report, [
+            "spec/status/create-client-id",
+            "spec/status/create-client-id-unsupported",
+          ]),
+        ).toEqual(["Skipped", "Passed"]);
+        expect(outcomeFor(refusing.report, "spec/status/create-client-id")).toMatchObject({
+          reason: expect.stringContaining("POST /posts's `clientId` declares"),
+        });
+      }),
+  );
+
+  it.effect("asks for `supported` when the create endpoint overrides its payload", () =>
+    Effect.gen(function* () {
+      const handBuilt = HttpApi.make("handBuilt").add(
+        Group.make(
+          Post,
+          Endpoint.get(Post),
+          Endpoint.create(Post, { payload: Resource.clientIdPayload(Post) }),
+        ),
+      );
+      const { report } = yield* run(
+        {},
+        { id: () => `client-${++sequence}` },
+        undefined,
+        verifyOver(handBuilt),
+      );
+      expect(outcomeFor(report, "spec/status/create-client-id")).toMatchObject({
+        _tag: "Skipped",
+        reason: expect.stringContaining('pass writes["posts"].clientId.supported'),
+      });
+    }),
+  );
+
   it.effect("passes a 204 to a create under a client id, and cleans up under the id it sent", () =>
     Effect.gen(function* () {
       const { report, posts, writes } = yield* run({ noContent: true });
