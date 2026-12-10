@@ -82,7 +82,6 @@ import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Types from "effect/Types";
-import type { HttpMethod } from "effect/http";
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import { AnyMeta, CollectionDocument, DataDocument, LinkageDocument, wire } from "./Document.js";
@@ -152,6 +151,13 @@ import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
 import { make as endpoint } from "./internal/endpoint.js";
+import type {
+  ToJsonCodec,
+  ToPayloadCodec,
+  ToSchema,
+  ToStringTreeCodec,
+  ToSuccessCodec,
+} from "./internal/endpoint.js";
 import { EndpointExtensions } from "./internal/extensions.js";
 import {
   EndpointPaging,
@@ -277,28 +283,21 @@ export interface AtomicOption<Atomic extends boolean = boolean> {
 
 // Marks an endpoint with its atomic operation: the annotation
 // `Group.operations` reads, and the type-only member its type reads.
-const corresponding = <
-  E extends HttpApiEndpoint.Top,
-  Atomic extends boolean,
-  C extends AtomicCorrespondence,
->(
-  built: E,
-  options: AtomicOption<Atomic> & {
+// The marker is type-only: each constructor's overload names it.
+const corresponding = (
+  built: HttpApiEndpoint.Top,
+  options: AtomicOption & {
     readonly error?: ErrorOption;
     readonly errors?: ErrorOption;
   } = {},
-  correspondence: C,
-): Corresponding<E, Atomic, C> =>
-  // SAFETY: `annotate` returns the same endpoint with one more annotation;
-  // the marker it gains is a type-only optional member.
-  cast<HttpApiEndpoint.Top, Corresponding<E, Atomic, C>>(
-    options.atomic === false
-      ? built
-      : built.annotate(AtomicOperation, {
-          ...correspondence,
-          errors: Arr.ensure(options.error ?? options.errors ?? []),
-        }),
-  );
+  correspondence: AtomicCorrespondence,
+): HttpApiEndpoint.Top =>
+  options.atomic === false
+    ? built
+    : built.annotate(AtomicOperation, {
+        ...correspondence,
+        errors: Arr.ensure(options.error ?? options.errors ?? []),
+      });
 
 // Resolves an `Override`: the default when absent, a function of it, or the
 // replacement. A schema class is a function too, so a schema is checked first.
@@ -327,8 +326,8 @@ const override = <Derived, S>(
  */
 export type Responses = Schema.Top | ReadonlyArray<Schema.Top>;
 
-const served = <S extends Responses>(
-  success: S,
+const served = (
+  success: Responses,
   profiles: ReadonlyArray<string>,
   status?: number,
   serve: (
@@ -336,9 +335,9 @@ const served = <S extends Responses>(
     profiles: ReadonlyArray<string>,
     status?: number,
   ) => Schema.Top = asJsonApiProfiled,
-): S =>
-  // SAFETY: annotating a schema with its media type and status keeps its type.
-  (Arr.isArray(success) ? success : serve(success as Schema.Top, profiles, status)) as S;
+): Responses =>
+  // Annotating a schema with its media type and status keeps its type.
+  Schema.isSchema(success) ? serve(success, profiles, status) : success;
 
 /**
  * The response and request options of the relationship write endpoints
@@ -416,7 +415,7 @@ type RelationshipWriteQuery<Res extends Any, Name extends string, Include, Field
 
 const relationshipWriteQuery = (
   reading: {
-    readonly base: unknown;
+    readonly base: Any;
     readonly includable: Option.Option<ReadonlyArray<string>>;
     readonly surface: Option.Option<IncludeArgument>;
     readonly fieldsetNames: ReadonlyArray<string>;
@@ -424,15 +423,12 @@ const relationshipWriteQuery = (
   fields = false,
 ): Option.Option<Schema.Top> =>
   Option.map(reading.includable, (paths) =>
-    // SAFETY: the options are those `getRelationship` builds its query with.
-    Query.schema(
-      reading.base as never,
-      {
-        include: Option.getOrElse(reading.surface, (): IncludeArgument => ({ paths })),
-        fields: fields ? reading.fieldsetNames : false,
-        sort: false,
-      } as never,
-    ),
+    // The options `getRelationship` builds its query with.
+    Query.schema(reading.base, {
+      include: Option.getOrElse(reading.surface, (): IncludeArgument => ({ paths })),
+      fields: fields ? reading.fieldsetNames : false,
+      sort: false,
+    }),
   );
 
 /**
@@ -474,71 +470,54 @@ export type HeadersWith<Idem extends Idempotency.Option, Headers extends Schema.
         ([Idem] extends [false] ? Record<never, never> : Idempotency.HeadersFor<Idem>["fields"])
     >;
 
-const withParams = <
-  const Derived extends Schema.Struct.Fields,
-  Params extends Schema.Struct.Fields = Record<never, never>,
->(
-  derived: Derived,
-  options?: { readonly params?: Params },
-): ParamsWith<Derived, Params> =>
-  // The struct of both field sets, the derived ones last: what `ParamsWith` names.
-  cast<Schema.Top, ParamsWith<Derived, Params>>(Schema.Struct({ ...options?.params, ...derived }));
+// Both field sets in one struct, the derived ones last: what `ParamsWith` names.
+const withParams = (
+  derived: Schema.Struct.Fields,
+  options?: { readonly params?: Schema.Struct.Fields },
+): Schema.Top => Schema.Struct({ ...options?.params, ...derived });
 
 // The given fields, when there are any.
 const someFields = (fields?: Schema.Struct.Fields): Option.Option<Schema.Struct.Fields> =>
   Option.filter(Option.fromUndefinedOr(fields), (given) => !R.isEmptyRecord(given));
 
-const extraParams = <Params extends Schema.Struct.Fields = Record<never, never>>(options?: {
-  readonly params?: Params;
-}): ExtraParams<Params> =>
-  // No struct where no field is given: the `never` `ExtraParams` names.
-  Option.getOrUndefined(
-    Option.map(someFields(options?.params), (given) => Schema.Struct(given)),
-  ) as ExtraParams<Params>;
+// No struct where no field is given: the `never` `ExtraParams` names.
+const extraParams = (options?: {
+  readonly params?: Schema.Struct.Fields;
+}): Option.Option<Schema.Top> =>
+  Option.map(someFields(options?.params), (given) => Schema.Struct(given));
 
-const withHeaders = <
-  Idem extends Idempotency.Option = false,
-  Headers extends Schema.Struct.Fields = Record<never, never>,
->(options?: {
-  readonly idempotency?: Idem;
-  readonly headers?: Headers;
-}): HeadersWith<Idem, Headers> => {
+// The idempotency struct alone, or both field sets in one struct, as
+// `HeadersWith` names; no struct where neither is given.
+const withHeaders = (options?: {
+  readonly idempotency?: Idempotency.Option;
+  readonly headers?: Schema.Struct.Fields;
+}): Option.Option<Schema.Top> => {
   const idem = Idempotency.headersFor(options?.idempotency);
-  // The idempotency struct alone, or both field sets in one struct, as
-  // `HeadersWith` names; no struct where neither is given.
-  return Option.getOrUndefined(
-    Option.match(someFields(options?.headers), {
-      onNone: () => idem,
-      onSome: (given) =>
-        Option.some(
-          Schema.Struct({
-            ...given,
-            ...Option.match(idem, {
-              onNone: () => ({}),
-              onSome: (schema) =>
-                cast<Schema.Top, Schema.Struct<Schema.Struct.Fields>>(schema).fields,
-            }),
+  return Option.match(someFields(options?.headers), {
+    onNone: () => idem,
+    onSome: (given) =>
+      Option.some(
+        Schema.Struct({
+          ...given,
+          ...Option.match(idem, {
+            onNone: () => ({}),
+            onSome: (schema) => schema.fields,
           }),
-        ),
-    }),
-  ) as HeadersWith<Idem, Headers>;
+        }),
+      ),
+  });
 };
 
-const wires = <const Errors extends ErrorOption, Page extends PageOption = never>(
-  errors?: Errors,
-  page?: Page,
-): ReadonlyArray<Wires<Errors> | Wires<PageErrorsOf<Page>>> => {
+// The declared errors, then the strategy's.
+const wires = (errors?: ErrorOption, page?: PageOption): ReadonlyArray<Schema.Top> => {
   const declared: ReadonlyArray<ErrorClass> = Arr.ensure(errors ?? []);
   const paged = Option.match(Option.fromUndefinedOr(page), {
     onNone: () => [],
     onSome: pageErrors,
   });
-  // The declared errors, then the strategy's.
-  return cast<ReadonlyArray<Schema.Top>, ReadonlyArray<Wires<Errors> | Wires<PageErrorsOf<Page>>>>(
-    Arr.appendAll(
-      declared,
-      paged.filter((error) => !declared.includes(error)),
-    ),
+  return Arr.appendAll(
+    declared,
+    paged.filter((error) => !declared.includes(error)),
   );
 };
 
@@ -572,11 +551,13 @@ const identifierOr = (
   options?: { readonly identifier?: string; readonly name?: string },
 ): string => options?.identifier ?? options?.name ?? fallback;
 
-const identifierOf = <Name extends string>(options: IdentifiedBy<Name>): Name =>
-  "identifier" in options && options.identifier !== undefined
-    ? options.identifier
-    : // SAFETY: the union requires one of the two; `identifier` is absent here.
-      (options.name as Name);
+const identifierOf = (options: IdentifiedBy<string>): string => {
+  const identifier = options.identifier ?? options.name;
+  // The union requires one of the two; a call from untyped code may give neither.
+  if (identifier === undefined)
+    throw declarationError("Endpoint.collection: `identifier` is required");
+  return identifier;
+};
 
 /**
  * Options common to all endpoint constructors.
@@ -662,18 +643,21 @@ const profilesOf = (options?: {
     : [Idempotency.PROFILE_URI]),
 ];
 
+// A resource read as any resource, so a schema built over it is erased too.
+const asAny = (resource: Any): Any => resource;
+
 const queryConfig = (options?: {
-  readonly include?: boolean | { readonly paths?: ReadonlyArray<string>; readonly depth?: number };
+  readonly include?: IncludeArgument;
   readonly fields?: boolean;
   readonly sort?: boolean | ReadonlyArray<string>;
   readonly page?: PageOption;
   readonly filter?: Query.FilterOption;
-}) => ({
+}): Query.Options<Any> => ({
   include: options?.include ?? false,
   fields: options?.fields === true,
   sort: options?.sort ?? false,
-  page: options?.page,
-  filter: options?.filter,
+  ...definedMember("page", options?.page),
+  ...definedMember("filter", options?.filter),
 });
 
 // The `included` union a read endpoint's default document carries: the union a
@@ -858,6 +842,68 @@ interface DocumentSource extends ResourceStruct {
   collection(options: { readonly meta?: Schema.Top; readonly included?: Schema.Top }): Schema.Top;
 }
 
+// The options the read constructors' implementations read, with every type
+// parameter erased.
+interface ErasedReadOptions {
+  readonly identifier?: string;
+  readonly name?: string;
+  readonly path?: `/${string}`;
+  readonly params?: Schema.Struct.Fields;
+  readonly headers?: Schema.Struct.Fields;
+  readonly error?: ErrorOption;
+  readonly errors?: ErrorOption;
+  readonly profiles?: ReadonlyArray<string>;
+  readonly include?: IncludeArgument;
+  readonly fields?: boolean;
+  readonly sort?: boolean | ReadonlyArray<string>;
+  readonly page?: PageOption;
+  readonly filter?: Query.FilterOption;
+  readonly meta?: Schema.Top;
+  readonly query?: Override<Schema.Top, Schema.Top>;
+  readonly success?: Override<Schema.Top, Schema.Top>;
+}
+
+// The options the write constructors' implementations read, with every type
+// parameter erased.
+interface ErasedWriteOptions extends Omit<ErasedReadOptions, "query" | "success">, AtomicOption {
+  readonly query?: Override<Schema.Top, Schema.Top>;
+  readonly success?: Override<Schema.Top, Responses>;
+  readonly payload?: Override<Schema.Top, Schema.Top>;
+  readonly payloadMediaType?: string;
+  readonly status?: number;
+  readonly idempotency?: Idempotency.Option;
+  readonly clientId?: false | ClientIdPresence;
+}
+
+// What `create` reads of its resource at runtime.
+interface CreateSource extends DocumentSource {
+  readonly clientId?: false | ClientIdPresence;
+  readonly createPayload: Schema.Struct<{ readonly data: Schema.Struct<Schema.Struct.Fields> }>;
+}
+
+// The options `collection` reads, with every type parameter erased.
+type ErasedCollectionOptions = IdentifiedBy<string> &
+  Omit<ErasedReadOptions, "identifier" | "name" | "path"> & { readonly path: `/${string}` };
+
+// The options the relationship endpoints' implementations read, with every
+// type parameter erased.
+interface ErasedRelationshipOptions extends Omit<ErasedWriteOptions, "success"> {
+  readonly success?: Responses;
+}
+
+// The options the action constructors' implementations read, with every type
+// parameter erased.
+interface ErasedActionOptions extends Omit<ErasedRelationshipOptions, "query" | "payload"> {
+  readonly method?: ActionMethod;
+  readonly query?: Schema.Top;
+  readonly payload?: Schema.Top;
+}
+
+// The options `operations` reads, with every type parameter erased.
+interface ErasedOperationsOptions extends Omit<ErasedRelationshipOptions, "payload"> {
+  readonly payload?: Schema.Top;
+}
+
 // ---------------------------------------------------------------------------
 // get — GET /<type>/:id
 // ---------------------------------------------------------------------------
@@ -906,7 +952,7 @@ type DefaultWriteQuery<
 interface WriteQueryOptions {
   readonly include?: IncludeArgument;
   readonly fields?: boolean;
-  readonly query?: Override<never, Schema.Top>;
+  readonly query?: Override<Schema.Top, Schema.Top>;
 }
 
 const writeQuery = (resource: Any, options?: WriteQueryOptions): Option.Option<Schema.Top> => {
@@ -915,14 +961,7 @@ const writeQuery = (resource: Any, options?: WriteQueryOptions): Option.Option<S
     (options?.include !== undefined && options.include !== false) || options?.fields === true;
   return Option.isNone(query) && !declares
     ? Option.none()
-    : Option.some(
-        override(
-          query,
-          () =>
-            // SAFETY: the options are a write's `include` / `fields`, which `get` takes too.
-            Query.schema(resource as never, queryConfig(options) as never) as never,
-        ),
-      );
+    : Option.some(override(query, () => Query.schema(resource, queryConfig(options))));
 };
 
 /**
@@ -1012,7 +1051,7 @@ const writeQuery = (resource: Any, options?: WriteQueryOptions): Option.Option<S
  * @since 0.1.0
  * @category constructors
  */
-export const get = <
+export function get<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -1101,39 +1140,39 @@ export const get = <
       Success
     >;
   },
-) =>
-  endpoint("GET")(
-    identifierOr("get", options) as Name,
-    (options?.path ?? `/${resource.type}/:id`) as Path,
-    {
-      headers: withHeaders(options),
-      params: withParams({ id: resource.Id }, options),
-      query: override(Option.fromUndefinedOr(options?.query), () =>
-        Query.schema(
-          resource,
-          queryConfig(options) as {
-            readonly include: Include;
-            readonly fields: Fields;
-            readonly sort: false;
-            readonly page: never;
-            readonly filter: never;
-          },
-        ),
-      ) as QuerySchema,
-      success: asJsonApiProfiled(
-        override(
-          Option.fromUndefinedOr(options?.success),
-          () => defaultDocument(resource, "document", options) as never,
-        ) as Success,
-        profilesOf(options),
+): HttpApiEndpoint.HttpApiEndpoint<
+  Name,
+  "GET",
+  Path,
+  Schema.toCodecStringTree<ParamsWith<{ readonly id: IdSchema }, Params>>,
+  ToStringTreeCodec<QuerySchema>,
+  never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  ToSuccessCodec<Success["Rebuild"] | Success["Rebuild"]["Rebuild"]>,
+  ToJsonCodec<Wires<Errors>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function get(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
+  return endpoint("GET")(identifierOr("get", options), options?.path ?? `/${resource.type}/:id`, {
+    ...someMember("headers", withHeaders(options)),
+    params: withParams({ id: resource.Id }, options),
+    query: override(Option.fromUndefinedOr(options?.query), () =>
+      Query.schema(asAny(resource), queryConfig(options)),
+    ),
+    success: asJsonApiProfiled(
+      override(Option.fromUndefinedOr(options?.success), () =>
+        defaultDocument(resource, "document", options),
       ),
-      error: wires(options?.error ?? options?.errors),
-    },
-  )
+      profilesOf(options),
+    ),
+    error: wires(options?.error ?? options?.errors),
+  })
     .annotate(LinkRoutes, resourceSelf(resource.type))
     .annotate(Operation, { _tag: "get", type: resource.type })
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
+}
 
 // ---------------------------------------------------------------------------
 // list — GET /<type>
@@ -1246,7 +1285,7 @@ type DefaultListQuery<
  * @since 0.1.0
  * @category constructors
  */
-export const list = <
+export function list<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -1363,39 +1402,39 @@ export const list = <
       Success
     >;
   },
-) =>
-  endpoint("GET")(
-    identifierOr("list", options) as Name,
-    (options?.path ?? `/${resource.type}`) as Path,
-    {
-      params: extraParams(options),
-      headers: withHeaders(options),
-      query: override(Option.fromUndefinedOr(options?.query), () =>
-        Query.schema(
-          resource,
-          queryConfig(options) as {
-            readonly include: Include;
-            readonly fields: Fields;
-            readonly sort: Sort;
-            readonly page: PageFields;
-            readonly filter: FilterFields;
-          },
-        ),
-      ) as QuerySchema,
-      success: asJsonApiProfiled(
-        override(
-          Option.fromUndefinedOr(options?.success),
-          () => defaultDocument(resource, "collection", options) as never,
-        ) as Success,
-        profilesOf(options),
+): HttpApiEndpoint.HttpApiEndpoint<
+  Name,
+  "GET",
+  Path,
+  ToStringTreeCodec<ExtraParams<Params>>,
+  ToStringTreeCodec<QuerySchema>,
+  never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  ToSuccessCodec<Success["Rebuild"] | Success["Rebuild"]["Rebuild"]>,
+  ToJsonCodec<Wires<Errors> | Wires<PageErrorsOf<PageFields>>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function list(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
+  return endpoint("GET")(identifierOr("list", options), options?.path ?? `/${resource.type}`, {
+    ...someMember("params", extraParams(options)),
+    ...someMember("headers", withHeaders(options)),
+    query: override(Option.fromUndefinedOr(options?.query), () =>
+      Query.schema(asAny(resource), queryConfig(options)),
+    ),
+    success: asJsonApiProfiled(
+      override(Option.fromUndefinedOr(options?.success), () =>
+        defaultDocument(resource, "collection", options),
       ),
-      error: wires(options?.error ?? options?.errors, options?.page),
-    },
-  )
+      profilesOf(options),
+    ),
+    error: wires(options?.error ?? options?.errors, options?.page),
+  })
     .annotate(Operation, { _tag: "list", type: resource.type })
     .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
+}
 
 // ---------------------------------------------------------------------------
 // create — POST /<type>
@@ -1543,7 +1582,7 @@ const defaultCreatePayload = (
  * @since 0.1.0
  * @category constructors
  */
-export const create = <
+export function create<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -1682,42 +1721,52 @@ export const create = <
        */
       readonly idempotency?: Idem;
     },
-) =>
-  corresponding(
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      Name,
+      "POST",
+      Path,
+      ToStringTreeCodec<ExtraParams<Params>>,
+      ToStringTreeCodec<QuerySchema>,
+      ToPayloadCodec<ToSchema<Payload["Rebuild"]>>,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | CreatedLocation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "add";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>;
+    clientId: ClientId;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+export function create(resource: CreateSource, options?: ErasedWriteOptions): HttpApiEndpoint.Top {
+  return corresponding(
     Idempotency.applied(
-      endpoint("POST")(
-        identifierOr("create", options) as Name,
-        (options?.path ?? `/${resource.type}`) as Path,
-        {
-          params: extraParams(options),
-          // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-          query: Option.getOrUndefined(
-            writeQuery(resource, options as WriteQueryOptions),
-          ) as QuerySchema,
-          headers: withHeaders(options),
-          payload: asMediaType(
-            override(
-              Option.fromUndefinedOr(options?.payload),
-              () =>
-                // SAFETY: `defaultCreatePayload` builds the schema `DefaultCreatePayload` names.
-                defaultCreatePayload(
-                  resource,
-                  options?.clientId ?? resource.clientId ?? false,
-                ) as never,
-            ) as Payload,
-            options?.payloadMediaType ?? MEDIA_TYPE,
+      endpoint("POST")(identifierOr("create", options), options?.path ?? `/${resource.type}`, {
+        ...someMember("params", extraParams(options)),
+        ...someMember("query", writeQuery(resource, options)),
+        ...someMember("headers", withHeaders(options)),
+        payload: asMediaType(
+          override(Option.fromUndefinedOr(options?.payload), () =>
+            defaultCreatePayload(resource, options?.clientId ?? resource.clientId ?? false),
           ),
-          success: served(
-            override(
-              Option.fromUndefinedOr(options?.success),
-              () => defaultDocument(resource, "document", options) as never,
-            ) as Success,
-            profilesOf(options),
-            options?.status ?? 201,
+          options?.payloadMediaType ?? MEDIA_TYPE,
+        ),
+        success: served(
+          override(Option.fromUndefinedOr(options?.success), () =>
+            defaultDocument(resource, "document", options),
           ),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
+          profilesOf(options),
+          options?.status ?? 201,
+        ),
+        error: wires(options?.error ?? options?.errors),
+      })
         .annotate(Operation, {
           _tag: "create",
           type: resource.type,
@@ -1741,10 +1790,10 @@ export const create = <
     {
       op: "add",
       resource,
-      // SAFETY: `ClientId` defaults to the resource's own policy, which `clientId` carries.
-      clientId: (options?.clientId ?? resource.clientId) as ClientId,
+      clientId: options?.clientId ?? resource.clientId ?? false,
     },
   );
+}
 
 // ---------------------------------------------------------------------------
 // update — PATCH /<type>/:id
@@ -1812,7 +1861,7 @@ export const create = <
  * @since 0.1.0
  * @category constructors
  */
-export const update = <
+export function update<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -1936,37 +1985,59 @@ export const update = <
        */
       readonly idempotency?: Idem;
     },
-) =>
-  corresponding(
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      Name,
+      "PATCH",
+      Path,
+      Schema.toCodecStringTree<
+        ParamsWith<
+          {
+            readonly id: IdSchema;
+          },
+          Params
+        >
+      >,
+      ToStringTreeCodec<QuerySchema>,
+      ToPayloadCodec<ToSchema<Payload["Rebuild"]>>,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "update";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+export function update(
+  resource: DocumentSource & { readonly updatePayload: Schema.Top },
+  options?: ErasedWriteOptions,
+): HttpApiEndpoint.Top {
+  return corresponding(
     Idempotency.applied(
-      endpoint("PATCH")(
-        identifierOr("update", options) as Name,
-        (options?.path ?? `/${resource.type}/:id`) as Path,
-        {
-          params: withParams({ id: resource.Id }, options),
-          // SAFETY: the options' `include` / `fields` / `query` are those `WriteQueryOptions` names.
-          query: Option.getOrUndefined(
-            writeQuery(resource, options as WriteQueryOptions),
-          ) as QuerySchema,
-          headers: withHeaders(options),
-          payload: asMediaType(
-            override(
-              Option.fromUndefinedOr(options?.payload),
-              () => resource.updatePayload,
-            ) as Payload,
-            options?.payloadMediaType ?? MEDIA_TYPE,
+      endpoint("PATCH")(identifierOr("update", options), options?.path ?? `/${resource.type}/:id`, {
+        params: withParams({ id: resource.Id }, options),
+        ...someMember("query", writeQuery(resource, options)),
+        ...someMember("headers", withHeaders(options)),
+        payload: asMediaType(
+          override(Option.fromUndefinedOr(options?.payload), () => resource.updatePayload),
+          options?.payloadMediaType ?? MEDIA_TYPE,
+        ),
+        success: served(
+          override(Option.fromUndefinedOr(options?.success), () =>
+            defaultDocument(resource, "document", options),
           ),
-          success: served(
-            override(
-              Option.fromUndefinedOr(options?.success),
-              () => defaultDocument(resource, "document", options) as never,
-            ) as Success,
-            profilesOf(options),
-            options?.status,
-          ),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
+          profilesOf(options),
+          options?.status,
+        ),
+        error: wires(options?.error ?? options?.errors),
+      })
         .annotate(Operation, { _tag: "update", type: resource.type })
         .middleware(ContentNegotiation)
         .middleware(SchemaErrors)
@@ -1982,6 +2053,7 @@ export const update = <
     options,
     { op: "update", resource },
   );
+}
 
 // ---------------------------------------------------------------------------
 // delete — DELETE /<type>/:id
@@ -2051,7 +2123,7 @@ const noContentSuccess = (
  * @since 0.1.0
  * @category constructors
  */
-const deleteEndpoint = <
+function deleteEndpoint<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -2092,20 +2164,53 @@ const deleteEndpoint = <
        */
       readonly idempotency?: Idem;
     },
-) =>
-  corresponding(
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      Name,
+      "DELETE",
+      Path,
+      Schema.toCodecStringTree<
+        ParamsWith<
+          {
+            readonly id: IdSchema;
+          },
+          Params
+        >
+      >,
+      never,
+      never,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "remove";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+function deleteEndpoint(
+  resource: DocumentSource,
+  options?: Omit<ErasedWriteOptions, "success"> & { readonly success?: Responses },
+): HttpApiEndpoint.Top {
+  return corresponding(
     Idempotency.applied(
       endpoint("DELETE")(
-        identifierOr("delete", options) as Name,
-        (options?.path ?? `/${resource.type}/:id`) as Path,
+        identifierOr("delete", options),
+        options?.path ?? `/${resource.type}/:id`,
         {
           params: withParams({ id: resource.Id }, options),
-          headers: withHeaders(options),
+          ...someMember("headers", withHeaders(options)),
           success: noContentSuccess(
             Option.fromUndefinedOr(options?.success),
             profilesOf(options),
             options?.status,
-          ) as Success,
+          ),
           error: wires(options?.error ?? options?.errors),
         },
       )
@@ -2117,6 +2222,7 @@ const deleteEndpoint = <
     options,
     { op: "remove", resource },
   );
+}
 
 export type {
   /**
@@ -2302,7 +2408,7 @@ const membersDocumentParts = (
   };
 };
 
-// The runtime document of `collection`. The cast at its use is sound: every
+// The runtime document of `collection`, as `collection`'s overload names it: every
 // non-`paginated` direct target of every member of `Resources` (what
 // `directTargets` returns) is, by construction, a member of
 // `IncludedResources<..., false>`, every resource an include path reaches one of
@@ -2381,7 +2487,7 @@ const collectionDocument = (
  * @since 0.1.0
  * @category constructors
  */
-export const collection = <
+export function collection<
   const Resources extends ReadonlyArray<Any>,
   const Name extends string,
   const Path extends `/${string}`,
@@ -2433,36 +2539,76 @@ export const collection = <
      */
     readonly profiles?: ReadonlyArray<string>;
   },
-) =>
-  endpoint("GET")(identifierOf(options), options.path, {
-    query: Query.schema(
-      resources as ReadonlyArray<Resources[number]>,
-      queryConfig(options) as {
+): HttpApiEndpoint.HttpApiEndpoint<
+  Name,
+  "GET",
+  Path,
+  never,
+  Schema.toCodecStringTree<
+    Query.QuerySchema<
+      Resources[number],
+      {
         readonly include: Include;
         readonly fields: Fields;
         readonly sort: Sort;
         readonly page: PageFields;
         readonly filter: FilterFields;
-      },
-    ),
-    success: asJsonApiProfiled(
-      collectionDocument(resources, options) as MembersDocument<
+      }
+    >
+  >,
+  never,
+  never,
+  ToSuccessCodec<
+    | MembersDocument<
         "collection",
         Resources[number],
         Schema.Union<Resources>,
         Include,
         Fields,
         CollectionIncluded<Resources>,
-        IncludedResources<Resources[number], false>,
+        Resources[number] extends infer T
+          ? T extends Resources[number]
+            ? T extends Any
+              ? import("./Resource.js").IncludableTargets<T["relationships"]>
+              : never
+            : never
+          : never,
         DocMeta
-      >,
-      profilesOf(options),
-    ),
+      >["Rebuild"]["Rebuild"]
+    | MembersDocument<
+        "collection",
+        Resources[number],
+        Schema.Union<Resources>,
+        Include,
+        Fields,
+        CollectionIncluded<Resources>,
+        Resources[number] extends infer T
+          ? T extends Resources[number]
+            ? T extends Any
+              ? import("./Resource.js").IncludableTargets<T["relationships"]>
+              : never
+            : never
+          : never,
+        DocMeta
+      >["Rebuild"]
+  >,
+  ToJsonCodec<Wires<Errors> | Wires<PageErrorsOf<PageFields>>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function collection(
+  resources: ReadonlyArray<Any>,
+  options: ErasedCollectionOptions,
+): HttpApiEndpoint.Top {
+  return endpoint("GET")(identifierOf(options), options.path, {
+    query: Query.schema(resources, queryConfig(options)),
+    success: asJsonApiProfiled(collectionDocument(resources, options), profilesOf(options)),
     error: wires(options.error ?? options.errors, options.page),
   })
     .annotate(EndpointPaging, pagingOf(options.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
+}
 
 // ---------------------------------------------------------------------------
 // polymorphic — GET /<family>/:id (single resource, any family member)
@@ -2472,7 +2618,7 @@ export const collection = <
 // default `included` union unless `include` is a declared surface (whose own
 // union it binds) or reaches further — with every
 // member whose type a fieldset names made partial when the endpoint declares
-// `fields`. The cast at its use is sound as `collectionDocument`'s is.
+// `fields`, as `polymorphic`'s overload names it (see `collectionDocument`).
 const polymorphicDocument = (
   family: Family<string, ReadonlyArray<Any>, Any> | Family<string, ReadonlyArray<Any>>,
   options?: {
@@ -2545,7 +2691,7 @@ const polymorphicDocument = (
  * @since 0.4.0
  * @category constructors
  */
-export const polymorphic = <
+export function polymorphic<
   FamilyName extends string,
   Members extends ReadonlyArray<Any>,
   Base extends Any = never,
@@ -2579,41 +2725,86 @@ export const polymorphic = <
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
   },
-) =>
-  endpoint("GET")(
-    identifierOr("get", options) as Name,
-    (options?.path ?? `/${family.type}/:id`) as Path,
-    {
-      headers: withHeaders(options),
-      params: withParams({ id: family.Id }, options),
-      query: Query.schema(
-        family.members as ReadonlyArray<Members[number]>,
-        queryConfig(options) as {
-          readonly include: Include;
-          readonly fields: Fields;
-          readonly sort: false;
-          readonly page: never;
-          readonly filter: never;
-        },
-      ),
-      success: asJsonApiProfiled(
-        polymorphicDocument(family, options) as MembersDocument<
-          "document",
-          Members[number],
-          Schema.Union<Members>,
-          Include,
-          Fields,
-          FamilyDefaultIncluded<Members>,
-          IncludedResources<Members[number], false>,
-          DocMeta
-        >,
-        profilesOf(options),
-      ),
-      error: wires(options?.error ?? options?.errors),
-    },
-  )
+): HttpApiEndpoint.HttpApiEndpoint<
+  Name,
+  "GET",
+  Path,
+  Schema.toCodecStringTree<
+    ParamsWith<
+      {
+        readonly id: [Base] extends [never]
+          ? Schema.Union<{ readonly [K in keyof Members]: Members[K]["Id"] }>
+          : Base["Id"];
+      },
+      Params
+    >
+  >,
+  Schema.toCodecStringTree<
+    Query.QuerySchema<
+      Members[number],
+      {
+        readonly include: Include;
+        readonly fields: Fields;
+        readonly sort: false;
+        readonly page: never;
+        readonly filter: never;
+      }
+    >
+  >,
+  never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  ToSuccessCodec<
+    | MembersDocument<
+        "document",
+        Members[number],
+        Schema.Union<Members>,
+        Include,
+        Fields,
+        FamilyDefaultIncluded<Members>,
+        Members[number] extends infer T
+          ? T extends Members[number]
+            ? T extends Any
+              ? import("./Resource.js").IncludableTargets<T["relationships"]>
+              : never
+            : never
+          : never,
+        DocMeta
+      >["Rebuild"]["Rebuild"]
+    | MembersDocument<
+        "document",
+        Members[number],
+        Schema.Union<Members>,
+        Include,
+        Fields,
+        FamilyDefaultIncluded<Members>,
+        Members[number] extends infer T
+          ? T extends Members[number]
+            ? T extends Any
+              ? import("./Resource.js").IncludableTargets<T["relationships"]>
+              : never
+            : never
+          : never,
+        DocMeta
+      >["Rebuild"]
+  >,
+  ToJsonCodec<Wires<Errors>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function polymorphic(
+  family: Family<string, ReadonlyArray<Any>, Any> | Family<string, ReadonlyArray<Any>>,
+  options?: ErasedReadOptions,
+): HttpApiEndpoint.Top {
+  return endpoint("GET")(identifierOr("get", options), options?.path ?? `/${family.type}/:id`, {
+    ...someMember("headers", withHeaders(options)),
+    params: withParams({ id: family.Id }, options),
+    query: Query.schema(family.members, queryConfig(options)),
+    success: asJsonApiProfiled(polymorphicDocument(family, options), profilesOf(options)),
+    error: wires(options?.error ?? options?.errors),
+  })
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
+}
 
 // ---------------------------------------------------------------------------
 // polymorphicCreate — POST /<family> (create any family member)
@@ -2671,7 +2862,7 @@ export type MemberCreatePayload<Members extends ReadonlyArray<CreatableMember>> 
  * @since 0.23.0
  * @category constructors
  */
-export const polymorphicCreate = <
+export function polymorphicCreate<
   FamilyName extends string,
   Members extends ReadonlyArray<CreatableMember>,
   Base extends Any = never,
@@ -2689,39 +2880,65 @@ export const polymorphicCreate = <
     /** The success status. Defaults to 201, as on {@link create}. */
     readonly status?: number;
   },
-) =>
-  endpoint("POST")(
-    identifierOr("create", options) as Name,
-    (options?.path ?? `/${family.type}`) as Path,
-    {
-      params: extraParams(options),
-      headers: withHeaders(options),
+): HttpApiEndpoint.HttpApiEndpoint<
+  Name,
+  "POST",
+  Path,
+  ToStringTreeCodec<ExtraParams<Params>>,
+  never,
+  [Schema.Union<{ readonly [K in keyof Members]: Members[K]["createPayload"] }>] extends [
+    Schema.Constraint,
+  ]
+    ? Schema.toCodecJson<
+        Schema.Constraint &
+          Schema.Union<{ readonly [K in keyof Members]: Members[K]["createPayload"] }>
+      >
+    : never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  Schema.toCodecJson<
+    Schema.Struct<{
+      readonly data: Schema.Union<Members>;
+      readonly included: Schema.optionalKey<Schema.$Array<FamilyDefaultIncluded<Members>>>;
+      readonly links: Schema.optionalKey<typeof import("./Document.js").TopLevelLinks>;
+      readonly meta: Schema.optionalKey<DocMeta>;
+      readonly jsonapi: Schema.optionalKey<typeof import("./Document.js").JsonApiObject>;
+    }>
+  >,
+  ToJsonCodec<Wires<Errors>>,
+  ContentNegotiation | CreatedLocation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function polymorphicCreate(
+  family:
+    | Family<string, ReadonlyArray<CreatableMember>, Any>
+    | Family<string, ReadonlyArray<CreatableMember>>,
+  options?: ErasedWriteOptions,
+): HttpApiEndpoint.Top {
+  return (
+    endpoint("POST")(identifierOr("create", options), options?.path ?? `/${family.type}`, {
+      ...someMember("params", extraParams(options)),
+      ...someMember("headers", withHeaders(options)),
       payload: asMediaType(
-        // SAFETY: `Array.map` over the member tuple keeps its order, so the
-        // union's members are the tuple's `createPayload`s, element for element.
-        Schema.Union(
-          family.members.map((member) => member.createPayload),
-        ) as MemberCreatePayload<Members>,
+        Schema.Union(family.members.map((member) => member.createPayload)),
         MEDIA_TYPE,
       ),
       success: asJsonApiProfiled(
-        family.document<FamilyDefaultIncluded<Members>, DocMeta>(
-          definedMember("meta", options?.meta) as { readonly meta?: DocMeta },
-        ),
+        family.document(definedMember("meta", options?.meta)),
         profilesOf(options),
         options?.status ?? 201,
       ),
       error: wires(options?.error ?? options?.errors),
-    },
-  )
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors)
-    .middleware(CreatedLocation)
-    // `SchemaErrors` answers a `data.type` outside the family with 409.
-    .annotate(
-      ServedTypes,
-      family.members.map((member) => member.type),
-    );
+    })
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors)
+      .middleware(CreatedLocation)
+      // `SchemaErrors` answers a `data.type` outside the family with 409.
+      .annotate(
+        ServedTypes,
+        family.members.map((member) => member.type),
+      )
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Relationship endpoints — shared type machinery
@@ -3197,7 +3414,7 @@ const linkageData = (descriptor: Relationship.Descriptor, target: Any): Schema.T
  * @since 0.1.0
  * @category constructors
  */
-export const related = <
+export function related<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -3249,8 +3466,61 @@ export const related = <
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
   },
-) => {
-  type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
+): HttpApiEndpoint.HttpApiEndpoint<
+  EndpointName,
+  "GET",
+  Path,
+  Schema.toCodecStringTree<
+    ParamsWith<
+      {
+        readonly id: IdSchema;
+      },
+      Params
+    >
+  >,
+  Schema.toCodecStringTree<
+    Query.QuerySchema<
+      Target<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>,
+      {
+        readonly include: Include;
+        readonly fields: Fields;
+        readonly sort: Sort;
+        readonly page: PageFields;
+        readonly filter: FilterFields;
+      }
+    >
+  >,
+  never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  ToSuccessCodec<
+    | AsSchema<
+        RelatedSuccess<
+          Resource<Type, Attributes, Rels, Meta, IdSchema>,
+          Name,
+          DocMeta,
+          Include,
+          Fields
+        >
+      >["Rebuild"]["Rebuild"]
+    | AsSchema<
+        RelatedSuccess<
+          Resource<Type, Attributes, Rels, Meta, IdSchema>,
+          Name,
+          DocMeta,
+          Include,
+          Fields
+        >
+      >["Rebuild"]
+  >,
+  ToJsonCodec<Wires<Errors> | Wires<PageErrorsOf<PageFields>>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function related(
+  resource: Any,
+  name: string,
+  options?: ErasedReadOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   // A declared surface over the *target* derives the union its document
@@ -3262,38 +3532,27 @@ export const related = <
     : Option.getOrElse(reachableIncluded([target], options?.include), () =>
         Schema.Union(directTargets(target)),
       );
-  const docMeta = (options?.meta ?? AnyMeta) as DocMeta;
+  const docMeta = options?.meta ?? AnyMeta;
   // Declaring `fields` makes the target and every `included` member whose type
   // a fieldset names partial.
   const types = options?.fields === true ? fieldsetTypes([target], options.include) : undefined;
   const data = types === undefined ? target : sparseMember(target, types);
   const includedUnion = types === undefined ? included : sparseUnion(included, types);
-  // The cast is sound: the runtime schema mirrors `RelatedSuccess` exactly — a
-  // nullable single-resource document for to-one descriptors (`data: null` is
-  // the empty-linkage case), a collection document otherwise. `included` keys
-  // off the target's relationship graph, independent of the `data` wrapper.
-  const success = (
-    Relationship.isToOne(descriptor)
-      ? DataDocument(Schema.NullOr(data), { included: includedUnion, meta: docMeta })
-      : CollectionDocument(data, { included: includedUnion, meta: docMeta })
-  ) as AsSchema<RelatedSuccess<Res, Name, DocMeta, Include, Fields>>;
+  // What `RelatedSuccess` names: a nullable single-resource document for
+  // to-one descriptors (`data: null` is the empty-linkage case), a collection
+  // document otherwise. `included` keys off the target's relationship graph,
+  // independent of the `data` wrapper.
+  const success = Relationship.isToOne(descriptor)
+    ? DataDocument(Schema.NullOr(data), { included: includedUnion, meta: docMeta })
+    : CollectionDocument(data, { included: includedUnion, meta: docMeta });
 
   return endpoint("GET")(
-    identifierOr(name, options) as EndpointName,
-    (options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`) as Path,
+    identifierOr(name, options),
+    options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`,
     {
-      headers: withHeaders(options),
+      ...someMember("headers", withHeaders(options)),
       params: withParams({ id: resource.Id }, options),
-      query: Query.schema(
-        target as Target<Res, Name>,
-        queryConfig(options) as {
-          readonly include: Include;
-          readonly fields: Fields;
-          readonly sort: Sort;
-          readonly page: PageFields;
-          readonly filter: FilterFields;
-        },
-      ),
+      query: Query.schema(target, queryConfig(options)),
       success: asJsonApiProfiled(success, profilesOf(options)),
       error: wires(options?.error ?? options?.errors, options?.page),
     },
@@ -3303,7 +3562,7 @@ export const related = <
     .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
-};
+}
 
 // ---------------------------------------------------------------------------
 // getRelationship — GET /<type>/:id/relationships/<name>
@@ -3409,7 +3668,7 @@ export const related = <
  * @since 0.1.0 (`include` and `fields` since 0.18.0)
  * @category constructors
  */
-export const getRelationship = <
+export function getRelationship<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -3459,28 +3718,88 @@ export const getRelationship = <
      */
     readonly fields?: Fields;
   },
-) => {
-  type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
-  const { base, includable, surface, fieldsetNames, success } = relationshipReading<
-    Res,
-    Name,
-    DocMeta,
-    Include,
-    Fields
-  >(resource, name, options);
+): HttpApiEndpoint.HttpApiEndpoint<
+  EndpointName,
+  "GET",
+  Path,
+  Schema.toCodecStringTree<
+    ParamsWith<
+      {
+        readonly id: IdSchema;
+      },
+      Params
+    >
+  >,
+  Schema.toCodecStringTree<
+    Query.QuerySchema<
+      RelationshipIncludeBase<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>,
+      RelationshipQueryOptions<
+        Resource<Type, Attributes, Rels, Meta, IdSchema>,
+        Name,
+        Include,
+        Fields,
+        PageFields
+      >
+    >
+  >,
+  never,
+  ToStringTreeCodec<HeadersWith<false, Headers>>,
+  Schema.toCodecJson<
+    Schema.Struct<
+      import("./Document.js").LinkageDocumentFields<
+        AsSchema<LinkageData<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>>,
+        DocMeta,
+        AsSchema<
+          [Fields] extends [true]
+            ? IncludeEnabled<Include> extends true
+              ? SparseUnion<
+                  RelationshipIncludedMembers<
+                    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                    Name,
+                    Include
+                  >,
+                  RelationshipFieldsetTypes<
+                    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                    Name,
+                    Include
+                  >
+                >
+              : Schema.Never
+            : RelationshipIncludedOf<
+                Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                Name,
+                Include
+              >
+        >
+      >
+    >
+  >,
+  ToJsonCodec<Wires<Errors> | Wires<PageErrorsOf<PageFields>>>,
+  ContentNegotiation | SchemaErrors
+>;
+// Erased: the overload names the schemas the defaults build.
+export function getRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
+  const { base, includable, surface, fieldsetNames, success } = relationshipReading(
+    resource,
+    name,
+    options,
+  );
 
   return endpoint("GET")(
-    identifierOr(`${name}Relationship`, options) as EndpointName,
-    (options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+    identifierOr(`${name}Relationship`, options),
+    options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
     {
-      headers: withHeaders(options),
+      ...someMember("headers", withHeaders(options)),
       params: withParams({ id: resource.Id }, options),
       query: Query.schema(
-        // SAFETY: `Parameter` is the resource definition `Res` names, and
-        // `base` its `RelationshipIncludeBase`. The query is the parent's:
-        // its include paths are rooted at the relationship, and nothing else
-        // it declares depends on the resource it is built over.
-        base as RelationshipIncludeBase<Res, Name>,
+        // The parent's query: its include paths are rooted at the
+        // relationship, and nothing else it declares depends on the resource
+        // it is built over.
+        base,
         {
           include: Option.match(includable, {
             onNone: () => false,
@@ -3490,8 +3809,8 @@ export const getRelationship = <
           // types (the parent, its direct targets) the document never carries.
           fields: options?.fields === true ? fieldsetNames : false,
           sort: false,
-          page: options?.page,
-        } as RelationshipQueryOptions<Res, Name, Include, Fields, PageFields>,
+          ...definedMember("page", options?.page),
+        },
       ),
       success: asJsonApiProfiled(success, profilesOf(options)),
       error: wires(options?.error ?? options?.errors, options?.page),
@@ -3502,32 +3821,25 @@ export const getRelationship = <
     .annotate(EndpointPaging, pagingOf(options?.page))
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
-};
+}
 
 // What a relationship endpoint that answers with its linkage derives from its
 // `include` / `fields` options: the parent the query is built over, the
 // include paths rooted at the relationship, a declared surface, the
 // fieldset types, and the linkage document, compound when `include` is on.
 // `getRelationship` and the linkage-answering writes share it.
-const relationshipReading = <
-  Res extends Any,
-  Name extends string,
-  DocMeta extends Schema.Top,
-  Include,
-  Fields,
->(
-  resource: Res,
-  name: Name,
-  options?: { readonly include?: Include; readonly fields?: Fields; readonly meta?: DocMeta },
+const relationshipReading = (
+  resource: Any,
+  name: string,
+  options?: {
+    readonly include?: IncludeArgument;
+    readonly fields?: boolean;
+    readonly meta?: Schema.Top;
+  },
 ) => {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
-  const include = Option.map(
-    Option.fromUndefinedOr(options?.include),
-    // SAFETY: every `RelationshipIncludeOption` is an `IncludeArgument` at
-    // runtime — a boolean, a `{ paths?, depth? }` object, or a surface.
-    (include) => include as IncludeArgument,
-  );
+  const include = Option.fromUndefinedOr(options?.include);
   const surface = Option.filter(include, isSurface);
   // The parent, a `paginated` `name` read as a `many`: the paths and
   // the query derive over it.
@@ -3557,32 +3869,12 @@ const relationshipReading = <
     });
     return options?.fields === true ? sparseUnion(union, fieldsetNames) : union;
   });
-  // `RelationshipSuccess`'s `included` union.
-  type Included = AsSchema<
-    [Fields] extends [true]
-      ? IncludeEnabled<Include> extends true
-        ? SparseUnion<
-            RelationshipIncludedMembers<Res, Name, Include>,
-            RelationshipFieldsetTypes<Res, Name, Include>
-          >
-        : typeof Schema.Never
-      : RelationshipIncludedOf<Res, Name, Include>
-  >;
-  const success: RelationshipSuccess<Res, Name, DocMeta, Include, Fields> = LinkageDocument<
-    AsSchema<LinkageData<Res, Name>>,
-    DocMeta,
-    Included
-  >(
-    // SAFETY: `linkageData` mirrors `LinkageData` kind by kind: the target's
-    // identifier for a `one`, nullable for an `optional`, an array otherwise.
-    linkageData(descriptor, target) as AsSchema<LinkageData<Res, Name>>,
-    {
-      meta: (options?.meta ?? AnyMeta) as DocMeta,
-      // SAFETY: `included` is the surface's union or the reached resources',
-      // sparse when `fields` is on — `Included` kind by kind.
-      ...someMember("included", included as Option.Option<Included>),
-    },
-  );
+  // `RelationshipSuccess`: the linkage `LinkageData` names, kind by kind,
+  // and the `included` union above.
+  const success = LinkageDocument(linkageData(descriptor, target), {
+    meta: options?.meta ?? AnyMeta,
+    ...someMember("included", included),
+  });
   return { base, includable, surface, fieldsetNames, success };
 };
 
@@ -3644,7 +3936,7 @@ const relationshipReading = <
  * @since 0.1.0
  * @category constructors
  */
-export const updateRelationship = <
+export function updateRelationship<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -3681,39 +3973,73 @@ export const updateRelationship = <
       /** Override the linkage document's `meta` schema. */
       readonly meta?: DocMeta;
     },
-) => {
-  type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      EndpointName,
+      "PATCH",
+      Path,
+      Schema.toCodecStringTree<
+        ParamsWith<
+          {
+            readonly id: IdSchema;
+          },
+          Params
+        >
+      >,
+      ToStringTreeCodec<
+        RelationshipWriteQuery<
+          Resource<Type, Attributes, Rels, Meta, IdSchema>,
+          Name,
+          Include,
+          Fields
+        >
+      >,
+      Schema.toCodecJson<
+        Schema.Struct<{
+          readonly data: AsSchema<
+            LinkageData<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>
+          >;
+        }>
+      >,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "update";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>;
+    relationship: Name;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+export function updateRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = linkageData(descriptor, target);
-  // The casts are sound: the runtime schemas mirror the conditional types kind by kind.
-  const payload = Schema.Struct({ data }) as LinkagePayload<Res, Name>;
-  const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
+  const payload = Schema.Struct({ data });
+  const reading = relationshipReading(resource, name, options);
   const success = reading.success;
 
   return corresponding(
     Idempotency.applied(
       endpoint("PATCH")(
-        (options?.identifier ??
-          options?.name ??
-          `update${capitalize(name)}Relationship`) as EndpointName,
-        (options?.path ??
-          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        options?.identifier ?? options?.name ?? `update${capitalize(name)}Relationship`,
+        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
         {
           params: withParams({ id: resource.Id }, options),
-          // SAFETY: declared exactly when `include` is on, as `RelationshipWriteQuery` names.
-          query: Option.getOrUndefined(
-            relationshipWriteQuery(reading, options?.fields),
-          ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-          headers: withHeaders(options),
+          ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
+          ...someMember("headers", withHeaders(options)),
           payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-          // SAFETY: `Success` is inferred from `options.success` when one is
-          // passed, and otherwise defaults to the linkage document built here.
-          success: served(
-            (options?.success ?? success) as Success,
-            profilesOf(options),
-            options?.status,
-          ),
+          success: served(options?.success ?? success, profilesOf(options), options?.status),
           error: wires(options?.error ?? options?.errors),
         },
       )
@@ -3729,7 +4055,7 @@ export const updateRelationship = <
     options,
     { op: "update", resource, relationship: name },
   );
-};
+}
 
 // ---------------------------------------------------------------------------
 // addRelationship — POST /<type>/:id/relationships/<name> (to-many only)
@@ -3786,7 +4112,7 @@ export const updateRelationship = <
  * @since 0.1.0
  * @category constructors
  */
-export const addRelationship = <
+export function addRelationship<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -3823,38 +4149,73 @@ export const addRelationship = <
       /** Override the linkage document's `meta` schema. */
       readonly meta?: DocMeta;
     },
-) => {
-  type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      EndpointName,
+      "POST",
+      Path,
+      Schema.toCodecStringTree<
+        ParamsWith<
+          {
+            readonly id: IdSchema;
+          },
+          Params
+        >
+      >,
+      ToStringTreeCodec<
+        RelationshipWriteQuery<
+          Resource<Type, Attributes, Rels, Meta, IdSchema>,
+          Name,
+          Include,
+          Fields
+        >
+      >,
+      Schema.toCodecJson<
+        Schema.Struct<{
+          readonly data: AsSchema<
+            LinkageData<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>
+          >;
+        }>
+      >,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "add";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>;
+    relationship: Name;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+export function addRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = Schema.Array(target.identifier);
-  // The casts are sound: to-many linkage is always an identifier array.
-  const payload = Schema.Struct({ data }) as LinkagePayload<Res, Name>;
-  const reading = relationshipReading<Res, Name, DocMeta, Include, Fields>(resource, name, options);
+  const payload = Schema.Struct({ data });
+  const reading = relationshipReading(resource, name, options);
   const success = reading.success;
 
   return corresponding(
     Idempotency.applied(
       endpoint("POST")(
-        (options?.identifier ??
-          options?.name ??
-          `add${capitalize(name)}Relationship`) as EndpointName,
-        (options?.path ??
-          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        options?.identifier ?? options?.name ?? `add${capitalize(name)}Relationship`,
+        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
         {
           params: withParams({ id: resource.Id }, options),
-          // SAFETY: as in `updateRelationship`.
-          query: Option.getOrUndefined(
-            relationshipWriteQuery(reading, options?.fields),
-          ) as RelationshipWriteQuery<Res, Name, Include, Fields>,
-          headers: withHeaders(options),
+          ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
+          ...someMember("headers", withHeaders(options)),
           payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-          // SAFETY: as in `updateRelationship`.
-          success: served(
-            (options?.success ?? success) as Success,
-            profilesOf(options),
-            options?.status,
-          ),
+          success: served(options?.success ?? success, profilesOf(options), options?.status),
           error: wires(options?.error ?? options?.errors),
         },
       )
@@ -3866,7 +4227,7 @@ export const addRelationship = <
     options,
     { op: "add", resource, relationship: name },
   );
-};
+}
 
 // ---------------------------------------------------------------------------
 // removeRelationship — DELETE /<type>/:id/relationships/<name> (to-many only)
@@ -3922,7 +4283,7 @@ export const addRelationship = <
  * @since 0.1.0
  * @category constructors
  */
-export const removeRelationship = <
+export function removeRelationship<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -3943,32 +4304,68 @@ export const removeRelationship = <
   options?: AtomicOption<Atomic> &
     CommonOptions<EndpointName, Path, Errors, Params, Headers> &
     RelationshipWriteOptions<Success, Idem>,
-) => {
-  type Res = Resource<Type, Attributes, Rels, Meta, IdSchema>;
+): Corresponding<
+  Idempotency.Applied<
+    HttpApiEndpoint.HttpApiEndpoint<
+      EndpointName,
+      "DELETE",
+      Path,
+      Schema.toCodecStringTree<
+        ParamsWith<
+          {
+            readonly id: IdSchema;
+          },
+          Params
+        >
+      >,
+      never,
+      Schema.toCodecJson<
+        Schema.Struct<{
+          readonly data: AsSchema<
+            LinkageData<Resource<Type, Attributes, Rels, Meta, IdSchema>, Name>
+          >;
+        }>
+      >,
+      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToSuccessCodec<Success>,
+      ToJsonCodec<Wires<Errors>>,
+      ContentNegotiation | SchemaErrors
+    >,
+    Idem
+  >,
+  Atomic,
+  {
+    op: "remove";
+    resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>;
+    relationship: Name;
+  }
+>;
+// Erased: the overload names the schemas the defaults build.
+export function removeRelationship(
+  resource: Any,
+  name: string,
+  options?: ErasedRelationshipOptions,
+): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
-  // The cast is sound: to-many linkage is always an identifier array.
   const payload = Schema.Struct({
     data: Schema.Array(target.identifier),
-  }) as LinkagePayload<Res, Name>;
+  });
 
   return corresponding(
     Idempotency.applied(
       endpoint("DELETE")(
-        (options?.identifier ??
-          options?.name ??
-          `remove${capitalize(name)}Relationship`) as EndpointName,
-        (options?.path ??
-          `/${resource.type}/:id/relationships/${wireMember(resource, name)}`) as Path,
+        options?.identifier ?? options?.name ?? `remove${capitalize(name)}Relationship`,
+        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
         {
           params: withParams({ id: resource.Id }, options),
-          headers: withHeaders(options),
+          ...someMember("headers", withHeaders(options)),
           payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
           success: noContentSuccess(
             Option.fromUndefinedOr(options?.success),
             profilesOf(options),
             options?.status,
-          ) as Success,
+          ),
           error: wires(options?.error ?? options?.errors),
         },
       )
@@ -3984,7 +4381,7 @@ export const removeRelationship = <
     options,
     { op: "remove", resource, relationship: name },
   );
-};
+}
 
 // ---------------------------------------------------------------------------
 // action / collectionAction — custom operations beside CRUD
@@ -4044,53 +4441,14 @@ export interface ActionOptions<
   readonly idempotency?: Idem;
 }
 
-// The endpoint `E` served under `Method` instead of the method it was built with.
-type WithMethod<E, Method extends ActionMethod> =
-  E extends HttpApiEndpoint.HttpApiEndpoint<
-    infer Name,
-    HttpMethod.HttpMethod,
-    infer Path,
-    infer Params,
-    infer Query,
-    infer Payload,
-    infer Headers,
-    infer Success,
-    infer Error,
-    infer Middleware,
-    infer MiddlewareServices
-  >
-    ? HttpApiEndpoint.HttpApiEndpoint<
-        Name,
-        Method,
-        Path,
-        Params,
-        Query,
-        Payload,
-        Headers,
-        Success,
-        Error,
-        Middleware,
-        MiddlewareServices
-      >
-    : never;
-
-const withMethod =
-  <Method extends ActionMethod>() =>
-  <E>(endpoint: E): WithMethod<E, Method> =>
-    endpoint as WithMethod<E, Method>;
-
 // The request body of an action: none, or `payload` under its media type.
-const actionPayload = <Payload extends Schema.Top>(options?: {
-  readonly payload?: Payload;
+const actionPayload = (options?: {
+  readonly payload?: Schema.Top;
   readonly payloadMediaType?: string;
-}): Payload =>
-  // SAFETY: an absent payload stays absent, which `HttpApiEndpoint` reads as
-  // no body; `asMediaType` keeps the schema's type.
-  Option.getOrUndefined(
-    Option.map(Option.fromUndefinedOr(options?.payload), (payload) =>
-      asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-    ),
-  ) as Payload;
+}): Option.Option<Schema.Top> =>
+  Option.map(Option.fromUndefinedOr(options?.payload), (payload) =>
+    asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+  );
 
 /**
  * A custom operation on one resource, beside the CRUD endpoints:
@@ -4143,7 +4501,7 @@ const actionPayload = <Payload extends Schema.Top>(options?: {
  * @since 0.24.0
  * @category constructors
  */
-export const action = <
+export function action<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -4173,35 +4531,52 @@ export const action = <
     Params,
     Headers
   >,
-) =>
-  Idempotency.applied(
-    // SAFETY: every `ActionMethod` takes a body, so the endpoint built as a
-    // `POST` has the types the one built under `Method` has; `withMethod`
-    // names the method back.
-    withMethod<Method>()(
-      endpoint((options?.method ?? "POST") as "POST")(
-        name,
-        (options?.path ?? `/${resource.type}/:id/${name}`) as Path,
+): Idempotency.Applied<
+  HttpApiEndpoint.HttpApiEndpoint<
+    Name,
+    Method,
+    Path,
+    Schema.toCodecStringTree<
+      ParamsWith<
         {
-          params: withParams({ id: resource.Id }, options),
-          query: options?.query as QuerySchema,
-          headers: withHeaders(options),
-          payload: actionPayload<Payload>(options),
-          // SAFETY: `Success` is inferred from `options.success` when one is
-          // passed, and otherwise defaults to the resource's document.
-          success: served(
-            (options?.success ?? resource.document()) as Success,
-            profilesOf(options),
-            options?.status,
-          ),
-          error: wires(options?.error ?? options?.errors),
+          readonly id: IdSchema;
         },
-      )
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-    ),
+        Params
+      >
+    >,
+    ToStringTreeCodec<QuerySchema>,
+    ToPayloadCodec<ToSchema<Payload>>,
+    ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+    ToSuccessCodec<Success>,
+    ToJsonCodec<Wires<Errors>>,
+    ContentNegotiation | SchemaErrors
+  >,
+  Idem
+>;
+// Erased: the overload names the schemas the defaults build.
+export function action(
+  resource: DocumentSource,
+  name: string,
+  options?: ErasedActionOptions,
+): HttpApiEndpoint.Top {
+  return Idempotency.applied(
+    endpoint(options?.method ?? "POST")(name, options?.path ?? `/${resource.type}/:id/${name}`, {
+      params: withParams({ id: resource.Id }, options),
+      ...definedMember("query", options?.query),
+      ...someMember("headers", withHeaders(options)),
+      ...someMember("payload", actionPayload(options)),
+      success: served(
+        options?.success ?? resource.document({}),
+        profilesOf(options),
+        options?.status,
+      ),
+      error: wires(options?.error ?? options?.errors),
+    })
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
     options?.idempotency,
   );
+}
 
 /**
  * A custom operation on a resource's collection, beside the CRUD endpoints:
@@ -4211,7 +4586,7 @@ export const action = <
  * @since 0.24.0
  * @category constructors
  */
-export const collectionAction = <
+export function collectionAction<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
@@ -4241,35 +4616,45 @@ export const collectionAction = <
     Params,
     Headers
   >,
-) =>
-  Idempotency.applied(
-    // SAFETY: every `ActionMethod` takes a body, so the endpoint built as a
-    // `POST` has the types the one built under `Method` has; `withMethod`
-    // names the method back.
-    withMethod<Method>()(
-      endpoint((options?.method ?? "POST") as "POST")(
-        name,
-        (options?.path ?? `/${resource.type}/${name}`) as Path,
-        {
-          params: extraParams(options),
-          query: options?.query as QuerySchema,
-          headers: withHeaders(options),
-          payload: actionPayload<Payload>(options),
-          // SAFETY: `Success` is inferred from `options.success` when one is
-          // passed, and otherwise defaults to the resource's document.
-          success: served(
-            (options?.success ?? resource.document()) as Success,
-            profilesOf(options),
-            options?.status,
-          ),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-    ),
+): Idempotency.Applied<
+  HttpApiEndpoint.HttpApiEndpoint<
+    Name,
+    Method,
+    Path,
+    ToStringTreeCodec<ExtraParams<Params>>,
+    ToStringTreeCodec<QuerySchema>,
+    ToPayloadCodec<ToSchema<Payload>>,
+    ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+    ToSuccessCodec<Success>,
+    ToJsonCodec<Wires<Errors>>,
+    ContentNegotiation | SchemaErrors
+  >,
+  Idem
+>;
+// Erased: the overload names the schemas the defaults build.
+export function collectionAction(
+  resource: DocumentSource,
+  name: string,
+  options?: ErasedActionOptions,
+): HttpApiEndpoint.Top {
+  return Idempotency.applied(
+    endpoint(options?.method ?? "POST")(name, options?.path ?? `/${resource.type}/${name}`, {
+      ...someMember("params", extraParams(options)),
+      ...definedMember("query", options?.query),
+      ...someMember("headers", withHeaders(options)),
+      ...someMember("payload", actionPayload(options)),
+      success: served(
+        options?.success ?? resource.document({}),
+        profilesOf(options),
+        options?.status,
+      ),
+      error: wires(options?.error ?? options?.errors),
+    })
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
     options?.idempotency,
   );
+}
 
 // ---------------------------------------------------------------------------
 // operations — POST /operations, atomic operations extension
@@ -4402,7 +4787,7 @@ export interface OperationsOptions<
  * @since 0.1.0
  * @category constructors
  */
-export const operations = <
+export function operations<
   const Resources extends ReadonlyArray<Any>,
   const Errors extends ErrorOption = readonly [],
   const Name extends string = "operations",
@@ -4440,45 +4825,51 @@ export const operations = <
      */
     readonly payload?: Payload;
   },
-) =>
-  Idempotency.applied(
-    endpoint("POST")(
-      identifierOr("operations", options) as Name,
-      (options?.path ?? "/operations") as Path,
-      {
-        params: extraParams(options),
-        headers: withHeaders(options),
-        // SAFETY: `Payload` is inferred from `options.payload` when one is
-        // passed, and otherwise defaults to the `Atomic.RequestDocument` built here.
-        payload: asMediaType(
-          (options?.payload ??
-            Atomic.RequestDocument(resources, {
-              ...definedMember("clientId", options?.clientId),
-            })) as Payload,
-          options?.payloadMediaType ?? MEDIA_TYPE,
-        ),
-        // SAFETY: `Success` is inferred from `options.success` when one is
-        // passed, and otherwise defaults to the `Atomic.ResultDocument` built here.
-        success: served(
-          (options?.success ??
-            Atomic.ResultDocument(
-              resources,
-              (options?.meta !== undefined ? { meta: options.meta } : {}) as {
-                readonly meta?: DocMeta;
-              },
-            )) as Success,
-          [],
-          options?.status,
-          (schema, _profiles, status) => asJsonApiAtomic(schema, status),
-        ),
-        error: wires(options?.error ?? options?.errors),
-      },
-    )
+): Idempotency.Applied<
+  HttpApiEndpoint.HttpApiEndpoint<
+    Name,
+    "POST",
+    Path,
+    ToStringTreeCodec<ExtraParams<Params>>,
+    never,
+    ToPayloadCodec<ToSchema<Payload["Rebuild"]>>,
+    ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+    ToSuccessCodec<Success>,
+    ToJsonCodec<Wires<Errors>>,
+    ContentNegotiation | SchemaErrors
+  >,
+  Idem
+>;
+// Erased: the overload names the schemas the defaults build.
+export function operations(
+  resources: ReadonlyArray<Any>,
+  options?: ErasedOperationsOptions,
+): HttpApiEndpoint.Top {
+  return Idempotency.applied(
+    endpoint("POST")(identifierOr("operations", options), options?.path ?? "/operations", {
+      ...someMember("params", extraParams(options)),
+      ...someMember("headers", withHeaders(options)),
+      payload: asMediaType(
+        options?.payload ??
+          Atomic.RequestDocument(resources, {
+            ...definedMember("clientId", options?.clientId),
+          }),
+        options?.payloadMediaType ?? MEDIA_TYPE,
+      ),
+      success: served(
+        options?.success ?? Atomic.ResultDocument(resources, definedMember("meta", options?.meta)),
+        [],
+        options?.status,
+        (schema, _profiles, status) => asJsonApiAtomic(schema, status),
+      ),
+      error: wires(options?.error ?? options?.errors),
+    })
       .annotate(EndpointExtensions, [Atomic.EXTENSION_URI])
       .middleware(ContentNegotiation)
       .middleware(SchemaErrors),
     options?.idempotency,
   );
+}
 
 /**
  * Declares JSON:API extensions an endpoint supports on top of the api-wide

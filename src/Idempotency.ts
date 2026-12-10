@@ -367,7 +367,7 @@ export type Applied<E, O extends Option> = [O] extends [false]
  * @category utils
  * @internal
  */
-export const headersFor = (option?: Option): Opt.Option<Schema.Top> =>
+export const headersFor = (option?: Option): Opt.Option<HeadersSchema | HeadersRequiredSchema> =>
   option === undefined || option === false
     ? Opt.none()
     : Opt.some(option === "required" ? HeadersRequired : Headers);
