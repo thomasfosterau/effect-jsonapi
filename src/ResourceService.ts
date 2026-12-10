@@ -27,9 +27,11 @@ import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
 import * as Atomic from "./Atomic.js";
 import * as Handlers from "./Handlers.js";
+import { declaredKeys, orderPairs, type Pair } from "./internal/canonical.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
 import { EndpointPaging } from "./internal/pagination.js";
+import { serviceFree } from "./internal/schemaExt.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
 import { forResource } from "./internal/erasedService.js";
@@ -432,11 +434,17 @@ const pathFor = (endpoint: HttpApiEndpoint.Top, id: string): string =>
   endpoint.path.replace(":id", encodeURIComponent(id));
 
 // The request's canonical query pairs, which every link carries.
-const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery) =>
-  P.isUndefined(endpoint.query)
-    ? []
-    : // SAFETY: every `Endpoint.*` read declares its query through `Query.schema`.
-      Query.canonicalPairs(endpoint.query as Query.FlatQuerySchema)(query);
+const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery): ReadonlyArray<Pair> => {
+  const schema = endpoint.query;
+  if (P.isUndefined(schema)) return [];
+  const flat = Schema.encodeUnknownSync(serviceFree(schema))(query);
+  // Every `Endpoint.*` read declares its query through `Query.schema`, which
+  // encodes to a flat record.
+  if (!P.isObject(flat)) {
+    throw declarationError(`ResourceService: the query of "${endpoint.name}" encodes to no record`);
+  }
+  return orderPairs(flat, declaredKeys(schema.ast));
+};
 
 // A numeric bound of a decoded `page` member, by name.
 const bound = (query: ListQuery, key: string): Option.Option<number> =>

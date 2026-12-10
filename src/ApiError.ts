@@ -46,6 +46,7 @@ import type { ErrorSource } from "./Document.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
+import { serviceFree } from "./internal/schemaExt.js";
 
 /**
  * The wire document schema every {@link make} error encodes to.
@@ -572,10 +573,13 @@ export const toDocument = (error: Any): typeof WireDocument.Type => {
       "ApiError.toDocument expects an instance of an ApiError.make(...) class (with a static `wire` schema)",
     );
   }
-  // SAFETY: only the service channels and the encoded side narrow. The class
-  // is built over erased fields, whose services are `unknown`, but every
-  // error is declared with service-free fields and encodes to its document.
-  return Schema.encodeUnknownSync(wire as Schema.Codec<unknown, typeof WireDocument.Type>)(error);
+  const document = Schema.encodeUnknownSync(serviceFree(wire))(error);
+  if (!Schema.is(WireDocument)(document)) {
+    throw declarationError(
+      `ApiError.toDocument: ${error._tag}'s wire schema did not encode to an error document`,
+    );
+  }
+  return document;
 };
 
 // ---------------------------------------------------------------------------
