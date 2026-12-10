@@ -49,7 +49,6 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as HashSet from "effect/HashSet";
 import * as R from "effect/Record";
-import { cast } from "effect/Function";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
@@ -4694,8 +4693,8 @@ const intersectAttributes = (members: ReadonlyArray<Any>): Schema.Struct.Fields 
  * @category guards
  */
 export const isFamily = (u: unknown): u is AnyFamily =>
-  P.isObjectKeyword(u) &&
-  Array.isArray((u as { readonly members?: unknown }).members) &&
+  P.hasProperty(u, "members") &&
+  Arr.isArray(u.members) &&
   "relationships" in u &&
   "identifier" in u;
 
@@ -4775,36 +4774,31 @@ export function family(nameOrBase: string | Any, members: ReadonlyArray<Any>): A
   // The default `included` union: every member's non-`paginated` targets.
   const includedUnion = () => Schema.Union(dedupe(members.flatMap(directTargets)));
 
-  // A double assertion, not a single one: the object is not yet a family —
-  // `relationships` is defined lazily below — and its `document` /
-  // `collection` are erased over the generic signatures `Family` declares.
-  const fam: AnyFamily = cast(
-    Object.assign(memberUnion, {
-      type: name,
-      members,
-      Id: id,
-      identifier,
-      fields: { attributes },
-      // A family declares no attributes of its own: its declared map *is* its
-      // resource-object map (the base's, or the members' intersection).
-      declaredAttributes: attributes.fields,
-      // A base-anchored family writes through its base's attributes, so it
-      // reports undeclared members under its base's cap; a name-only family
-      // carries the default the atomic operations would otherwise apply.
-      maxUndeclaredMemberErrors:
-        base?.maxUndeclaredMemberErrors ?? defaultMaxUndeclaredMemberErrors,
-      document: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
-        DataDocument(memberUnion, {
-          included: opts?.included ?? includedUnion(),
-          meta: opts?.meta ?? AnyMeta,
-        }),
-      collection: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
-        CollectionDocument(memberUnion, {
-          included: opts?.included ?? includedUnion(),
-          meta: opts?.meta ?? AnyMeta,
-        }),
-    }),
-  );
+  // Not yet a family: `relationships` is defined lazily below.
+  const fam = Object.assign(memberUnion, {
+    type: name,
+    members,
+    Id: id,
+    identifier,
+    fields: { attributes },
+    // A family declares no attributes of its own: its declared map *is* its
+    // resource-object map (the base's, or the members' intersection).
+    declaredAttributes: attributes.fields,
+    // A base-anchored family writes through its base's attributes, so it
+    // reports undeclared members under its base's cap; a name-only family
+    // carries the default the atomic operations would otherwise apply.
+    maxUndeclaredMemberErrors: base?.maxUndeclaredMemberErrors ?? defaultMaxUndeclaredMemberErrors,
+    document: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
+      DataDocument(memberUnion, {
+        included: opts?.included ?? includedUnion(),
+        meta: opts?.meta ?? AnyMeta,
+      }),
+    collection: (opts?: { readonly included?: Schema.Top; readonly meta?: Schema.Top }) =>
+      CollectionDocument(memberUnion, {
+        included: opts?.included ?? includedUnion(),
+        meta: opts?.meta ?? AnyMeta,
+      }),
+  });
 
   // `relationships` is resolved lazily (memoised) so member relationship thunks
   // resolve regardless of declaration order — the no-base intersection walks
@@ -4822,6 +4816,8 @@ export function family(nameOrBase: string | Any, members: ReadonlyArray<Any>): A
     configurable: true,
   });
 
+  // Every family member is now defined; the guard names what was built.
+  if (!isFamily(fam)) throw declarationError(`Resource.family("${name}") built no family`);
   return fam;
 }
 
