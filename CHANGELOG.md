@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.29.1
+
+### Patch Changes
+
+- fe60c61: `ApiError.toDocument` checks that an error's wire schema encodes to an error document, and throws a declaration error naming the error's tag when it doesn't.
+- a87c55d: `Conformance.verify` also accepts an API typed as `HttpApi.Top`, and a conformance probe with a method that isn't an HTTP method fails with a `RangeError` naming it.
+- d434759: `Document.Wire` keeps `Option` members as `Option` (mapping their value) instead of recursing into the `Option` object's methods, so a client of an `OptionFromNullOr` attribute sees `Option<A>` rather than a mangled structural type.
+
 ## 0.29.0
 
 ### Minor Changes
