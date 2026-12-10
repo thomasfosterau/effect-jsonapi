@@ -147,19 +147,22 @@ const sparseCache = new WeakMap<ResourceStruct, Schema.Top>();
 const optionalMember = (field: Schema.Struct.Fields[string]) =>
   SchemaAST.isOptional(field.ast) ? field : Schema.optionalKey(field);
 
+// The `fields` of a `Schema.Struct`, which a definition's `relationships`
+// member wraps (`Resource.make`): a record of schemas.
+const isFields = (u: unknown): u is Schema.Struct.Fields =>
+  P.isObject(u) && Arr.every(R.values(u), Schema.isSchema);
+
 // The `relationships` member of a resource object's field map, its struct
 // rebuilt with every relationship an optional key; anything else (a
 // hand-rolled definition's) as it stands.
+
 const rebuiltRelationships = (
   member: Schema.Struct.Fields[string],
   names: R.ReadonlyRecord<string, string>,
 ) => {
   const inner: unknown = P.hasProperty(member, "schema") ? member.schema : undefined;
-  if (!P.hasProperty(inner, "fields") || !P.isObject(inner.fields))
-    return { relationships: member };
-  // SAFETY: the `fields` of a `Schema.Struct`, which a definition's
-  // `relationships` member wraps (`Resource.make`).
-  const fields = inner.fields as Schema.Struct.Fields;
+  if (!P.hasProperty(inner, "fields") || !isFields(inner.fields)) return { relationships: member };
+  const fields = inner.fields;
   return {
     relationships: Schema.optionalKey(wireStruct(R.map(fields, optionalMember), names)),
   };

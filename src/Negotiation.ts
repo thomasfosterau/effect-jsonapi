@@ -312,9 +312,7 @@ const routePattern = (path: string): Option.Option<RegExp> => {
 };
 
 const groupsOf = (api: Options["api"]): ReadonlyArray<GroupLike> =>
-  Array.isArray(api)
-    ? (api as ReadonlyArray<GroupLike>)
-    : R.values((api as { readonly groups: { readonly [id: string]: GroupLike } }).groups);
+  "groups" in api ? R.values(api.groups) : api;
 
 /**
  * A matcher for the detail page of each listed URL segment — `/posts/<id>`,
