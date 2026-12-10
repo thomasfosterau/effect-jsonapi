@@ -1113,6 +1113,7 @@ export const Document = <
  *
  * `Date` values, branded ids (`string & Brand<…>` — an object-flavoured
  * intersection that must not fall into the mapped-object branch) and
+ * `Option` values (an `OptionFromNullOr` attribute's decoded type) and
  * array / object mutability and optionality are all preserved, so wire types
  * stay assignable wherever the model types were.
  *
@@ -1125,13 +1126,15 @@ export type Wire<T> = T extends URL
     ? T
     : T extends string
       ? T
-      : T extends Array<infer E>
-        ? Array<Wire<E>>
-        : T extends ReadonlyArray<infer E>
-          ? ReadonlyArray<Wire<E>>
-          : T extends object
-            ? { [K in keyof T]: Wire<T[K]> }
-            : T;
+      : T extends Option.Option<infer A>
+        ? Option.Option<Wire<A>>
+        : T extends Array<infer E>
+          ? Array<Wire<E>>
+          : T extends ReadonlyArray<infer E>
+            ? ReadonlyArray<Wire<E>>
+            : T extends object
+              ? { [K in keyof T]: Wire<T[K]> }
+              : T;
 
 /**
  * `T` (a resource object type, or a union of them) with every **to-many**
