@@ -16,7 +16,7 @@ import { AppLive, BackendLive } from "./fixture.js";
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-export interface Answer {
+interface Answer {
   readonly status: number;
   readonly location: Option.Option<string>;
   // oxlint-disable-next-line typescript/no-explicit-any -- assertions walk the decoded document

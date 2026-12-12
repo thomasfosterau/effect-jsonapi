@@ -34,19 +34,19 @@ import { Encoding, Service } from "@thomasfosterau/effect-jsonapi-domain";
 // The domain
 // ---------------------------------------------------------------------------
 
-export const Agent = Type.make("Agent", { fields: { name: Schema.String } });
-export const Person = Type.make("Person", {
+const Agent = Type.make("Agent", { fields: { name: Schema.String } });
+const Person = Type.make("Person", {
   supertypes: [Agent],
   fields: {
     born: Schema.optionalKey(Schema.Finite),
     email: FieldRole.sensitive(Schema.String),
   },
 });
-export const Organization = Type.make("Organization", {
+const Organization = Type.make("Organization", {
   supertypes: [Agent],
   fields: { founded: Schema.Finite },
 });
-export const Work = Type.make("Work", {
+const Work = Type.make("Work", {
   fields: {
     title: Schema.String,
     year: Schema.Finite,
@@ -57,23 +57,23 @@ export const Work = Type.make("Work", {
   },
 });
 
-export const ontology = Ontology.make([Agent, Person, Organization, Work]);
+const ontology = Ontology.make([Agent, Person, Organization, Work]);
 
-export const Agents = Aggregate.make("Agents", {
+const Agents = Aggregate.make("Agents", {
   id: Schema.String,
   state: ontology.instance(Agent),
   events: [],
 });
-export const Works = Aggregate.make("Works", {
+const Works = Aggregate.make("Works", {
   id: Schema.String,
   state: ontology.instance(Work),
   events: [],
 });
 
-export const AllAgents = Read.make("AllAgents", { ontology, type: Agent });
-export const AllPeople = Read.make("AllPeople", { ontology, type: Person });
-export const AllOrganizations = Read.make("AllOrganizations", { ontology, type: Organization });
-export const AllWorks = Read.make("AllWorks", { ontology, type: Work });
+const AllAgents = Read.make("AllAgents", { ontology, type: Agent });
+const AllPeople = Read.make("AllPeople", { ontology, type: Person });
+const AllOrganizations = Read.make("AllOrganizations", { ontology, type: Organization });
+const AllWorks = Read.make("AllWorks", { ontology, type: Work });
 
 // ---------------------------------------------------------------------------
 // The encodings
@@ -110,39 +110,33 @@ interface WorkResource extends Encoding.ResourceOf<
   }
 > {}
 
-export const AgentResource: AgentResource = Encoding.resource(ontology, Agent, {
+const AgentResource: AgentResource = Encoding.resource(ontology, Agent, {
   type: "agents",
   inverses: { works: () => WorkResource },
 });
-export const PersonResource: PersonResource = Encoding.resource(ontology, Person, {
+const PersonResource: PersonResource = Encoding.resource(ontology, Person, {
   type: "people",
   inverses: { works: () => WorkResource },
 });
-export const OrganizationResource: OrganizationResource = Encoding.resource(
-  ontology,
-  Organization,
-  {
-    type: "organizations",
-    inverses: { works: () => WorkResource },
-    statements: true,
-  },
-);
-export const AnyAgent: AnyAgent = Encoding.family(ontology, Agent, [
+const OrganizationResource: OrganizationResource = Encoding.resource(ontology, Organization, {
+  type: "organizations",
+  inverses: { works: () => WorkResource },
+  statements: true,
+});
+const AnyAgent: AnyAgent = Encoding.family(ontology, Agent, [
   AgentResource,
   PersonResource,
   OrganizationResource,
 ]);
-export const WorkResource: WorkResource = Encoding.resource(ontology, Work, {
+const WorkResource: WorkResource = Encoding.resource(ontology, Work, {
   type: "works",
   relationships: { creator: () => AnyAgent, cites: () => WorkResource },
   inverses: { citedBy: () => WorkResource },
 });
 
-export class NotFound extends ApiError.NotFound {}
-
 const list = { filter: true, sort: true, include: true, page: Query.Page.Offset } as const;
 
-export const Api = HttpApi.make("catalogue")
+const Api = HttpApi.make("catalogue")
   .add(
     Group.make(
       AnyAgent,
@@ -182,7 +176,7 @@ export const Api = HttpApi.make("catalogue")
 // The server
 // ---------------------------------------------------------------------------
 
-export const catalog = Service.make({
+const catalog = Service.make({
   reads: [AllAgents, AllPeople, AllOrganizations, AllWorks],
   resources: [AnyAgent, AgentResource, PersonResource, OrganizationResource, WorkResource],
   notFound: (id) => new ApiError.NotFound({ detail: `no resource has the id ${id}` }),
@@ -204,7 +198,7 @@ export const catalog = Service.make({
 
 const include = { include: catalog.include };
 
-export const GroupsLive = Layer.mergeAll(
+const GroupsLive = Layer.mergeAll(
   ResourceService.layer(Api, "agents", AgentResource, catalog.service(AnyAgent), {
     ...include,
     handlers: (handlers) => handlers.handle("get", catalog.polymorphic(AnyAgent)),
