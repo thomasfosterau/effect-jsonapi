@@ -249,6 +249,7 @@ export default defineConfig({
           "@thomasfosterau/effect-jsonapi-example-blog#check",
           "@thomasfosterau/effect-jsonapi-example-github#check",
           "@thomasfosterau/effect-jsonapi-example-northwind#check",
+          "@thomasfosterau/effect-jsonapi-domain#check",
         ],
         cache: false,
       },

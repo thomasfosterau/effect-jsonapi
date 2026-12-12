@@ -8,6 +8,8 @@
     "test/**/*.types.ts",
     "test/fixtures/*.mjs",
     "examples/*/**/*.ts",
+    "packages/*/src/index.ts",
+    "packages/*/test/**/*.test.ts",
     "**/vite.config.ts"
   ],
   "ignorePatterns": [
