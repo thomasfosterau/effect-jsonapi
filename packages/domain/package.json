@@ -26,6 +26,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./Commands": "./src/Commands.ts",
     "./Encoding": "./src/Encoding.ts",
     "./Filter": "./src/Filter.ts",
     "./Service": "./src/Service.ts"

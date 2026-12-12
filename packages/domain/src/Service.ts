@@ -86,6 +86,8 @@ export interface Catalog<E, R> {
       ids: ReadonlyArray<string>,
     ) => Effect.Effect<ReadonlyArray<ResourceService.ValueOf<BaseOf<Res>>>, E, R>;
   };
+  /** The not-found error the catalog was built with. */
+  readonly notFound: (id: string) => E;
   /** One include target per resource type the catalog serves, families' members included. */
   readonly include: R.ReadonlyRecord<string, Handlers.IncludeTarget<Handlers.ResourceValue, E, R>>;
   /**
@@ -495,7 +497,8 @@ export function make(
     // SAFETY: every member's values are built from the resource's own
     // attribute and relationship keys, which is what `ValueOf<Res>` names.
     service: service as Catalog<unknown, unknown>["service"],
-    include: include,
+    include,
+    notFound: options.notFound,
     // SAFETY: the document's data is the instance under its own member,
     // which is what the family's `Type` names.
     polymorphic: polymorphic as Catalog<unknown, unknown>["polymorphic"],

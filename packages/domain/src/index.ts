@@ -24,3 +24,10 @@ export * as Filter from "./Filter.js";
  * @since 0.1.0
  */
 export * as Service from "./Service.js";
+
+/**
+ * Create, update and delete as commands on the type's aggregate.
+ *
+ * @since 0.1.0
+ */
+export * as Commands from "./Commands.js";
