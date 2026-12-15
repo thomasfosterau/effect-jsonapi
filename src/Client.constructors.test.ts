@@ -99,3 +99,45 @@ describe("Client constructors", () => {
     expect(url.articles.get({ params: { id }, query: {} })).toBe("http://localhost/articles/1");
   });
 });
+
+const PatchApi = HttpApi.make("patch").add(
+  Group.make(Article, Endpoint.get(Article), Endpoint.update(Article)),
+);
+
+const updatePayload = {
+  data: { type: "articles" as const, id: Article.Id.make("1"), attributes: { title: "t" } },
+};
+
+describe("Client methodOverride", () => {
+  it.effect("sends a PATCH as a POST naming the method it means", () =>
+    Effect.gen(function* () {
+      const sent: Array<HttpClientRequest.HttpClientRequest> = [];
+      const client = yield* Client.makeWith(PatchApi, {
+        httpClient: recording(sent, 200, article),
+        baseUrl: "http://localhost",
+        methodOverride: true,
+      });
+      yield* client.articles.update({ params: { id }, payload: updatePayload });
+      expect(sent[0]?.method).toBe("POST");
+      expect(sent[0]?.headers["x-http-method-override"]).toBe("PATCH");
+      // Still the JSON:API media type: only the method and the header change.
+      expect(sent[0]?.headers["content-type"]).toBe(MEDIA_TYPE);
+    }),
+  );
+
+  it.effect("leaves a read alone, with or without the option", () =>
+    Effect.gen(function* () {
+      const sent: Array<HttpClientRequest.HttpClientRequest> = [];
+      const client = yield* Client.makeWith(PatchApi, {
+        httpClient: recording(sent, 200, article),
+        baseUrl: "http://localhost",
+        methodOverride: true,
+      });
+      yield* client.articles.get({ params: { id }, query: {} });
+      expect([sent[0]?.method, sent[0]?.headers["x-http-method-override"]]).toEqual([
+        "GET",
+        undefined,
+      ]);
+    }),
+  );
+});
