@@ -25,7 +25,7 @@ const Tag = Resource("tags", { attributes: { name: Schema.String } });
 const Article = Resource("articles", {
   attributes: { title: Schema.String },
   relationships: {
-    author: Relationship.optional(() => Person),
+    author: Relationship.optional(() => Person, { writable: true }),
     tags: Relationship.many(() => Tag),
   },
 });

@@ -5,6 +5,7 @@
  * @internal
  */
 import type * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type { LinkageValue, ResourceIdentifierValue, ResourceValue } from "../Handlers.js";
 import type {
   Complete,
@@ -58,3 +59,52 @@ export function forResource(
 ): Required<ErasedService<unknown, never>> {
   return service;
 }
+
+/**
+ * The reads of a service as function-valued properties, which a wrapper may
+ * pass around without binding them.
+ *
+ * @internal
+ */
+export interface Loaders {
+  readonly find: (id: string, query: ReadQuery) => Of<ResourceValue, unknown, unknown>;
+  readonly findMany?: (
+    ids: ReadonlyArray<string>,
+  ) => Of<ReadonlyArray<ResourceValue>, unknown, unknown>;
+}
+
+type Find = Loaders["find"];
+type FindMany = NonNullable<Loaders["findMany"]>;
+
+// Each batch loader a built-in service (or `ResourceService.authorize`) made,
+// keyed to the `find` it batches.
+const batched = new WeakMap<FindMany, Find>();
+
+/**
+ * Records that a service's `findMany` loads exactly what its own `find`
+ * does, so {@link batchesFind} can tell when a wrapper has replaced `find`
+ * and left the raw `findMany` beside it.
+ *
+ * @internal
+ */
+export const pairBatch = <S extends Loaders>(service: S): S => {
+  Option.map(Option.fromUndefinedOr(service.findMany), (findMany) =>
+    batched.set(findMany, service.find),
+  );
+  return service;
+};
+
+/**
+ * Whether `findMany` may stand in for `find` in `included` resolution: one
+ * the application wrote itself, or one {@link pairBatch} paired with this
+ * very `find`. A paired `findMany` beside some other `find` is the raw loader
+ * of a service whose `find` was wrapped (`{ ...service, find }`), and would
+ * bypass the wrapper.
+ *
+ * @internal
+ */
+export const batchesFind = (find: Find, findMany: FindMany): boolean =>
+  Option.match(Option.fromUndefinedOr(batched.get(findMany)), {
+    onNone: () => true,
+    onSome: (paired) => paired === find,
+  });

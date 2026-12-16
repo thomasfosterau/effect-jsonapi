@@ -104,8 +104,8 @@ export const Product = Resource.make("products", {
     // Every product belongs to a category and comes from a supplier: required
     // to-one relationships, present in the create payload and reassignable
     // through the relationship endpoints.
-    category: Relationship.one(() => Category),
-    supplier: Relationship.one(() => Supplier),
+    category: Relationship.one(() => Category, { writable: true }),
+    supplier: Relationship.one(() => Supplier, { writable: true }),
   },
 });
 
@@ -117,7 +117,7 @@ export const OrderItem = Resource.make("orderItems", {
     discount: Schema.Finite,
   },
   relationships: {
-    product: Relationship.one(() => Product),
+    product: Relationship.one(() => Product, { writable: true }),
   },
 });
 
@@ -133,10 +133,10 @@ export const Order = Resource.make("orders", {
   },
   relationships: {
     // An order is always placed by a customer and taken by an employee.
-    customer: Relationship.one(() => Customer),
-    employee: Relationship.one(() => Employee),
+    customer: Relationship.one(() => Customer, { writable: true }),
+    employee: Relationship.one(() => Employee, { writable: true }),
     // ... but is not assigned a shipper until it ships.
-    shipper: Relationship.optional(() => Shipper),
+    shipper: Relationship.optional(() => Shipper, { writable: true }),
     // Line items are unbounded: reachable only through the related link
     // (GET /orders/:id/lineItems), never inlined.
     lineItems: Relationship.paginated(() => OrderItem),

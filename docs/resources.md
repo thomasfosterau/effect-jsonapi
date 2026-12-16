@@ -15,7 +15,8 @@ const Tag = Resource.make("tags", {
 const Comment = Resource.make("comments", {
   attributes: { body: Schema.NonEmptyString, postedAt: Schema.DateFromString },
   relationships: {
-    author: Relationship.one(() => Person), // a reference, not a string — typos don't compile
+    // a reference, not a string — typos don't compile; `writable` lets clients set it
+    author: Relationship.one(() => Person, { writable: true }),
   },
 });
 
@@ -26,8 +27,8 @@ const Article = Resource.make("articles", {
     createdAt: Schema.DateFromString, // ISO string on the wire, Date in your code
   },
   relationships: {
-    author: Relationship.one(() => Person), // required to-one
-    editor: Relationship.optional(() => Person), // nullable to-one
+    author: Relationship.one(() => Person, { writable: true }), // required to-one
+    editor: Relationship.optional(() => Person, { writable: true }), // nullable to-one
     tags: Relationship.many(() => Tag), // bounded to-many, inlined
     comments: Relationship.paginated(() => Comment), // unbounded to-many, linked
   },
@@ -42,12 +43,14 @@ Each relationship declares its cardinality _and_ how its data travels — inline
 
 | Constructor | Cardinality | Wire shape of the relationship object | In `?include=` | In create payload |
 | --- | --- | --- | --- | --- |
-| `Relationship.one` | to-one | `{ data: identifier }` — never null | ✓ | **required** |
-| `Relationship.optional` | to-one | `{ data: identifier \| null }` | ✓ | optional |
+| `Relationship.one` | to-one | `{ data: identifier }` — never null | ✓ | ✗, or **required** with `writable: true` |
+| `Relationship.optional` | to-one | `{ data: identifier \| null }` | ✓ | ✗, or optional with `writable: true` |
 | `Relationship.many` | to-many | `{ data: identifier[] }` | ✓ | optional |
 | `Relationship.paginated` | to-many | `{ links: { related, self? } }` — **no data** | ✗ (only on its own relationship endpoint, see [compound relationship documents](endpoints.md#compound-relationship-documents)) | ✗ (use relationship endpoints) |
 
 `one` / `optional` / `many` carry **inline linkage**: clients see the related identifiers right inside the parent resource and can pull the full resources into a compound document with `?include=`.
+
+**To-one relationships are read-only unless declared `writable: true`.** A to-one is usually a foreign key, and often one that decides who may see or change a row (an owner, a tenant, an organisation): letting any client move it by default is the wrong way round. A read-only to-one is left out of the create and update payloads (naming it is a 400 at its member, as any undeclared member is), out of the atomic relationship operations, and `Group.resource` generates no `PATCH /<type>/:id/relationships/<name>` for it. Declare `writable: true` where clients really set the relationship; where the server sets it (the author from the session, say), keep it read-only and set it in the handler. Declaring `Endpoint.updateRelationship` by hand still mounts that endpoint, as an explicit choice. To-many relationships stay writable by default.
 
 `paginated` is for **unbounded collections** (an article's comments, a user's repositories): the relationship object carries only a required `related` link pointing at a paginated collection endpoint (see [Relationship & related endpoints](endpoints.md#relationship--related-endpoints)).
 
@@ -59,7 +62,7 @@ The four constructors are presets. JSON:API 1.1 lets a server decide, per relati
 | --- | --- | --- |
 | `linkage` | `"always"`: `data` on every response. `"whenIncluded"`: `data` when the path is in `?include=`, otherwise it may be left out. `"optional"`: `data`, and the relationship itself, may be left out of any response. `"never"`: no `data`, a required `links.related`. | `"always"` |
 | `includable` | whether `?include=` may name the relationship | `true`, or `false` under `"never"` |
-| `writable` | whether create and update payloads may set it | `true` |
+| `writable` | whether create and update payloads (and atomic relationship operations) may set it | `false` for `toOne`, `true` for `toMany` |
 | `paginationLinks` (`toMany`) | whether `links` may carry `first` / `prev` / `next` / `last`, paging the linkage in `data` | `false` |
 | `nullable` (`toOne`) | whether linkage may be `null` | `false` |
 
@@ -69,8 +72,8 @@ The four constructors are presets. JSON:API 1.1 lets a server decide, per relati
 const Article = Resource.make("articles", {
   attributes: { title: Schema.NonEmptyString },
   relationships: {
-    // ids loaded only when asked for
-    author: Relationship.toOne(() => Person, { linkage: "whenIncluded" }),
+    // ids loaded only when asked for; settable on create and update
+    author: Relationship.toOne(() => Person, { linkage: "whenIncluded", writable: true }),
     // an expensive lookup: only `links.related`
     reviewer: Relationship.toOne(() => Person, { nullable: true, linkage: "never" }),
     // a page of linkage, with `links.next` for the rest
@@ -151,8 +154,8 @@ Everything below is **derived** — never assembled by hand:
 | `Article.ref("1")` | a typed identifier _value_ — handy for relationship linkage |
 | `Article.localIdentifier` | the `{ type: "articles", lid }` schema — identifies a resource being created (no server id yet) |
 | `Article.lidRef("a1")` | a typed local-identifier _value_ — the `lid` counterpart of `ref` |
-| `Article.createPayload` | `{ data: { type, lid?, attributes, relationships } }` — no `id` (a client-generated `data.id` is rejected at `/data/id`, which `Endpoint.create` answers with 403); `one` relationships required, `paginated` (and `writable: false`) relationships and non-`create` [attribute projections](#read-only--per-attribute-projections) excluded |
-| `Article.updatePayload` | `{ data: { type, id, attributes? (partial), relationships? } }` — attributes are [tri-state](#update-payloads-set--unset--leave-unchanged); `paginated` (and `writable: false`) relationships and non-`update` [attribute projections](#read-only--per-attribute-projections) excluded |
+| `Article.createPayload` | `{ data: { type, lid?, attributes, relationships } }` — no `id` (a client-generated `data.id` is rejected at `/data/id`, which `Endpoint.create` answers with 403); writable `one` relationships required, read-only (to-one by default, `paginated`, `writable: false`) relationships and non-`create` [attribute projections](#read-only--per-attribute-projections) excluded |
+| `Article.updatePayload` | `{ data: { type, id, attributes? (partial), relationships? } }` — attributes are [tri-state](#update-payloads-set--unset--leave-unchanged); read-only relationships and non-`update` [attribute projections](#read-only--per-attribute-projections) excluded |
 | `Article.createInput` / `Article.updateInput` | flat ["command-style"](#flat-command-style-payloads) request schemas — attributes (and, for update, the `id`) without the JSON:API envelope |
 | `Article.document()` | single-resource document with `Article` as primary `data` (non-null); `included` union derived from the non-paginated relationships |
 | `Article.collection()` | collection document (strict array `data`) |
@@ -213,7 +216,7 @@ const Comment: Comment = Resource.make("comments", {
 });
 ```
 
-The lowercase `Relationship.one` / `optional` / `many` / `paginated` **types** used in the annotation mirror the constructors of the same name, defaults included (`one` and `optional` default to not filterable, `paginated` to no declared `order`, exactly as the constructors do). A resource definition is invariant in its relationship record, so the annotation has to name the type the constructor produced; these are that type. A relationship that declares a `filter` or an `order` names it too, as the `const` tuple the constructor infers: `Relationship.one<Article, readonly ["eq", "in"]>`; a to-one storage `key` is the third parameter: `Relationship.one<Article, false, "articleId">`.
+The lowercase `Relationship.one` / `optional` / `many` / `paginated` **types** used in the annotation mirror the constructors of the same name, defaults included (`one` and `optional` default to not filterable, `paginated` to no declared `order`, exactly as the constructors do). A resource definition is invariant in its relationship record, so the annotation has to name the type the constructor produced; these are that type. A relationship that declares a `filter` or an `order` names it too, as the `const` tuple the constructor infers: `Relationship.one<Article, readonly ["eq", "in"]>`; a to-one storage `key` is the third parameter: `Relationship.one<Article, false, "articleId">`. A to-one declared `writable: true` names its policy as the last parameter: `Relationship.one<Article, false, never, typeof Document.AnyMeta, false, Relationship.Inline>`.
 
 Self-references work the same way (`parent: Relationship.optional<Category>` on `Category`), and all four relationship kinds may take part in a cycle.
 

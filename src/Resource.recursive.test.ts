@@ -181,20 +181,21 @@ describe("mutually-recursive resource definitions", () => {
 
   it("derives create and update payloads on both sides of the cycle", () => {
     const createComment = Schema.decodeSync(Comment.createPayload)({
-      data: {
-        type: "comments",
-        attributes: { body: "first" },
-        relationships: { article: { data: { type: "articles", id: "1" } } },
-      },
+      data: { type: "comments", attributes: { body: "first" } },
     });
-    expect(createComment.data.relationships.article.data).toEqual({ type: "articles", id: "1" });
+    expect(createComment.data.attributes.body).toBe("first");
 
-    // A required `one` cannot be omitted, even across the cycle.
+    // The to-one relationships are read-only, so a payload cannot set them.
+    const decodeUnknownCreate = Schema.decodeUnknownSync(Comment.createPayload);
     expect(() =>
-      Schema.decodeUnknownSync(Comment.createPayload)({
-        data: { type: "comments", attributes: { body: "first" }, relationships: {} },
+      decodeUnknownCreate({
+        data: {
+          type: "comments",
+          attributes: { body: "first" },
+          relationships: { article: { data: { type: "articles", id: "1" } } },
+        },
       }),
-    ).toThrow();
+    ).toThrow(/article/);
 
     const updateArticle = Schema.decodeSync(Article.updatePayload)({
       data: { type: "articles", id: "1", attributes: { title: "new" } },

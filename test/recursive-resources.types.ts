@@ -56,7 +56,14 @@ interface Comment extends Resource.Resource<
   "comments",
   typeof commentAttributes,
   {
-    readonly article: Relationship.one<Article>;
+    readonly article: Relationship.one<
+      Article,
+      false,
+      never,
+      typeof Document.AnyMeta,
+      false,
+      Relationship.Inline
+    >;
     readonly parent: Relationship.optional<Comment>;
   }
 > {}
@@ -73,7 +80,7 @@ const Article: Article = Resource.make("articles", {
 const Comment: Comment = Resource.make("comments", {
   attributes: commentAttributes,
   relationships: {
-    article: Relationship.one(() => Article),
+    article: Relationship.one(() => Article, { writable: true }),
     parent: Relationship.optional(() => Comment),
   },
 });
@@ -180,7 +187,7 @@ const badIncluded: ArticleIncluded = { type: "people", id: "1", attributes: {} }
 // Write projections are unaffected on both sides of the cycle
 // ---------------------------------------------------------------------------
 
-// A required `one` makes the create payload's `relationships` member required.
+// A required, writable `one` makes the create payload's `relationships` member required.
 const createComment: typeof Comment.createPayload.Type = {
   data: {
     type: "comments",

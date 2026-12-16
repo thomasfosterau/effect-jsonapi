@@ -34,8 +34,8 @@ const Article = Resource("articles", {
     published: Schema.optionalKey(Schema.Date),
   },
   relationships: {
-    author: Relationship.one(() => Person, { key: "authorId" }),
-    editor: Relationship.optional(() => Person),
+    author: Relationship.one(() => Person, { writable: true, key: "authorId" }),
+    editor: Relationship.optional(() => Person, { writable: true }),
     tags: Relationship.many(() => Tag),
   },
 });
@@ -160,6 +160,37 @@ describe("SqlService.make", () => {
         pagination: { offset: 1, limit: Option.some(1) } satisfies Pagination.OffsetPage,
       });
       expect(ids(page)).toEqual(["2"]);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("answers at most maxPageSize rows, whatever the request pages", () =>
+    Effect.gen(function* () {
+      const articles = yield* SqlService.make(Article, {
+        table: "articles",
+        notFound,
+        relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
+        maxPageSize: 2,
+      });
+      const unpaged = yield* articles.list({});
+      expect(ids(unpaged)).toEqual(["1", "2"]);
+      expect(unpaged.total).toBe(3);
+      expect(ids(yield* articles.list({ page: { offset: 0, limit: 1_000 } }))).toEqual(["1", "2"]);
+      expect(ids(yield* articles.list({ page: { offset: 1 } }))).toEqual(["2", "3"]);
+      expect(
+        ids(
+          yield* articles.list({
+            pagination: { offset: 0, limit: Option.none() } satisfies Pagination.OffsetPage,
+          }),
+        ),
+      ).toEqual(["1", "2"]);
+      const { articles: unbounded } = yield* services();
+      expect(ids(yield* unbounded.list({}))).toEqual(["1", "2", "3"]);
+      const lifted = yield* SqlService.make(Person, {
+        table: "people",
+        notFound,
+        maxPageSize: Infinity,
+      });
+      expect(ids(yield* lifted.list({}))).toEqual(["1", "2"]);
     }).pipe(Effect.provide(database)),
   );
 

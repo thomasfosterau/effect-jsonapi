@@ -110,7 +110,7 @@ import type {
 import { attributeKeys, fieldKeys, filterable } from "./Resource.js";
 import { declarationError } from "./internal/errors.js";
 import type { FieldsOf as PageFieldsOf, PageOption } from "./internal/pagination.js";
-import { fieldsOf } from "./internal/pagination.js";
+import { capOf, fieldsOf, MAX_SIZE } from "./internal/pagination.js";
 
 // ---------------------------------------------------------------------------
 // Pagination strategies
@@ -124,12 +124,15 @@ import { fieldsOf } from "./internal/pagination.js";
  * strings.
  */
 const PageInt = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+// A page size: at most `Pagination.MAX_SIZE`, so a client cannot ask for the
+// whole collection.
+const PageSize = PageInt.check(Schema.isLessThanOrEqualTo(MAX_SIZE));
 
 /**
  * Options for the {@link Page.offset} pagination factory.
  *
- * Unlike the constant {@link Page.Offset}, the factory is bounded (a `maxLimit`
- * DoS guard), can fill in decode defaults, and can decode from plain numbers
+ * Like the constant {@link Page.Offset}, the factory is bounded (a `maxLimit`
+ * DoS guard, 100 unless raised); it can also fill in decode defaults, and decode from plain numbers
  * (`fromString: false`) for hosts that coerce query strings at the transport
  * layer and reuse the schema as a numeric call-site input.
  *
@@ -137,7 +140,11 @@ const PageInt = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterTh
  * @category models
  */
 export interface OffsetPageOptions {
-  /** Upper bound on `limit` (inclusive) — a DoS guard. Omit for no cap. */
+  /**
+   * Upper bound on `limit` (inclusive) — a DoS guard. Defaults to
+   * `Pagination.MAX_SIZE` (100); `Infinity` lifts the cap, letting a client
+   * ask for every item.
+   */
   readonly maxLimit?: number;
   /** Lower bound on `limit` (inclusive). Defaults to 1. */
   readonly minLimit?: number;
@@ -162,7 +169,11 @@ export interface OffsetPageOptions {
  * @category models
  */
 export interface NumberPageOptions {
-  /** Upper bound on `size` (inclusive) — a DoS guard. Omit for no cap. */
+  /**
+   * Upper bound on `size` (inclusive) — a DoS guard. Defaults to
+   * `Pagination.MAX_SIZE` (100); `Infinity` lifts the cap, letting a client
+   * ask for every item.
+   */
   readonly maxSize?: number;
   /** Lower bound on `size` (inclusive). Defaults to 1. */
   readonly minSize?: number;
@@ -240,22 +251,37 @@ const withPageDefault = (
       leaf.pipe(Schema.withDecodingDefaultKey(Effect.succeed(fromString ? String(value) : value))),
   });
 
+// A page-size leaf: an integer from `min`, and up to `max` unless it is `Infinity`.
+const sizeLeaf = (
+  base: typeof Schema.FiniteFromString | typeof Schema.Finite,
+  min: number,
+  max: number,
+): Schema.Top =>
+  Option.match(capOf(max), {
+    onNone: () => base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(min)),
+    onSome: (cap) =>
+      base.check(
+        Schema.isInt(),
+        Schema.isGreaterThanOrEqualTo(min),
+        Schema.isLessThanOrEqualTo(cap),
+      ),
+  });
+
 function offsetPage<const O extends OffsetPageOptions = Record<never, never>>(
   options?: O,
 ): OffsetPageFields<O>;
 // Erased: each leaf is wrapped as `OffsetPageFields` reads from the options.
 function offsetPage(options?: OffsetPageOptions): PageFields<"offset" | "limit"> {
-  const { maxLimit, minLimit = 1, defaultLimit, defaultOffset, fromString = true } = options ?? {};
+  const {
+    maxLimit = MAX_SIZE,
+    minLimit = 1,
+    defaultLimit,
+    defaultOffset,
+    fromString = true,
+  } = options ?? {};
   const base = fromString ? Schema.FiniteFromString : Schema.Finite;
   const offsetLeaf = base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
-  const limitLeaf =
-    maxLimit === undefined
-      ? base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(minLimit))
-      : base.check(
-          Schema.isInt(),
-          Schema.isGreaterThanOrEqualTo(minLimit),
-          Schema.isLessThanOrEqualTo(maxLimit),
-        );
+  const limitLeaf = sizeLeaf(base, minLimit, maxLimit);
   return {
     offset: withPageDefault(offsetLeaf, Option.fromUndefinedOr(defaultOffset), fromString),
     limit: withPageDefault(limitLeaf, Option.fromUndefinedOr(defaultLimit), fromString),
@@ -267,21 +293,23 @@ function numberPage<const O extends NumberPageOptions = Record<never, never>>(
 ): NumberPageFields<O>;
 // Erased: each leaf is wrapped as `NumberPageFields` reads from the options.
 function numberPage(options?: NumberPageOptions): PageFields<"number" | "size"> {
-  const { maxSize, minSize = 1, defaultSize, defaultNumber, fromString = true } = options ?? {};
+  const {
+    maxSize = MAX_SIZE,
+    minSize = 1,
+    defaultSize,
+    defaultNumber,
+    fromString = true,
+  } = options ?? {};
   const base = fromString ? Schema.FiniteFromString : Schema.Finite;
   // Page numbers are 1-based.
   const numberLeaf = base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1));
-  const sizeLeaf =
-    maxSize === undefined
-      ? base.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(minSize))
-      : base.check(
-          Schema.isInt(),
-          Schema.isGreaterThanOrEqualTo(minSize),
-          Schema.isLessThanOrEqualTo(maxSize),
-        );
   return {
     number: withPageDefault(numberLeaf, Option.fromUndefinedOr(defaultNumber), fromString),
-    size: withPageDefault(sizeLeaf, Option.fromUndefinedOr(defaultSize), fromString),
+    size: withPageDefault(
+      sizeLeaf(base, minSize, maxSize),
+      Option.fromUndefinedOr(defaultSize),
+      fromString,
+    ),
   };
 }
 
@@ -291,9 +319,10 @@ function numberPage(options?: NumberPageOptions): PageFields<"number" | "size"> 
  * `Page.Offset` / `Page.Number` / `Page.Cursor` value is a
  * `Schema.Struct.Fields` whose members decode from strings.
  *
- * For configurable offset/page-number pagination — a `maxLimit` DoS guard,
- * decode defaults, and optional plain-number decoding — use the {@link Page.offset}
- * and {@link Page.number} factories instead of the constants.
+ * The constants' page sizes (`limit`, `size`) are capped at
+ * `Pagination.MAX_SIZE` (100), a DoS guard. For another cap, decode defaults
+ * or plain-number decoding, use the {@link Page.offset} and
+ * {@link Page.number} factories instead of the constants.
  *
  * Custom strategies are plain `Schema.Struct.Fields` whose values decode from
  * strings.
@@ -318,26 +347,27 @@ function numberPage(options?: NumberPageOptions): PageFields<"number" | "size"> 
  * @category constructors
  */
 export const Page = {
-  /** `?page[offset]=0&page[limit]=10` */
+  /** `?page[offset]=0&page[limit]=10`, `limit` at most 100 */
   Offset: {
     offset: Schema.optionalKey(PageInt),
-    limit: Schema.optionalKey(PageInt),
+    limit: Schema.optionalKey(PageSize),
   },
-  /** `?page[number]=2&page[size]=25` */
+  /** `?page[number]=2&page[size]=25`, `size` at most 100 */
   Number: {
     number: Schema.optionalKey(PageInt),
-    size: Schema.optionalKey(PageInt),
+    size: Schema.optionalKey(PageSize),
   },
-  /** `?page[cursor]=opaque&page[size]=25` */
+  /** `?page[cursor]=opaque&page[size]=25`, `size` at most 100 */
   Cursor: {
     cursor: Schema.optionalKey(Schema.String),
-    size: Schema.optionalKey(PageInt),
+    size: Schema.optionalKey(PageSize),
   },
   /**
    * A configurable `{ offset, limit }` field-map: the bounded / defaulted /
    * coercion-flexible variant of {@link Page.Offset}.
    *
-   * - **Bounded** — `maxLimit` caps `limit` (a DoS guard); `minLimit` (default 1) floors it.
+   * - **Bounded** — `maxLimit` (default 100; `Infinity` for none) caps `limit` (a DoS guard);
+   *   `minLimit` (default 1) floors it.
    * - **Defaulted** — `defaultLimit` / `defaultOffset` fill in on decode when the wire key is
    *   absent, so downstream code sees concrete numbers; omit one to leave that field optional.
    * - **Coercion-flexible** — `fromString: false` builds the fields from plain `Schema.Finite`
@@ -359,8 +389,9 @@ export const Page = {
   offset: offsetPage,
   /**
    * A configurable `{ number, size }` field-map: the page-number twin of
-   * {@link Page.offset}. `maxSize` / `minSize` / `defaultSize` bound and default
-   * the page size; `defaultNumber` defaults the (1-based) page number.
+   * {@link Page.offset}. `maxSize` (default 100; `Infinity` for none) /
+   * `minSize` / `defaultSize` bound and default the page size; `defaultNumber`
+   * defaults the (1-based) page number.
    *
    * @example
    * ```ts
