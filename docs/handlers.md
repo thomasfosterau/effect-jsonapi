@@ -68,7 +68,17 @@ const ArticlesLive = ResourceService.layer(Api, "articles", Article, ArticleServ
 
 - **Errors.** The service fails with the group's own errors, and the layer's type refuses one the group does not declare. The layer never invents a 404: `find` fails with the group's not-found error. `missingTarget` checks every identifier a write carries through the include targets and answers the first missing one with the error it builds; its second argument is the identifier's JSON pointer in the request (`/data/relationships/author/data`), for the error's `source.pointer`.
 - **Reads.** `?include=` goes through the batched walk of [Resolving `included`](#resolving-included--one-batch-per-level) with the service's own loader and the `include` targets; `?fields[TYPE]=` is projected; collections carry offset or number pagination links built from the request's canonical query. On a relationship endpoint the include paths are rooted at the relationship, so its own name includes its members. Linkage documents link to the relationship's `related` endpoint when the group declares one, and `jsonapi: Document.v1_1` (or any `jsonapi` object) in the options is stamped on every document.
-- **Policy as wrappers.** Authorisation, field visibility and lifecycle hooks wrap a service rather than configure the layer: build a new `Service` from an existing one with `Effect.tap` before a write or `Effect.map` over what a read answers.
+- **Policy as wrappers.** Authorisation, field visibility and lifecycle hooks wrap a service rather than configure the layer. Use `ResourceService.authorize(resource, service, { read, related, write })`, which governs every read and write together: `read.visible` sees each resource `find`, `findMany`, `list`, `create` and `update` answer and returns it (or a redacted copy) or hides it, `read.hidden` is the failure for a hidden one (usually the group's 404), `related` filters a `related` page's members, and `write` runs before each write. Wrapping members one by one is easy to get wrong: `findMany` is what `?include=` loads through, for this group's type and every group that names it as an include target, so a raw `findMany` left beside an authorised `find` would answer in `included` what a direct read refuses. `includeTarget` guards the common case: next to a replaced `find` it ignores a built-in service's own `findMany` and loads through that `find`.
+
+```ts skip-type-checking
+const PeopleLive = ResourceService.authorize(Person, SqlService.make(Person, options), {
+  read: {
+    visible: (person) => Effect.map(Viewer, (viewer) => canSee(viewer, person)),
+    hidden: (id) => new PersonNotFound({ id }),
+  },
+  write: (request) => Effect.flatMap(Viewer, (viewer) => mayWrite(viewer, request)),
+});
+```
 
 `ResourceService.memory(resource, { notFound, initial })` is an in-memory implementation for tests, examples and prototypes: equality filter maps, attribute sorts, offset and number pages, and relationship writes stored as given. Over it, `ResourceService.layer` passes the conformance kit's spec tier, reads and writes.
 
@@ -162,7 +172,7 @@ Because every resource is reached _through_ a document resource's linkage, full 
 
 So a resolver-built document is not, by itself, a reason to pass `checkLinkage: false`: keep the check on unless you know none of these applies.
 
-Per-viewer visibility rides along for free: every hop loads through the same authorised loader, so the deepest hop of an anonymous caller's walk excludes exactly what their direct read would.
+Per-viewer visibility holds when each type's loader is authorised: every hop of a type loads through its include target, so wrap each service with `ResourceService.authorize` (or give it a `findMany` that applies the same policy as its `find`) and the deepest hop of an anonymous caller's walk excludes exactly what their direct read would. A loader that skips the policy leaks through `included` whatever `find` refuses.
 
 `paginated` relationships carry no inline linkage, so they contribute nothing to a walk — which is why they are excluded from `?include=` paths to begin with.
 

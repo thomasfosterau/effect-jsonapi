@@ -23,7 +23,7 @@ import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
 import { definedMember } from "./internal/members.js";
 import { capOf, MAX_SIZE } from "./internal/pagination.js";
-import { type ErasedService, forResource } from "./internal/erasedService.js";
+import { type ErasedService, forResource, pairBatch } from "./internal/erasedService.js";
 import type * as Pagination from "./Pagination.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
@@ -377,7 +377,7 @@ export const make = <Res extends ResourceService.Definition, E>(
     // The rows decode through the resource's own attribute codecs into the
     // values it describes, and each operation reads its arguments through the
     // resource's own shapes.
-    forResource<Res, E>(serviceOf(sql, resource, options).service),
+    forResource<Res, E>(pairBatch(serviceOf(sql, resource, options).service)),
   );
 
 // The erased service over one table, and its `list` within a scope (the

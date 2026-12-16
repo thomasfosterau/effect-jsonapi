@@ -34,7 +34,7 @@ import { EndpointPaging } from "./internal/pagination.js";
 import { serviceFree } from "./internal/schemaExt.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
-import { forResource } from "./internal/erasedService.js";
+import { batchesFind, forResource, type Loaders, pairBatch } from "./internal/erasedService.js";
 import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
@@ -173,8 +173,10 @@ export interface Page<A> {
  * with the group's not-found error: the layer never invents a 404.
  *
  * Authorisation, field visibility and lifecycle hooks are wrappers around a
- * service, not callbacks of it: build a `Service` from another one, with
- * `Effect.tap` before a write or `Effect.map` over what a read answers.
+ * service, not callbacks of it: {@link authorize} wraps every read and write
+ * of a service in one policy. A hand-written wrapper must cover `findMany`
+ * (and `list` and `related`) as well as `find`, since `?include=` loads
+ * through `findMany`.
  *
  * @since 0.24.0
  * @category models
@@ -185,7 +187,8 @@ export interface Service<Res extends Definition, E = never, R = never> {
   /**
    * The batch loader `included` resolution calls once per level with every
    * id it reached; ids it does not return are left out of `included`.
-   * Defaults to `find` per id, run concurrently, with failures dropped.
+   * Defaults to `find` per id, run concurrently, with failures dropped. It
+   * must apply the same visibility rules as `find`.
    */
   readonly findMany?: (
     ids: ReadonlyArray<string>,
@@ -302,6 +305,13 @@ export interface HandlersOption<Group extends HttpApiGroup.Constraint, Return> {
 /**
  * A service's batch loader, for another group's {@link LayerOptions.include}.
  *
+ * It is the service's `findMany`, or else `find` per id, run concurrently
+ * with failures dropped. A built-in service's `findMany` ({@link memory},
+ * `SqlService.make`) is used only beside the `find` it was built with: next
+ * to a replaced `find` (`{ ...service, find: authorisedFind }`) the loader
+ * goes through that `find` instead, so `?include=` never loads around it.
+ * {@link authorize} wraps every read at once.
+ *
  * @since 0.24.0
  * @category constructors
  */
@@ -315,17 +325,367 @@ export function includeTarget(service: {
   readonly find: (id: string, query: ReadQuery) => Erased<Handlers.ResourceValue>;
   readonly findMany?: (ids: ReadonlyArray<string>) => Erased<ReadonlyArray<Handlers.ResourceValue>>;
 }): Handlers.IncludeTarget<Handlers.ResourceValue, unknown, unknown> {
-  return (
-    service.findMany ??
-    ((ids) =>
+  return Option.getOrElse(
+    Option.filter(Option.fromUndefinedOr(service.findMany), (findMany) =>
+      batchesFind(service.find, findMany),
+    ),
+    () => (ids: ReadonlyArray<string>) =>
       Effect.map(
         Effect.forEach(ids, (id) => Effect.option(service.find(id, {})), {
           concurrency: "unbounded",
         }),
         Arr.getSomes,
-      ))
+      ),
   );
 }
+
+/**
+ * A write a service is asked to make, as {@link AuthorizeOptions.write} sees
+ * it: the member called (`_tag`) and its arguments.
+ *
+ * @since 0.30.0
+ * @category models
+ */
+export type WriteRequest<Res extends Definition> =
+  | { readonly _tag: "create"; readonly data: CreateData<Res> }
+  | { readonly _tag: "update"; readonly id: IdOf<Res>; readonly data: UpdateData<Res> }
+  | { readonly _tag: "delete"; readonly id: IdOf<Res> }
+  | {
+      readonly _tag: "setRelationship";
+      readonly id: IdOf<Res>;
+      readonly relationship: string;
+      readonly data: Handlers.LinkageValue;
+    }
+  | {
+      readonly _tag: "addToRelationship" | "removeFromRelationship";
+      readonly id: IdOf<Res>;
+      readonly relationship: string;
+      readonly data: ReadonlyArray<Handlers.ResourceIdentifierValue>;
+    };
+
+/**
+ * Who may see which resources, for {@link AuthorizeOptions.read}.
+ *
+ * @since 0.30.0
+ * @category models
+ */
+export interface ReadPolicy<Res extends Definition, E, R> {
+  /**
+   * Each resource a read is about to answer: `Option.some` of it (or of a
+   * redacted copy) to serve it, `Option.none()` to hide it.
+   */
+  readonly visible: (value: ValueOf<Res>) => Effect.Effect<Option.Option<ValueOf<Res>>, E, R>;
+  /**
+   * The failure for a resource `visible` hides from `find` or a write:
+   * usually the group's not-found error, so a hidden resource and a missing
+   * one look alike.
+   */
+  readonly hidden: (id: string) => E;
+}
+
+/**
+ * Options of {@link authorize}. Each policy is optional; the members of the
+ * service it doesn't govern pass through.
+ *
+ * @since 0.30.0
+ * @category models
+ */
+export interface AuthorizeOptions<Res extends Definition, E, R> {
+  /**
+   * The read policy, applied to every resource `find`, `findMany`, `list`,
+   * `create` and `update` answer. A hidden resource fails `find`, `update`,
+   * `delete` and the relationship writes with `hidden`, is left out of
+   * `findMany` (so out of `included`) and of a `list` page (whose `total`
+   * stays the service's; scope `list`'s query too when the count matters),
+   * and makes `related` fail for its owner.
+   */
+  readonly read?: ReadPolicy<Res, E, R>;
+  /**
+   * Each member of a page `related` answers, which is a resource of the
+   * relationship's target type: `Option.some` to serve it, `Option.none()`
+   * to leave it out.
+   */
+  readonly related?: (
+    value: Handlers.ResourceValue,
+    relationship: string,
+  ) => Effect.Effect<Option.Option<Handlers.ResourceValue>, E, R>;
+  /** Runs before every write; fail it to refuse the write. */
+  readonly write?: (request: WriteRequest<Res>) => Effect.Effect<void, E, R>;
+}
+
+// The member `K` of `O`, when it has one.
+type MemberOf<O, K extends string> = O extends { readonly [P in K]?: infer M }
+  ? NonNullable<M>
+  : never;
+
+// What a function member returns.
+type Returns<F> = F extends (...args: never) => infer A ? A : never;
+
+// The effects an {@link AuthorizeOptions}' members return.
+type PolicyEffects<O> =
+  | Returns<MemberOf<MemberOf<O, "read">, "visible">>
+  | Returns<MemberOf<O, "related">>
+  | Returns<MemberOf<O, "write">>;
+
+/**
+ * The failures an {@link authorize} policy adds to a service: its `hidden`
+ * error and whatever its members fail with.
+ *
+ * @since 0.30.0
+ * @category type-level
+ */
+export type AuthorizeError<O> =
+  | Effect.Error<PolicyEffects<O>>
+  | Returns<MemberOf<MemberOf<O, "read">, "hidden">>;
+
+/**
+ * The services an {@link authorize} policy's members require.
+ *
+ * @since 0.30.0
+ * @category type-level
+ */
+export type AuthorizeServices<O> = Effect.Services<PolicyEffects<O>>;
+
+/**
+ * Wraps a service in one authorisation policy that governs all of its reads
+ * and writes together: `find`, `findMany` (the batch loader `?include=` and
+ * other groups' include targets call), `list`, `related`, and every write.
+ * Prefer it to replacing members by hand, where a read left unwrapped (a raw
+ * `findMany` beside an authorised `find`) answers what the others refuse.
+ *
+ * Members the service lacks stay absent, so the wrapped service serves the
+ * same endpoints. Pass the service, or an effect that builds it, as
+ * {@link layer} takes it.
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { Effect, Option, Schema } from "effect"
+ * import { Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Article = Resource.make("articles", {
+ *   attributes: { title: Schema.String, published: Schema.Boolean }
+ * })
+ * class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String }) {}
+ *
+ * const articles = ResourceService.authorize(
+ *   Article,
+ *   ResourceService.memory(Article, {
+ *     notFound: (id) => new NotFound({ id }),
+ *     initial: [
+ *       Article.make({ id: Article.Id.make("1"), attributes: { title: "Out", published: true } }),
+ *       Article.make({ id: Article.Id.make("2"), attributes: { title: "Draft", published: false } })
+ *     ]
+ *   }),
+ *   {
+ *     read: {
+ *       visible: (article) =>
+ *         Effect.succeed(article.attributes.published ? Option.some(article) : Option.none()),
+ *       hidden: (id) => new NotFound({ id })
+ *     }
+ *   }
+ * )
+ *
+ * const program = Effect.gen(function* () {
+ *   const service = yield* articles
+ *   const loaded = yield* ResourceService.includeTarget(service)(["1", "2"])
+ *   deepStrictEqual(loaded.map((article) => article.id), ["1"])
+ *   const draft = yield* Effect.flip(service.find(Article.Id.make("2"), {}))
+ *   deepStrictEqual(draft, new NotFound({ id: "2" }))
+ * })
+ *
+ * Effect.runSync(program)
+ * ```
+ *
+ * @since 0.30.0
+ * @category combinators
+ */
+export function authorize<
+  Res extends Definition,
+  E,
+  R,
+  O extends AuthorizeOptions<Res, unknown, unknown>,
+>(
+  resource: Res,
+  service: Service<Res, E, R>,
+  options: O,
+): Service<Res, E | AuthorizeError<O>, R | AuthorizeServices<O>>;
+export function authorize<
+  Res extends Definition,
+  E,
+  R,
+  O extends AuthorizeOptions<Res, unknown, unknown>,
+  LE,
+  LR,
+>(
+  resource: Res,
+  service: Effect.Effect<Service<Res, E, R>, LE, LR>,
+  options: O,
+): Effect.Effect<Service<Res, E | AuthorizeError<O>, R | AuthorizeServices<O>>, LE, LR>;
+// Erased: the policy reads and writes the values and arguments the service
+// itself answers and takes.
+export function authorize(
+  _resource: Definition,
+  service: Members | Erased<Members>,
+  options: ErasedAuthorizeOptions<unknown>,
+): Members | Erased<Members> {
+  return Effect.isEffect(service)
+    ? Effect.map(service, (built) => authorized(built, options))
+    : authorized(service, options);
+}
+
+// A service's members as function-valued properties, which the wrapper
+// passes around unbound.
+interface Members extends Loaders {
+  readonly list?: (query: ListQuery) => Erased<Page<Value>>;
+  readonly create?: (data: WriteData) => Erased<Value>;
+  readonly update?: (id: string, data: WriteData) => Erased<Value>;
+  readonly delete?: (id: string) => Erased<void>;
+  readonly related?: (id: string, relationship: string, query: ListQuery) => Erased<Page<Value>>;
+  readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue>;
+  readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
+  readonly removeFromRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
+}
+
+type RelationshipWrite<D> = (id: string, relationship: string, data: D) => Erased<void>;
+
+interface ErasedWriteRequest {
+  readonly _tag: WriteRequest<Definition>["_tag"];
+  readonly id?: string;
+  readonly data?: unknown;
+  readonly relationship?: string;
+}
+
+// Method signatures, whose parameters compare bivariantly, so every
+// `AuthorizeOptions<Res, E, R>` is one; called through `?.`, never unbound.
+interface ErasedAuthorizeOptions<E> {
+  readonly read?: {
+    visible(value: Value): Erased<Option.Option<Value>>;
+    hidden(id: string): E;
+  };
+  related?(value: Value, relationship: string): Erased<Option.Option<Value>>;
+  write?(request: ErasedWriteRequest): Erased<void>;
+}
+
+// `wrap` over a member the service may lack.
+const around = <F, G>(member: Option.Option<F>, wrap: (member: F) => G): Option.Option<G> =>
+  Option.map(member, wrap);
+
+const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>): Members => {
+  const visible = (value: Value): Erased<Option.Option<Value>> =>
+    Option.match(Option.fromUndefinedOr(options.read), {
+      onNone: () => Effect.succeedSome(value),
+      onSome: (read) => read.visible(value),
+    });
+  const shown = (id: string) => (value: Value) =>
+    Effect.flatMap(visible(value), (seen) =>
+      Option.match(seen, {
+        onSome: Effect.succeed,
+        onNone: () => Effect.fail(options.read?.hidden(id)),
+      }),
+    );
+  const keepVisible = (values: ReadonlyArray<Value>) =>
+    Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Arr.getSomes);
+  const find = (id: string, query: ReadQuery) => Effect.flatMap(service.find(id, query), shown(id));
+  // A write may touch only a resource the read policy shows.
+  const seen = (id: string): Erased<void> =>
+    P.isUndefined(options.read) ? Effect.void : Effect.asVoid(find(id, {}));
+  const guarded = <A>(request: ErasedWriteRequest, write: Erased<A>): Erased<A> =>
+    Effect.andThen(
+      Effect.andThen(
+        Option.match(Option.fromUndefinedOr(request.id), {
+          onNone: () => Effect.void,
+          onSome: seen,
+        }),
+        options.write?.(request) ?? Effect.void,
+      ),
+      write,
+    );
+  const relatedMember = (relationship: string) => (value: Value) =>
+    options.related?.(value, relationship) ?? Effect.succeedSome(value);
+  const load = includeTarget(service);
+  const relationshipWrite =
+    <D>(tag: ErasedWriteRequest["_tag"], write: RelationshipWrite<D>): RelationshipWrite<D> =>
+    (id, relationship, data) =>
+      guarded({ _tag: tag, id, relationship, data }, write(id, relationship, data));
+  const member = <K extends keyof Members>(key: K, wrapped: Option.Option<Members[K]>) =>
+    definedMember(key, Option.getOrUndefined(wrapped));
+  return pairBatch({
+    find,
+    findMany: (ids: ReadonlyArray<string>) => Effect.flatMap(load(ids), keepVisible),
+    ...member(
+      "list",
+      around(
+        Option.fromUndefinedOr(service.list),
+        (list) => (query: ListQuery) =>
+          Effect.flatMap(list(query), (page) =>
+            Effect.map(keepVisible(page.items), (items) => ({ ...page, items })),
+          ),
+      ),
+    ),
+    ...member(
+      "related",
+      around(
+        Option.fromUndefinedOr(service.related),
+        (related) => (id: string, relationship: string, query: ListQuery) =>
+          Effect.andThen(
+            seen(id),
+            Effect.flatMap(related(id, relationship, query), (page) =>
+              Effect.map(
+                Effect.forEach(page.items, relatedMember(relationship), {
+                  concurrency: "unbounded",
+                }),
+                (items) => ({ ...page, items: Arr.getSomes(items) }),
+              ),
+            ),
+          ),
+      ),
+    ),
+    ...member(
+      "create",
+      around(
+        Option.fromUndefinedOr(service.create),
+        (create) => (data: WriteData) =>
+          Effect.flatMap(guarded({ _tag: "create", data }, create(data)), (value) =>
+            shown(value.id)(value),
+          ),
+      ),
+    ),
+    ...member(
+      "update",
+      around(
+        Option.fromUndefinedOr(service.update),
+        (update) => (id: string, data: WriteData) =>
+          Effect.flatMap(guarded({ _tag: "update", id, data }, update(id, data)), shown(id)),
+      ),
+    ),
+    ...member(
+      "delete",
+      around(
+        Option.fromUndefinedOr(service.delete),
+        (remove) => (id: string) => guarded({ _tag: "delete", id }, remove(id)),
+      ),
+    ),
+    ...member(
+      "setRelationship",
+      around(Option.fromUndefinedOr(service.setRelationship), (write) =>
+        relationshipWrite("setRelationship", write),
+      ),
+    ),
+    ...member(
+      "addToRelationship",
+      around(Option.fromUndefinedOr(service.addToRelationship), (write) =>
+        relationshipWrite("addToRelationship", write),
+      ),
+    ),
+    ...member(
+      "removeFromRelationship",
+      around(Option.fromUndefinedOr(service.removeFromRelationship), (write) =>
+        relationshipWrite("removeFromRelationship", write),
+      ),
+    ),
+  });
+};
 
 /**
  * The failures a group's endpoints declare: what a {@link Service} for it
@@ -1272,7 +1632,7 @@ export const memory = <Res extends Definition, E>(
     // The store holds the values the resource decodes to (its `initial`
     // values, and the ones built here from decoded payloads), and each
     // operation reads its arguments through the resource's own shapes.
-    return forResource<Res, E>(service);
+    return forResource<Res, E>(pairBatch(service));
   });
 
 // ---------------------------------------------------------------------------
