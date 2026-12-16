@@ -21,6 +21,8 @@ import type * as Filter from "./Filter.js";
 import * as Handlers from "./Handlers.js";
 import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
+import { definedMember } from "./internal/members.js";
+import { capOf, MAX_SIZE } from "./internal/pagination.js";
 import { type ErasedService, forResource } from "./internal/erasedService.js";
 import type * as Pagination from "./Pagination.js";
 import * as Relationship from "./Relationship.js";
@@ -133,6 +135,15 @@ export interface Options<Res extends ResourceService.Definition, E> {
    * @since 0.25.0
    */
   readonly invalidCursor?: (parameter: "page[after]" | "page[before]") => E;
+  /**
+   * The most rows one `list` or paginated-relationship page answers,
+   * whatever the request asks for: a page with no limit gets this many, and
+   * a larger limit is cut to it. Defaults to `Pagination.MAX_SIZE` (100);
+   * `Infinity` lifts it, so an unpaged request reads the whole table.
+   *
+   * @since 0.30.0
+   */
+  readonly maxPageSize?: number;
 }
 
 // A row as a driver answers it.
@@ -312,7 +323,8 @@ const unsupported = (message: string) => Effect.die(declarationError(`SqlService
  * equality, a `Filter` grammar tree becomes the corresponding `WHERE` (text
  * operators by code point, as the profile says), sort terms become `ORDER BY`
  * with the id as the tie-break, and offset and number pages become `LIMIT` /
- * `OFFSET`. `findMany`, the batch loader `included` resolution calls, is one
+ * `OFFSET`, at most `maxPageSize` rows (100 by default) however the request
+ * pages. `findMany`, the batch loader `included` resolution calls, is one
  * `WHERE id IN (…)` per level, and each read loads its to-many linkage in one
  * more query. A `Pagination` strategy's resolved page is read from
  * `ListQuery.pagination`: an offset or page-number page with the strategy's
@@ -376,6 +388,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
   options: Options<Res, E>,
 ) => {
   const plan = planOf(resource, options);
+  const cap = capOf(options.maxPageSize ?? MAX_SIZE);
   const table = sql(plan.table);
   const idColumn = sql(plan.id);
 
@@ -626,8 +639,15 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
               ),
             }
           : { limit: at("limit"), offset: at("offset") };
+    const limit = Option.match(cap, {
+      onNone: () => bounds.limit,
+      onSome: (max) =>
+        Option.some(
+          Option.match(bounds.limit, { onNone: () => max, onSome: (n) => Math.min(n, max) }),
+        ),
+    });
     return Effect.succeed(
-      Option.match(bounds.limit, {
+      Option.match(limit, {
         onNone: () =>
           Option.match(bounds.offset, {
             onNone: () => sql.literal(""),
@@ -659,6 +679,10 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
     terms: ReadonlyArray<OrderTerm>,
   ) =>
     Effect.gen(function* () {
+      const size = Option.match(cap, {
+        onNone: () => page.size,
+        onSome: (max) => Math.min(page.size, max),
+      });
       const before = Option.isSome(page.before) && Option.isNone(page.after);
       const bound = yield* Option.match(before ? page.before : page.after, {
         onNone: () => Effect.succeed(sql.literal("1=1")),
@@ -668,10 +692,10 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
           ),
       });
       const fetched = yield* Effect.orDie(
-        sql<Row>`SELECT * FROM ${table} WHERE ${filter} AND ${bound} ${orderBy(terms, before)} LIMIT ${page.size + 1}`,
+        sql<Row>`SELECT * FROM ${table} WHERE ${filter} AND ${bound} ${orderBy(terms, before)} LIMIT ${size + 1}`,
       );
-      const more = fetched.length > page.size;
-      const rows = before ? Arr.reverse(fetched.slice(0, page.size)) : fetched.slice(0, page.size);
+      const more = fetched.length > size;
+      const rows = before ? Arr.reverse(fetched.slice(0, size)) : fetched.slice(0, size);
       const ids = Arr.map(rows, (row) => text(row[plan.id] ?? null));
       const [count] = yield* Effect.orDie(
         sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`,
@@ -721,7 +745,11 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                 `needs a { target, owner } in \`relationships\` to page the relationship "${name}"`,
               ),
             onSome: (stored) => {
-              const own = { ...stored.target, notFound: options.notFound };
+              const own = {
+                ...definedMember("maxPageSize", options.maxPageSize),
+                ...stored.target,
+                notFound: options.notFound,
+              };
               const members = serviceOf(
                 sql,
                 relationship.target,

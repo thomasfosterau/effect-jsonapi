@@ -150,12 +150,32 @@ describe("resolve", () => {
     Effect.gen(function* () {
       expect(yield* Pagination.offset().resolve({})).toEqual({
         offset: 0,
-        limit: Option.none(),
+        limit: Option.some(Pagination.DEFAULT_SIZE),
       });
       expect(yield* Pagination.number({ defaultNumber: 2 }).resolve({})).toEqual({
         number: 2,
-        size: Option.none(),
+        size: Option.some(Pagination.DEFAULT_SIZE),
       });
+    }),
+  );
+
+  it.effect("keeps the default page size under a lower cap", () =>
+    Effect.gen(function* () {
+      expect((yield* Pagination.offset({ maxLimit: 10 }).resolve({})).limit).toEqual(
+        Option.some(10),
+      );
+      expect((yield* Pagination.number({ maxSize: 5 }).resolve({})).size).toEqual(Option.some(5));
+    }),
+  );
+
+  it.effect("pages every item only when the cap is lifted with `Infinity`", () =>
+    Effect.gen(function* () {
+      expect((yield* Pagination.offset({ maxLimit: Infinity }).resolve({})).limit).toEqual(
+        Option.none(),
+      );
+      expect((yield* Pagination.number({ maxSize: Infinity }).resolve({})).size).toEqual(
+        Option.none(),
+      );
     }),
   );
 

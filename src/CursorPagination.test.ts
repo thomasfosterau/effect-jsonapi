@@ -210,6 +210,22 @@ describe("resolve", () => {
     }),
   );
 
+  it.effect("caps the size at the default maximum when the endpoint names none", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        CursorPagination.resolve({ size: 101 }, { defaultSize: 10 }),
+      );
+      expect(error).toMatchObject({ maxSize: 100 });
+      const raised = yield* CursorPagination.resolve({ size: 150 }, { defaultSize: 150 });
+      expect(raised.size).toBe(150);
+      const lifted = yield* CursorPagination.resolve(
+        { size: 10_000 },
+        { defaultSize: 10, maxSize: Infinity },
+      );
+      expect(lifted.size).toBe(10_000);
+    }),
+  );
+
   it("reads a max-size error back from its document", () => {
     const error = new CursorPagination.MaxSizeExceeded({ maxSize: 3 });
     const wire = Schema.encodeSync(CursorPagination.MaxSizeExceeded.wire)(error);

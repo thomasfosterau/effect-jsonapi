@@ -7,6 +7,20 @@ import type * as Schema from "effect/Schema";
 // `Query` and `Endpoint` load and `Pagination` itself imports.
 
 export const TypeId = "~@thomasfosterau/effect-jsonapi/Pagination/Strategy" as const;
+
+/** The page size a strategy resolves when neither the request nor the endpoint names one. */
+export const DEFAULT_SIZE = 25;
+
+/** The largest page size a client may ask for, unless the endpoint names its own cap. */
+export const MAX_SIZE = 100;
+
+/** A cap that is a number, or none for `Infinity`, the explicit opt-out. */
+export const capOf = (max: number): Option.Option<number> =>
+  Number.isFinite(max) ? Option.some(max) : Option.none();
+
+/** The size a request with none gets: the default, under the cap. */
+export const defaultSizeOf = (max: number): Option.Option<number> =>
+  Option.map(capOf(max), (cap) => Math.min(DEFAULT_SIZE, cap));
 export type TypeId = typeof TypeId;
 
 export interface PageStrategy {
