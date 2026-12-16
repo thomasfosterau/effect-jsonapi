@@ -58,7 +58,7 @@ const Person = Resource("people", {
 // A comment always has an author — `one`, required everywhere.
 const Comment = Resource("comments", {
   attributes: { body: Schema.NonEmptyString },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 
 // An article's author is nullable (`optional`), its comments are inlined (`many`).
@@ -69,7 +69,7 @@ const Article = Resource("articles", {
     createdAt: Schema.DateFromString,
   },
   relationships: {
-    author: Relationship.optional(() => Person),
+    author: Relationship.optional(() => Person, { writable: true }),
     comments: Relationship.many(() => Comment),
   },
   meta: Schema.Struct({ rank: Schema.Int }),
@@ -79,7 +79,7 @@ const Article = Resource("articles", {
 const Author = Resource("authors", {
   attributes: { name: Schema.NonEmptyString },
   relationships: {
-    profile: Relationship.one(() => Person),
+    profile: Relationship.one(() => Person, { writable: true }),
     posts: Relationship.paginated(() => Article),
   },
 });
@@ -817,7 +817,7 @@ describe("Resource.extend", () => {
       email: Schema.NonEmptyString,
       createdAt: Schema.DateFromString,
     },
-    relationships: { profile: Relationship.one(() => Person) },
+    relationships: { profile: Relationship.one(() => Person, { writable: true }) },
     meta: Schema.Struct({ tier: Schema.Int }),
   });
 
@@ -1235,7 +1235,7 @@ describe("Resource.extend custom id injection", () => {
   const AdminId = Schema.String.pipe(Schema.brand("AdminId"));
   const Account = Resource("accounts", {
     attributes: { email: Schema.NonEmptyString },
-    relationships: { organisation: Relationship.one(() => Person) },
+    relationships: { organisation: Relationship.one(() => Person, { writable: true }) },
   });
   const Admin = extend(Account, "admins", { id: AdminId, attributes: { level: Schema.Int } });
 
@@ -1342,7 +1342,7 @@ describe("Resource.readOnlyAttribute", () => {
       // annotate the inner schema first, then wrap (readOnlyAttribute outermost)
       updatedAt: readOnlyAttribute(Schema.NullOr(Schema.Date).annotate({ dbColumn: "updated_at" })),
     },
-    relationships: { author: Relationship.one(() => Person) },
+    relationships: { author: Relationship.one(() => Person, { writable: true }) },
   });
 
   it("keeps read-only attributes in the resource object schema", () => {
@@ -2092,7 +2092,7 @@ describe("Resource.annotate / Resource.annotations", () => {
     const Account = annotate(
       Resource("accounts", {
         attributes: { email: Schema.NonEmptyString },
-        relationships: { author: Relationship.one(() => Person) },
+        relationships: { author: Relationship.one(() => Person, { writable: true }) },
       }),
       { [Table]: "accounts", "acme/level": 1 },
     );
@@ -2123,8 +2123,8 @@ describe("Resource.annotate / Resource.annotations", () => {
     const Post = Resource("posts", {
       attributes: { title: Schema.NonEmptyString },
       relationships: {
-        author: Relationship.one(() => Author),
-        editor: Relationship.optional(() => Author),
+        author: Relationship.one(() => Author, { writable: true }),
+        editor: Relationship.optional(() => Author, { writable: true }),
         reviewers: Relationship.many(() => Author),
         drafts: Relationship.paginated(() => Author),
       },
@@ -2306,7 +2306,7 @@ describe("field names", () => {
     expect(() =>
       Resource("things", {
         attributes: {},
-        relationships: rels({ [name]: Relationship.one(() => Person) }),
+        relationships: rels({ [name]: Relationship.one(() => Person, { writable: true }) }),
       }),
     ).toThrow(`Resource.make("things"): relationship "${name}" uses a name JSON:API reserves`);
   });
@@ -2315,7 +2315,7 @@ describe("field names", () => {
     expect(() =>
       Resource("articles", {
         attributes: fields({ author: Schema.String }),
-        relationships: rels({ author: Relationship.one(() => Person) }),
+        relationships: rels({ author: Relationship.one(() => Person, { writable: true }) }),
       }),
     ).toThrow(
       `Resource.make("articles"): "author" is declared as both an attribute and a relationship`,
@@ -2325,7 +2325,7 @@ describe("field names", () => {
   it("rejects a clash an extension introduces, naming extend", () => {
     const Base = Resource("bases", {
       attributes: { title: Schema.String },
-      relationships: { author: Relationship.one(() => Person) },
+      relationships: { author: Relationship.one(() => Person, { writable: true }) },
     });
     expect(() =>
       extend(Base, "children", { attributes: fields({ author: Schema.String }) }),
@@ -2340,7 +2340,7 @@ describe("field names", () => {
       fieldKeys(
         extend(Base, "children", {
           attributes: { title: Schema.NonEmptyString },
-          relationships: { author: Relationship.optional(() => Person) },
+          relationships: { author: Relationship.optional(() => Person, { writable: true }) },
         }),
       ),
     ).toEqual(["title", "author"]);
@@ -2366,7 +2366,7 @@ describe("field names", () => {
     expect(() =>
       Resource("things", {
         attributes: {},
-        relationships: rels({ "owner.id": Relationship.one(() => Person) }),
+        relationships: rels({ "owner.id": Relationship.one(() => Person, { writable: true }) }),
       }),
     ).toThrow(
       `Resource.make("things"): relationship "owner.id" is not a legal JSON:API member name`,

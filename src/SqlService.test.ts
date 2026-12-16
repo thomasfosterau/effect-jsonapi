@@ -34,8 +34,8 @@ const Article = Resource("articles", {
     published: Schema.optionalKey(Schema.Date),
   },
   relationships: {
-    author: Relationship.one(() => Person, { key: "authorId" }),
-    editor: Relationship.optional(() => Person),
+    author: Relationship.one(() => Person, { writable: true, key: "authorId" }),
+    editor: Relationship.optional(() => Person, { writable: true }),
     tags: Relationship.many(() => Tag),
   },
 });

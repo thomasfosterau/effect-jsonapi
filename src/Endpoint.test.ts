@@ -80,7 +80,7 @@ const Person = Resource("people", {
 
 const Comment = Resource("comments", {
   attributes: { body: Schema.NonEmptyString },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 
 const Article = Resource("articles", {
@@ -90,7 +90,7 @@ const Article = Resource("articles", {
     createdAt: Schema.DateFromString,
   },
   relationships: {
-    author: Relationship.optional(() => Person),
+    author: Relationship.optional(() => Person, { writable: true }),
     comments: Relationship.many(() => Comment),
   },
 });
@@ -2766,7 +2766,7 @@ describe("Endpoint constructors with an injected id schema", () => {
     id: InvoiceId,
     attributes: { total: Schema.Finite },
     relationships: {
-      account: Relationship.one(() => Account),
+      account: Relationship.one(() => Account, { writable: true }),
       lines: Relationship.many(() => Line),
     },
   });

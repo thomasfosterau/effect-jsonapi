@@ -6,6 +6,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -25,9 +26,17 @@ const Comment = Resource.make("comments", { attributes: { body: Schema.String } 
 const Article = Resource.make("articles", {
   attributes: { title: Schema.String },
   relationships: {
-    author: Relationship.toOne(() => Person, { linkage: "whenIncluded" }),
-    reviewer: Relationship.toOne(() => Person, { nullable: true, linkage: "never" }),
-    editor: Relationship.toOne(() => Person, { nullable: true, linkage: "optional" }),
+    author: Relationship.toOne(() => Person, { linkage: "whenIncluded", writable: true }),
+    reviewer: Relationship.toOne(() => Person, {
+      nullable: true,
+      linkage: "never",
+      writable: true,
+    }),
+    editor: Relationship.toOne(() => Person, {
+      nullable: true,
+      linkage: "optional",
+      writable: true,
+    }),
     comments: Relationship.toMany(() => Comment, { paginationLinks: true }),
     watchers: Relationship.toMany(() => Person, { linkage: "never", writable: true }),
     history: Relationship.toMany(() => Comment, { writable: false }),
@@ -58,10 +67,13 @@ describe("the presets", () => {
       paginationLinks,
     });
     const inline = { linkage: "always", includable: true, writable: true, paginationLinks: false };
-    expect(policy(Relationship.one(() => Person))).toEqual(inline);
-    expect(policy(Relationship.optional(() => Person))).toEqual(inline);
+    const readOnly = { ...inline, writable: false };
+    expect(policy(Relationship.one(() => Person))).toEqual(readOnly);
+    expect(policy(Relationship.optional(() => Person))).toEqual(readOnly);
+    expect(policy(Relationship.toOne(() => Person))).toEqual(readOnly);
+    expect(policy(Relationship.one(() => Person, { writable: true }))).toEqual(inline);
+    expect(policy(Relationship.optional(() => Person, { writable: true }))).toEqual(inline);
     expect(policy(Relationship.many(() => Person))).toEqual(inline);
-    expect(policy(Relationship.toOne(() => Person))).toEqual(inline);
     expect(policy(Relationship.toMany(() => Person))).toEqual(inline);
     expect(policy(Relationship.paginated(() => Person))).toEqual({
       linkage: "never",
@@ -185,6 +197,52 @@ describe("writable", () => {
     expect(() =>
       add({ author: { data: { type: "people", id: "9" } }, history: { data: [] } }),
     ).toThrow(/history/);
+  });
+});
+
+describe("a to-one relationship by default", () => {
+  const Post = Resource.make("posts", {
+    attributes: { title: Schema.String },
+    relationships: {
+      owner: Relationship.one(() => Person),
+      category: Relationship.optional(() => Person, { writable: true }),
+    },
+  });
+
+  it("is refused by the create and update payloads and atomic operations", () => {
+    const owner = { data: { type: "people", id: "9" } };
+    expect(() =>
+      Schema.decodeUnknownSync(Post.createPayload)({
+        data: { type: "posts", attributes: { title: "x" }, relationships: { owner } },
+      }),
+    ).toThrow(/owner/);
+    expect(() =>
+      Schema.decodeUnknownSync(Post.updatePayload)({
+        data: { type: "posts", id: "1", relationships: { owner } },
+      }),
+    ).toThrow(/owner/);
+    expect(
+      Schema.decodeUnknownSync(Post.createPayload)({
+        data: { type: "posts", attributes: { title: "x" }, relationships: { category: owner } },
+      }).data.relationships?.category,
+    ).toEqual(owner);
+    expect(() =>
+      Schema.decodeUnknownSync(Atomic.RequestDocument([Post]))({
+        "atomic:operations": [
+          {
+            op: "add",
+            data: { type: "posts", attributes: { title: "x" }, relationships: { owner } },
+          },
+        ],
+      }),
+    ).toThrow(/owner/);
+  });
+
+  it("gets no generated updateRelationship endpoint", () => {
+    const names = R.keys(Group.resource(Post).endpoints);
+    expect(names).not.toContain("updateOwnerRelationship");
+    expect(names).toContain("ownerRelationship");
+    expect(names).toContain("updateCategoryRelationship");
   });
 });
 

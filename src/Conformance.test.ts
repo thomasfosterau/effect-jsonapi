@@ -56,7 +56,7 @@ const Person = Resource.make("people", {
 
 const Article = Resource.make("articles", {
   attributes: { title: Schema.NonEmptyString, body: Schema.String },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 
 const api = HttpApi.make("fixture").add(
@@ -3274,7 +3274,7 @@ describe("Conformance: the filter evaluation oracle", () => {
       name: Resource.attribute(Schema.String, { filter: true }),
       colour: Resource.attribute(Schema.NullOr(Schema.String), { filter: true }),
     },
-    relationships: { maker: Relationship.optional(() => Maker, { filter: true }) },
+    relationships: { maker: Relationship.optional(() => Maker, { writable: true, filter: true }) },
   });
 
   const oracleApi = HttpApi.make("catalog").add(
@@ -9773,7 +9773,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         const Paged = Resource.make("articles", {
           attributes: { title: Schema.NonEmptyString, body: Schema.String },
           relationships: {
-            author: Relationship.one(() => Person),
+            author: Relationship.one(() => Person, { writable: true }),
             comments: Relationship.paginated(() => Comment),
           },
         });
@@ -11412,7 +11412,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
   const Post = Resource.make("posts", {
     attributes: { title: Schema.String },
     relationships: {
-      author: Relationship.optional(() => Person),
+      author: Relationship.optional(() => Person, { writable: true }),
       tags: Relationship.many(() => Tag),
     },
   });

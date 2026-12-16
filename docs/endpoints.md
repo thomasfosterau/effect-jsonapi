@@ -433,7 +433,7 @@ const issues = Group.resource(Issue, {
 });
 ```
 
-Defaults emit all five CRUD operations and every relationship's endpoints with `include` / `fields` / `sort` enabled; `page` and `filter` stay opt-in (their semantics are application-defined), as do compound relationship documents (`relationshipInclude`) and their sparse fieldsets (`relationshipFields`), and `error` is applied to every generated endpoint. Every default is overridable, globally or per endpoint / relationship — see `Endpoint.ResourceOptions`.
+Defaults emit all five CRUD operations and every relationship's endpoints (but no `PATCH` for a [read-only to-one](resources.md#relationship-kinds)) with `include` / `fields` / `sort` enabled; `page` and `filter` stay opt-in (their semantics are application-defined), as do compound relationship documents (`relationshipInclude`) and their sparse fieldsets (`relationshipFields`), and `error` is applied to every generated endpoint. Every default is overridable, globally or per endpoint / relationship — see `Endpoint.ResourceOptions`.
 
 The write options of the constructors carry over per generated endpoint. `create` takes `clientId` ([Client-generated ids](#client-generated-ids)), and each relationship takes an `update`, `add` and `remove` config with the options `updateRelationship` / `addRelationship` / `removeRelationship` take: `success`, `status`, `payloadMediaType`, `idempotency`, and on `update` / `add` the `include` / `fields` of a [compound write](#compound-documents-from-a-write). The generated endpoints' types follow each option.
 
@@ -513,11 +513,11 @@ Endpoint.addRelationship(Article, "comments", { include: true, fields: true });
 Payload and success schemas follow the relationship's kind:
 
 ```ts
-// `author` is Relationship.one(() => Person):
+// `author` is Relationship.one(() => Person, { writable: true }):
 Endpoint.updateRelationship(Article, "author");
 // PATCH payload: { data: PersonIdentifier }          — null doesn't decode (required relationship)
 
-// `editor` is Relationship.optional(() => Person):
+// `editor` is Relationship.optional(() => Person, { writable: true }):
 Endpoint.updateRelationship(Article, "editor");
 // PATCH payload: { data: PersonIdentifier | null }   — null clears the relationship
 
@@ -728,11 +728,11 @@ Like everything else, the operations a resource supports are **derived** from it
 
 | Derived operation | Wire form |
 | --- | --- |
-| `.add` | `{ op: "add", data: { type, lid?, attributes, relationships } }` — no `id` unless `clientId` opts in (a client-generated `data.id` is otherwise refused with 403, [below](#client-generated-ids-in-an-add)); `one` relationships required, `paginated` excluded |
-| `.update` | `{ op: "update", data: { type, id \| lid, attributes?, relationships? } }` — `paginated` excluded |
+| `.add` | `{ op: "add", data: { type, lid?, attributes, relationships } }` — no `id` unless `clientId` opts in (a client-generated `data.id` is otherwise refused with 403, [below](#client-generated-ids-in-an-add)); writable `one` relationships required, read-only ones (to-one by default, `paginated`) excluded |
+| `.update` | `{ op: "update", data: { type, id \| lid, attributes?, relationships? } }` — read-only relationships excluded |
 | `.remove` | `{ op: "remove", ref: { type, id \| lid } }` |
-| `.relationships.author.update` (per `one` relationship) | `{ op: "update", ref: { type, id \| lid, relationship }, data: ref }` — never null |
-| `.relationships.editor.update` (per `optional` relationship) | `{ op: "update", ref: { type, id \| lid, relationship }, data: ref \| null }` |
+| `.relationships.author.update` (per writable `one` relationship) | `{ op: "update", ref: { type, id \| lid, relationship }, data: ref }` — never null |
+| `.relationships.editor.update` (per writable `optional` relationship) | `{ op: "update", ref: { type, id \| lid, relationship }, data: ref \| null }` |
 | `.relationships.comments.add` / `.update` / `.remove` (per `many` / `paginated` relationship) | `{ op, ref: { type, id \| lid, relationship }, data: [refs] }` |
 
 `paginated` relationships — which carry no inline linkage — are managed exactly this way: their membership is changed through relationship operations (or relationship endpoints), never inside a resource's `relationships` member.

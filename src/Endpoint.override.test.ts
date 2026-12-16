@@ -23,7 +23,7 @@ import { MEDIA_TYPE } from "./internal/media.js";
 const Person = Resource("people", { attributes: { name: Schema.String } });
 const Article = Resource("articles", {
   attributes: { title: Schema.String },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

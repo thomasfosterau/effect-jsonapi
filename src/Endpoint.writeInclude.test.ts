@@ -21,7 +21,7 @@ import { MEDIA_TYPE } from "./internal/media.js";
 const Person = Resource("people", { attributes: { name: Schema.String, email: Schema.String } });
 const Article = Resource("articles", {
   attributes: { title: Schema.String },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 const Note = Resource("notes", { attributes: { body: Schema.String } });
 

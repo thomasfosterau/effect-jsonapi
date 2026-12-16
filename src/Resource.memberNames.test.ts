@@ -27,7 +27,7 @@ const Article = Resource("articles", {
     wordCount: Schema.optionalKey(Schema.Finite),
   },
   relationships: {
-    blogAuthor: Relationship.one(() => Person),
+    blogAuthor: Relationship.one(() => Person, { writable: true }),
     relatedPeople: Relationship.many(() => Person),
   },
   memberNames: "kebab",
@@ -188,7 +188,7 @@ describe("memberNames", () => {
     expect(() =>
       Resource("bad", {
         attributes: { a: Schema.String },
-        relationships: { b: Relationship.one(() => Person) },
+        relationships: { b: Relationship.one(() => Person, { writable: true }) },
         memberNames: { b: "a" },
       }),
     ).toThrow(/members "a" and "b" are both formatted as "a"/);
@@ -289,7 +289,9 @@ describe("memberNames", () => {
     });
     const Post = Resource("posts", {
       attributes: { title: Schema.String },
-      relationships: { blogAuthor: Relationship.one(() => Author, { traverse: true }) },
+      relationships: {
+        blogAuthor: Relationship.one(() => Author, { writable: true, traverse: true }),
+      },
       memberNames: "kebab",
     });
     const query = Query.schema(Post, { filter: true, sort: ["blogAuthor.fullName"] });

@@ -89,8 +89,8 @@ const Person = Resource.make("people", { attributes: { name: Schema.String } });
 const Article = Resource.make("articles", {
   attributes: { title: Schema.String },
   relationships: {
-    author: Relationship.optional(() => Person),
-    editor: Relationship.one(() => Person),
+    author: Relationship.optional(() => Person, { writable: true }),
+    editor: Relationship.one(() => Person, { writable: true }),
   },
 });
 const OptionalRef = Schema.NullOr(Resource.Ref(Person));
