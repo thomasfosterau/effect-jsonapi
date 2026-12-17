@@ -6,7 +6,7 @@
  *
  * Vitest v5 runs benchmarks through the `bench` test fixture.
  */
-import { test } from "vitest";
+import { test } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -52,7 +52,8 @@ const targets = {
   suppliers: () => Effect.succeed(suppliers),
 };
 
-const run = <A, E>(effect: Effect.Effect<A, E, never>): A => Effect.runSync(effect);
+// oxlint-disable-next-line effect/effect-run-in-body -- a bench callback is synchronous; this file is the test harness
+const run = <A, E>(effect: Effect.Effect<A, E>): A => Effect.runSync(effect);
 
 test("include walk, two hops over 100 resources", async ({ bench }) => {
   await bench("resolveIncluded category+supplier x100", () => {
@@ -69,6 +70,7 @@ test("collection document encode + serialise, 100 resources with included", asyn
       included: Option.getOrElse(included, () => []),
       self: "/products",
     });
+    // oxlint-disable-next-line effect/avoid-direct-json -- the bench measures raw serialisation cost
     JSON.stringify(document);
   }).run();
 });
@@ -84,7 +86,7 @@ test("filter grammar: a 50-condition tree encodes and decodes", async ({ bench }
   const codec = Query.Filter(BenchProduct);
   await bench("encode+decode", () => {
     const wire = Schema.encodeSync(codec)(tree);
-    Schema.decodeUnknownSync(codec)(wire);
+    Schema.decodeSync(codec)(wire);
   }).run();
 });
 
@@ -107,7 +109,7 @@ test("Query.canonical on a large query", async ({ bench }) => {
 test("sparse fieldsets: a fields[products] value decodes and encodes", async ({ bench }) => {
   const fieldset = Query.Fieldset(Product);
   await bench("decode+encode", () => {
-    const decoded = Schema.decodeUnknownSync(fieldset)("name,unitPrice,category");
+    const decoded = Schema.decodeSync(fieldset)("name,unitPrice,category");
     Schema.encodeSync(fieldset)(decoded);
   }).run();
 });
@@ -131,6 +133,6 @@ test("atomic request: 50 operations encode + decode", async ({ bench }) => {
   );
   await bench("encode+decode", () => {
     const wire = Schema.encodeSync(Request)({ "atomic:operations": operations });
-    Schema.decodeUnknownSync(Request)(wire);
+    Schema.decodeSync(Request)(wire);
   }).run();
 });
