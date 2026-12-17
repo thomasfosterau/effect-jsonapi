@@ -69,6 +69,19 @@ describe("acceptIsAcceptable", () => {
     expect(acceptIsAcceptable(`${MEDIA_TYPE}; charset=utf-8`)).toBe(false);
   });
 
+  it("lets no wildcard lift the 406 for parameterised JSON:API instances", () => {
+    expect(acceptIsAcceptable(`${MEDIA_TYPE};charset=utf-8, */*`)).toBe(false);
+    expect(acceptIsAcceptable(`application/*, ${MEDIA_TYPE};charset=utf-8`)).toBe(false);
+    // a clean instance beside the wildcard still serves
+    expect(acceptIsAcceptable(`${MEDIA_TYPE};charset=utf-8, ${MEDIA_TYPE}, */*`)).toBe(true);
+  });
+
+  it("refuses a wildcard weighted q=0", () => {
+    expect(acceptIsAcceptable("*/*;q=0")).toBe(false);
+    expect(acceptIsAcceptable("text/html, application/*;q=0")).toBe(false);
+    expect(acceptIsAcceptable("*/*;q=0.1")).toBe(true);
+  });
+
   it("treats q as the entry's weight, not a media type parameter", () => {
     expect(acceptIsAcceptable(`${MEDIA_TYPE};q=0.9`)).toBe(true);
     expect(acceptIsAcceptable(`${MEDIA_TYPE};q=1`)).toBe(true);

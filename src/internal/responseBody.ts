@@ -19,8 +19,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { render } from "./json.js";
 import { MEDIA_TYPE } from "./media.js";
 import { isJsonObject, unlinkedIncluded } from "./linkage.js";
-import { projectDocument } from "./wireFieldsets.js";
-import type { ExcludedField, Fieldsets } from "./wireFieldsets.js";
 
 /**
  * The response text of a body whose bytes are already settled — everything the
@@ -107,7 +105,7 @@ export const withCreatedLocation = (
 // which `Formatter.format` shows as such.
 const part = (value: Schema.Json): string => (P.isString(value) ? value : Formatter.format(value));
 
-// The body text as a JSON value, for the linkage walk. Stricter than
+// The body text as a JSON value, for the fieldset and linkage checks. Stricter than
 // `parseJson` (a non-finite number is not JSON), which costs nothing here: the
 // router writes these bodies with `JSON.stringify`, which never emits one.
 const parseJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
@@ -118,11 +116,27 @@ const label = (member: Schema.JsonObject): string =>
   `${part(member["type"])}:${part(member["id"] ?? member["lid"])}`;
 
 /**
- * The `included` members of a 2xx response's encoded document that its primary
- * data cannot reach through resource linkage (`Linkage.unlinkedIncluded`, the
- * walk the conformance kit's `spec/document/full-linkage` rule makes), as
- * `type:id` labels in document order. Empty for any other status, a body that
- * cannot be read or is not a JSON object, and a document with no `included`.
+ * A 2xx response's encoded document, parsed once for the checks that read it
+ * back. `None` for any other status, a body that cannot be read or is not a
+ * JSON object, and a body text `wanted` passes over, which is never parsed.
+ */
+export const encodedDocument = (
+  response: HttpServerResponse.HttpServerResponse,
+  wanted: (text: string) => boolean,
+): Option.Option<Schema.JsonObject> => {
+  if (response.status < 200 || response.status >= 300) return Option.none();
+  return bodyText(response).pipe(
+    Option.filter(wanted),
+    Option.flatMap(parseJsonValue),
+    Option.filter(isJsonObject),
+  );
+};
+
+/**
+ * The `included` members of an encoded document that its primary data cannot
+ * reach through resource linkage (`Linkage.unlinkedIncluded`, the walk the
+ * conformance kit's `spec/document/full-linkage` rule makes), as `type:id`
+ * labels in document order.
  *
  * It reads what the wire carries: encoding through the endpoint's schema drops
  * a relationship the resource does not declare, so a member linked only
@@ -130,20 +144,10 @@ const label = (member: Schema.JsonObject): string =>
  * `fields` is the request's sparse fieldsets, which carry the spec's
  * exemption (`Linkage.unlinkedIncluded`).
  */
-export const unlinkedOnWire = (
-  response: HttpServerResponse.HttpServerResponse,
+export const unlinkedLabels = (
+  document: Schema.JsonObject,
   fields?: Parameters<typeof unlinkedIncluded>[1],
-): ReadonlyArray<string> => {
-  if (response.status < 200 || response.status >= 300) return [];
-  // Cheap pre-filter: a document with no `included` member can't violate it,
-  // so most responses are never parsed a second time.
-  const text = Option.filter(bodyText(response), (text) => text.includes('"included"'));
-  return Option.match(Option.flatMap(text, parseJsonValue), {
-    onNone: () => [],
-    onSome: (document) =>
-      isJsonObject(document) ? unlinkedIncluded(document, fields).map(label) : [],
-  });
-};
+): ReadonlyArray<string> => unlinkedIncluded(document, fields).map(label);
 
 // The content type a body carries, which a response built by the router keeps
 // there rather than in its headers.
@@ -152,37 +156,18 @@ const bodyContentType = (body: HttpBody.HttpBody): Option.Option<string> =>
     ? Option.some(body.contentType)
     : Option.none();
 
-/**
- * A 2xx response's encoded document projected to the request's sparse
- * fieldsets (`fields`), with the fields the projection removed. `None` when
- * there is nothing to remove: no fieldsets, another status, a body that
- * cannot be read or is not a JSON object, or a document that already honours
- * them.
- */
-export const sparseOnWire = (
+/** `response` with `document` as its body, under the content type it had. */
+export const withDocument = (
   response: HttpServerResponse.HttpServerResponse,
-  fields: Fieldsets,
-): Option.Option<{
-  readonly response: HttpServerResponse.HttpServerResponse;
-  readonly excluded: ReadonlyArray<ExcludedField>;
-}> => {
-  if (response.status < 200 || response.status >= 300) return Option.none();
-  return bodyText(response).pipe(
-    Option.flatMap(parseJsonValue),
-    Option.filter(isJsonObject),
-    Option.flatMap((document) => projectDocument(document, fields)),
-    Option.map(({ document, excluded }) => ({
-      excluded,
-      response: HttpServerResponse.setBody(
-        response,
-        HttpBody.text(
-          render(document),
-          Option.fromUndefinedOr(response.headers["content-type"]).pipe(
-            Option.orElse(() => bodyContentType(response.body)),
-            Option.getOrElse(() => MEDIA_TYPE),
-          ),
-        ),
+  document: Schema.JsonObject,
+): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.setBody(
+    response,
+    HttpBody.text(
+      render(document),
+      Option.fromUndefinedOr(response.headers["content-type"]).pipe(
+        Option.orElse(() => bodyContentType(response.body)),
+        Option.getOrElse(() => MEDIA_TYPE),
       ),
-    })),
+    ),
   );
-};

@@ -305,9 +305,9 @@ export const admitsNoValue = (query: SchemaAST.AST, name: string): boolean => {
   );
 };
 
-// Every `fields` vocabulary of `type` under `ast`, through unions, structs,
+// Every vocabulary of `parameter` under `ast`, through unions, structs,
 // arrays and suspended schemas.
-const fieldsetVocabularies = (
+const vocabularyValues = (
   ast: SchemaAST.AST,
   parameter: Parameter,
   visiting: Visiting,
@@ -315,7 +315,7 @@ const fieldsetVocabularies = (
   Option.match(ownVocabulary(ast, parameter), {
     onSome: (vocabulary) => vocabulary.values,
     onNone: () => {
-      const within = (child: SchemaAST.AST) => fieldsetVocabularies(child, parameter, visiting);
+      const within = (child: SchemaAST.AST) => vocabularyValues(child, parameter, visiting);
       if (SchemaAST.isUnion(ast)) return Arr.flatMap(ast.types, within);
       if (SchemaAST.isObjects(ast)) {
         return Arr.flatMap([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
@@ -326,12 +326,25 @@ const fieldsetVocabularies = (
       if (SchemaAST.isSuspend(ast)) {
         return Option.match(enter(visiting, ast), {
           onNone: () => [],
-          onSome: (next) => fieldsetVocabularies(ast.thunk(), parameter, next),
+          onSome: (next) => vocabularyValues(ast.thunk(), parameter, next),
         });
       }
       return [];
     },
   });
+
+// The values the wire parameter `name` admits, read off the vocabularies of
+// `parameter` its property publishes; none when it publishes none.
+const parameterValues = (
+  query: SchemaAST.AST,
+  name: string,
+  parameter: Parameter,
+): Option.Option<ReadonlyArray<string>> => {
+  const values = Arr.flatMap(propertiesFor(query, name, parameter.family, []), (property) =>
+    vocabularyValues(property, parameter, []),
+  );
+  return Arr.isReadonlyArrayNonEmpty(values) ? Option.some(Arr.dedupe(values)) : Option.none();
+};
 
 /**
  * The wire field names a query schema's `fields[TYPE]` admits, read off the
@@ -344,13 +357,18 @@ const fieldsetVocabularies = (
 export const fieldsetValues = (
   query: SchemaAST.AST,
   type: string,
-): Option.Option<ReadonlyArray<string>> => {
-  const parameter: Parameter = { family: "fields", type: Option.some(type) };
-  const values = Arr.flatMap(propertiesFor(query, `fields[${type}]`, "fields", []), (property) =>
-    fieldsetVocabularies(property, parameter, []),
-  );
-  return Arr.isReadonlyArrayNonEmpty(values) ? Option.some(Arr.dedupe(values)) : Option.none();
-};
+): Option.Option<ReadonlyArray<string>> =>
+  parameterValues(query, `fields[${type}]`, { family: "fields", type: Option.some(type) });
+
+/**
+ * The include paths a query schema's `include` admits, read off the
+ * vocabularies its property publishes; none when it publishes none
+ * (`Query.IncludeList`, a hand-built codec) or admits no path.
+ *
+ * @internal
+ */
+export const includeValues = (query: SchemaAST.AST): Option.Option<ReadonlyArray<string>> =>
+  parameterValues(query, "include", { family: "include", type: Option.none() });
 
 /**
  * The `TYPE` of a `fields[TYPE]` parameter name, if it is one.

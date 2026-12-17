@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as HashSet from "effect/HashSet";
-import { reachable } from "./linkage.js";
+import * as MutableHashSet from "effect/MutableHashSet";
+import { idKey, reachable, unlinkedIncluded } from "./linkage.js";
 
 /** Linkage over a fixed graph: each key's neighbours, nothing for an unknown key. */
 const graph =
@@ -8,7 +8,7 @@ const graph =
   (key: string): ReadonlyArray<string> =>
     edges[key] ?? [];
 
-const sorted = (set: HashSet.HashSet<string>) => [...set].toSorted();
+const sorted = (set: MutableHashSet.MutableHashSet<string>) => [...set].toSorted();
 
 describe("reachable", () => {
   it("reaches the seeds and everything their linkage reaches, level by level", () => {
@@ -26,7 +26,7 @@ describe("reachable", () => {
   });
 
   it("reaches nothing from no seeds", () => {
-    expect(HashSet.size(reachable([], graph({ a: ["b"] })))).toBe(0);
+    expect(MutableHashSet.size(reachable([], graph({ a: ["b"] })))).toBe(0);
   });
 
   it("walks a 100,000-level chain without overflowing the stack", () => {
@@ -38,6 +38,25 @@ describe("reachable", () => {
       const next = Number(key) + 1;
       return next < length ? [String(next)] : [];
     };
-    expect(HashSet.size(reachable(["0"], linkageOf))).toBe(length);
+    expect(MutableHashSet.size(reachable(["0"], linkageOf))).toBe(length);
+  });
+});
+
+describe("identity keys", () => {
+  it("never collide across the type / id boundary", () => {
+    expect(idKey("a:1", "b")).not.toBe(idKey("a", "1:b"));
+    expect(idKey("a", ":b")).not.toBe(idKey("a:", "b"));
+  });
+
+  it("tell an id from a lid of the same text", () => {
+    const document = {
+      data: {
+        type: "articles",
+        id: "1",
+        relationships: { author: { data: { type: "people", lid: "p" } } },
+      },
+      included: [{ type: "people", id: "p" }],
+    };
+    expect(unlinkedIncluded(document)).toEqual([{ type: "people", id: "p" }]);
   });
 });

@@ -18,13 +18,13 @@
  */
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
-import * as HashMap from "effect/HashMap";
-import * as HashSet from "effect/HashSet";
+import * as MutableHashMap from "effect/MutableHashMap";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
+import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import { assign } from "./define.js";
-import { stringify } from "./json.js";
 
 /**
  * Every key reachable from `seeds`: the seeds themselves, then the keys
@@ -36,13 +36,18 @@ import { stringify } from "./json.js";
 export const reachable = (
   seeds: Iterable<string>,
   linkageOf: (key: string) => Iterable<string>,
-): HashSet.HashSet<string> => {
-  let reached = HashSet.empty<string>();
+): MutableHashSet.MutableHashSet<string> => {
+  // Mutable, and keyed by plain strings, which `MutableHashSet` holds in a
+  // native `Set`: this runs over every compound document a response carries.
+  const reached = MutableHashSet.empty<string>();
   let level = Arr.fromIterable(seeds);
   // oxlint-disable-next-line effect/imperative-loops -- one pass per level: recursing per level overflows the stack on a long chain of included members
   while (Arr.isReadonlyArrayNonEmpty(level)) {
-    const fresh = Arr.dedupe(Arr.filter(level, (key) => !HashSet.has(reached, key)));
-    reached = HashSet.union(reached, HashSet.fromIterable(fresh));
+    const fresh = Arr.filter(level, (key) => {
+      if (MutableHashSet.has(reached, key)) return false;
+      MutableHashSet.add(reached, key);
+      return true;
+    });
     level = Arr.flatMap(fresh, (key) => Arr.fromIterable(linkageOf(key)));
   }
   return reached;
@@ -70,9 +75,10 @@ export const isJsonObject = (json: Schema.Json): json is Schema.JsonObject => P.
  *
  * @internal
  */
-export const idKey = (type: string, id: string): string => stringify(["id", type, id]);
+export const idKey = (type: string, id: string): string => `id:${type.length}:${type}:${id}`;
 
-const lidKey = (type: string, lid: string): string => stringify(["lid", type, lid]);
+// `type`'s length prefix keeps the key injective whatever either part holds.
+const lidKey = (type: string, lid: string): string => `lid:${type.length}:${type}:${lid}`;
 
 // Appends a resource object's identity key to `out` when it has one. The
 // allocation-free form of `identity`, for the per-element linkage walk.
@@ -222,16 +228,19 @@ export const unlinkedIncluded = (
       ? [data]
       : [];
   const members = Arr.filter(included, isJsonObject);
-  const byIdentity = HashMap.fromIterable(
-    Arr.flatMap(members, (resource) =>
-      Arr.map(identities(resource), (key) => [key, resource] as const),
-    ),
-  );
+  // Each member with its identity, read once.
+  const keyed = Arr.map(members, (resource) => ({ resource, key: identity(resource) }));
+  const byIdentity = MutableHashMap.empty<string, Schema.JsonObject>();
+  Arr.forEach(keyed, ({ resource, key }) => {
+    if (Option.isSome(key)) MutableHashMap.set(byIdentity, key.value, resource);
+  });
   const asLinkage = isLinkageData(primaries);
   const start = seeds(primaries, asLinkage, identities, linkageOf);
   const linked = reachable(start, (key) =>
-    Option.match(HashMap.get(byIdentity, key), { onNone: () => [], onSome: linkageOf }),
+    Option.match(MutableHashMap.get(byIdentity, key), { onNone: () => [], onSome: linkageOf }),
   );
+  const isLinked = ({ key }: (typeof keyed)[number]): boolean =>
+    Option.exists(key, (key) => MutableHashSet.has(linked, key));
   // The exemption: a resource the walk reaches whose type has a fieldset may
   // have had relationships excluded, whose linkage the wire no longer shows.
   const fieldsetOn = (resource: Schema.JsonObject): boolean => {
@@ -240,19 +249,13 @@ export const unlinkedIncluded = (
   };
   const reached = [
     ...(asLinkage ? [] : primaries),
-    ...Arr.filter(members, (resource) =>
-      Option.match(identity(resource), {
-        onNone: () => false,
-        onSome: (key) => HashSet.has(linked, key),
-      }),
+    ...Arr.filterMap(keyed, (member) =>
+      isLinked(member) ? Result.succeed(member.resource) : Result.failVoid,
     ),
   ];
   if (Arr.some(reached, fieldsetOn)) return [];
-  return Arr.filter(members, (resource) =>
-    Option.match(identity(resource), {
-      onNone: () => true,
-      onSome: (key) => !HashSet.has(linked, key),
-    }),
+  return Arr.filterMap(keyed, (member) =>
+    isLinked(member) ? Result.failVoid : Result.succeed(member.resource),
   );
 };
 

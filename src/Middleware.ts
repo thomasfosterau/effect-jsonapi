@@ -130,8 +130,14 @@ import {
   ServedTypes,
 } from "./internal/servedTypes.js";
 import { requestedFieldsets } from "./internal/linkage.js";
-import { sparseOnWire, unlinkedOnWire, withCreatedLocation } from "./internal/responseBody.js";
-import type { Fieldsets } from "./internal/wireFieldsets.js";
+import {
+  encodedDocument,
+  unlinkedLabels,
+  withCreatedLocation,
+  withDocument,
+} from "./internal/responseBody.js";
+import { projectDocument } from "./internal/wireFieldsets.js";
+import type { ExcludedField, Fieldsets } from "./internal/wireFieldsets.js";
 import { wireLeaves } from "./internal/wireNames.js";
 import {
   admitsNoValue,
@@ -293,8 +299,10 @@ export const contentTypeIsAcceptable = (header?: string, options?: NegotiationOp
 /**
  * JSON:API §5: the server MUST respond with 406 if every instance of the
  * JSON:API media type in `Accept` carries media type parameters other than
- * `ext` / `profile` (or unsupported `ext` URIs). An `Accept` containing
- * `*\/*` or `application/*` always satisfies the rule.
+ * `ext` / `profile` (or unsupported `ext` URIs). A wildcard (`*\/*`,
+ * `application/*`) is no instance of the JSON:API media type, so it never
+ * lifts the rule: it satisfies an `Accept` that names no JSON:API instance at
+ * all, unless weighted `q=0`.
  *
  * A `q` parameter is a weight on the `Accept` entry (RFC 9110 §12.4.2), not a
  * media type parameter, so it never counts against the ext/profile rule. An
@@ -321,18 +329,25 @@ export const acceptIsAcceptable = (
     ),
     parseMediaType,
   );
-  if (
-    options?.acceptWithoutJsonApi === "serve" &&
-    !Arr.some(entries, ({ base }) => base === MEDIA_TYPE)
-  )
-    return true;
-  return Arr.some(entries, ({ base, parameters, weight }) => {
-    if (base === "*/*" || base === "application/*") return true;
-    if (base !== MEDIA_TYPE) return false;
-    // A malformed `q` is the default weight, not a refusal (as in `Negotiation`).
-    if (Option.getOrElse(weight, () => 1) <= 0) return false;
-    return parametersAreAcceptable(parameters, options?.extensions ?? []);
-  });
+  // A malformed `q` is the default weight, not a refusal (as in `Negotiation`).
+  const accepted = (weight: Option.Option<number>) => Option.getOrElse(weight, () => 1) > 0;
+  const jsonapi = Arr.filter(entries, ({ base }) => base === MEDIA_TYPE);
+  // A wildcard is no instance of the JSON:API media type, so it answers only
+  // a header that names none: one that does is judged by its instances.
+  if (Arr.isReadonlyArrayEmpty(jsonapi)) {
+    return (
+      options?.acceptWithoutJsonApi === "serve" ||
+      Arr.some(
+        entries,
+        ({ base, weight }) => (base === "*/*" || base === "application/*") && accepted(weight),
+      )
+    );
+  }
+  return Arr.some(
+    jsonapi,
+    ({ parameters, weight }) =>
+      accepted(weight) && parametersAreAcceptable(parameters, options?.extensions ?? []),
+  );
 };
 
 /**
@@ -1601,54 +1616,64 @@ const searchPairs = (
     Arr.map(Arr.ensure(value), (one) => [name, one] as const),
   );
 
-// `fields` is the request's sparse fieldsets: a relationship one excludes is
-// exempt from full linkage (§Compound Documents).
-const checkWireLinkage = (
-  response: HttpServerResponse.HttpServerResponse,
-  fields: Parameters<typeof unlinkedOnWire>[1],
-) =>
-  Arr.match(unlinkedOnWire(response, fields), {
-    onEmpty: () => Effect.succeed(response),
-    onNonEmpty: (orphans) =>
-      Effect.die(
-        new ResponseEncodeError({
-          message:
-            `JSON:API full linkage violation: included ${orphans.length === 1 ? "resource" : "resources"} ` +
-            `${orphans.map((label) => `"${label}"`).join(", ")} ` +
-            `${orphans.length === 1 ? "is" : "are"} not reachable from the primary data through resource linkage ` +
-            `in the document as encoded against its endpoint's schema, which drops any relationship the ` +
-            `resource does not declare (https://jsonapi.org/format/1.1/#document-compound-documents)`,
-          cause: undefined,
-        }),
-      ),
+// The full-linkage defect for the `included` members `orphans` labels.
+const linkageViolation = (orphans: ReadonlyArray<string>) =>
+  new ResponseEncodeError({
+    message:
+      `JSON:API full linkage violation: included ${orphans.length === 1 ? "resource" : "resources"} ` +
+      `${orphans.map((label) => `"${label}"`).join(", ")} ` +
+      `${orphans.length === 1 ? "is" : "are"} not reachable from the primary data through resource linkage ` +
+      `in the document as encoded against its endpoint's schema, which drops any relationship the ` +
+      `resource does not declare (https://jsonapi.org/format/1.1/#document-compound-documents)`,
+    cause: undefined,
   });
 
-// The encoded success with the request's sparse fieldsets applied, or as it
-// stands under "handler" and when it already honours them; under "verify",
-// the defect a document carrying an excluded field dies with.
-const applySparseFieldsets = (
+// The sparse-fieldset defect for the fields `excluded` names.
+const fieldsetViolation = (excluded: ReadonlyArray<ExcludedField>) =>
+  new ResponseEncodeError({
+    message:
+      `JSON:API sparse fieldset violation: the response includes ` +
+      `${excluded.map(({ type, id, field }) => `"${field}" of ${type}:${id}`).join(", ")}, ` +
+      `which the request's fields[TYPE] excludes ` +
+      `(https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets)`,
+    cause: undefined,
+  });
+
+// The encoded success read back once for both checks. The request's sparse
+// fieldsets are applied ("project"), or a document carrying an excluded field
+// dies ("verify"), or left to the handler ("handler"). Then, under
+// `checkLinkage`, a full-linkage violation in the document as it will be sent
+// dies; `fields` exempts a relationship a fieldset excludes (§Compound
+// Documents). A body neither check needs is never parsed.
+const checkEncoded = (
   response: HttpServerResponse.HttpServerResponse,
   fields: Fieldsets,
   mode: SparseFieldsets,
-) =>
-  mode === "handler"
-    ? Effect.succeed(response)
-    : Option.match(sparseOnWire(response, fields), {
-        onNone: () => Effect.succeed(response),
-        onSome: (projected) =>
-          mode === "project"
-            ? Effect.succeed(projected.response)
-            : Effect.die(
-                new ResponseEncodeError({
-                  message:
-                    `JSON:API sparse fieldset violation: the response includes ` +
-                    `${projected.excluded.map(({ type, id, field }) => `"${field}" of ${type}:${id}`).join(", ")}, ` +
-                    `which the request's fields[TYPE] excludes ` +
-                    `(https://jsonapi.org/format/1.1/#fetching-sparse-fieldsets)`,
-                  cause: undefined,
-                }),
-              ),
+  checkLinkage: boolean,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  const sparse = mode !== "handler" && !R.isEmptyReadonlyRecord(fields);
+  if (!sparse && !checkLinkage) return Effect.succeed(response);
+  // A document with no `included` member can't break full linkage.
+  const wanted = (text: string) => sparse || text.includes('"included"');
+  return Option.match(encodedDocument(response, wanted), {
+    onNone: () => Effect.succeed(response),
+    onSome: (document) => {
+      const projection = sparse ? projectDocument(document, fields) : Option.none();
+      if (Option.isSome(projection) && mode === "verify") {
+        return Effect.die(fieldsetViolation(projection.value.excluded));
+      }
+      const sent = Option.match(projection, {
+        onNone: () => ({ document, response }),
+        onSome: ({ document }) => ({ document, response: withDocument(response, document) }),
       });
+      if (!checkLinkage) return Effect.succeed(sent.response);
+      return Arr.match(unlinkedLabels(sent.document, fields), {
+        onEmpty: () => Effect.succeed(sent.response),
+        onNonEmpty: (orphans) => Effect.die(linkageViolation(orphans)),
+      });
+    },
+  });
+};
 
 /**
  * Creates the live {@link SchemaErrors} implementation, optionally accepting
@@ -1867,13 +1892,10 @@ const schemaErrorsMiddleware = (
     const fields = requestedFieldsets(searchPairs(params));
     // The fieldset and linkage checks read the encoded success only: a
     // defect they die with passes `catch`, which sees failures alone.
-    const sparse = Effect.flatMap(httpEffect, (response) =>
-      applySparseFieldsets(response, fields, sparseFieldsets),
-    );
     return yield* transform(
-      checkLinkage
-        ? Effect.flatMap(sparse, (response) => checkWireLinkage(response, fields))
-        : sparse,
+      Effect.flatMap(httpEffect, (response) =>
+        checkEncoded(response, fields, sparseFieldsets, checkLinkage),
+      ),
       { endpoint, group },
     );
   });

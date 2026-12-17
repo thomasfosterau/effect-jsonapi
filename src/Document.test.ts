@@ -308,4 +308,23 @@ describe("Document.Document", () => {
   it("rejects a document that is none of the three", () => {
     expect(() => decode({ data: { type: "people", id: "1" } })).toThrow();
   });
+
+  it.each([
+    ["data beside errors", { data: { type: "articles", id: "1" }, errors: [{ status: "500" }] }],
+    ["null data beside errors", { data: null, errors: [{ status: "500" }] }],
+    ["included beside errors", { errors: [{ status: "500" }], included: [] }],
+    ["included without data", { meta: { total: 0 }, included: [] }],
+    ["errors beside meta", { meta: {}, errors: [] }],
+  ])("rejects a document mixing shapes: %s", (_, document) => {
+    expect(() => decode(document)).toThrow();
+  });
+
+  it.each([
+    { data: { type: "articles", id: "1" } },
+    { errors: [{ status: "404" }] },
+    { meta: { total: 0 } },
+  ])("round-trips %j unchanged", (document) => {
+    const codec = Document.Document(Article);
+    expect(Schema.encodeSync(codec)(Schema.decodeUnknownSync(codec)(document))).toEqual(document);
+  });
 });

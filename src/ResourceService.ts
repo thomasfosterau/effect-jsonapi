@@ -30,6 +30,7 @@ import * as Handlers from "./Handlers.js";
 import { declaredKeys, orderPairs, type Pair } from "./internal/canonical.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
+import { includeValues } from "./internal/vocabulary.js";
 import { EndpointPaging } from "./internal/pagination.js";
 import { serviceFree } from "./internal/schemaExt.js";
 import { type Kind, Operation } from "./internal/operation.js";
@@ -265,7 +266,14 @@ export interface LayerOptions<Targets extends Handlers.IncludeTargets, NE = neve
    * type with no loader is a defect, answered 500.
    */
   readonly include?: Targets;
-  /** Options of the include walk: its concurrency and depth bound. */
+  /**
+   * Options of the include walk: its concurrency and depth bound. Without a
+   * `depth`, each endpoint walks as deep as the deepest include path its
+   * query legalises (`Handlers.resolveIncluded`'s default where it publishes
+   * no whitelist). A `depth` short of an endpoint's deepest legal path is a
+   * defect when the layer is built, since the walk would answer 200 with an
+   * incomplete `included`.
+   */
   readonly resolve?: Handlers.ResolveIncludedOptions;
   /**
    * The failure for a write whose linkage names a resource that does not
@@ -920,19 +928,17 @@ interface Wiring {
   readonly options: LayerOptions<Handlers.IncludeTargets, unknown>;
   // The path of each relationship's related endpoint the group declares.
   readonly related: R.ReadonlyRecord<string, string>;
+  // The include walk's options, its depth reaching the endpoint's deepest
+  // legal path.
+  readonly resolve: Handlers.ResolveIncludedOptions;
 }
 
 // The `included` member of a read's document: absent without `?include=`.
 const includedFor =
-  ({ targets, options }: Wiring) =>
+  ({ targets, resolve }: Wiring) =>
   (primary: Parameters<typeof Handlers.resolveIncluded>[0], query: ReadQuery) =>
     Effect.map(
-      Handlers.resolveIncluded(
-        primary,
-        Option.fromUndefinedOr(query.include),
-        targets,
-        options.resolve,
-      ),
+      Handlers.resolveIncluded(primary, Option.fromUndefinedOr(query.include), targets, resolve),
       (resolved) =>
         Option.match(resolved, {
           onNone: () => ({}),
@@ -1100,7 +1106,7 @@ const relationshipHandler = (
           path.startsWith(prefix) ? Result.succeed(path.slice(prefix.length)) : Result.failVoid,
         );
         return Effect.map(
-          Handlers.resolveIncluded(items, Option.some(further), targets, wiring.options.resolve),
+          Handlers.resolveIncluded(items, Option.some(further), targets, wiring.resolve),
           (resolved) => ({
             included: [...(own ? items : []), ...Option.getOrElse(resolved, () => [])],
           }),
@@ -1173,11 +1179,27 @@ const relationshipHandler = (
   return handlers[tag];
 };
 
+// The hops of the deepest include path the endpoint's query legalises; none
+// when its `include` publishes no whitelist (`Query.IncludeList`).
+const deepestIncludePath = (endpoint: HttpApiEndpoint.Top): Option.Option<number> =>
+  Option.flatMap(
+    Option.flatMap(Option.fromUndefinedOr(endpoint.query), (query) => includeValues(query.ast)),
+    (paths) =>
+      Arr.isReadonlyArrayNonEmpty(paths)
+        ? Option.some(
+            Arr.max(
+              Arr.map(paths, (path) => path.split(".").length),
+              Order.Number,
+            ),
+          )
+        : Option.none(),
+  );
+
 // One endpoint's handler, after the checks `layer` makes when it is built.
 const endpointHandler = (
   group: string,
   endpoint: HttpApiEndpoint.Top,
-  wiring: Omit<Wiring, "endpoint">,
+  wiring: Omit<Wiring, "endpoint" | "resolve">,
 ): Effect.Effect<readonly [string, (request: ErasedRequest) => Erased]> => {
   const defect = (message: string) =>
     Effect.die(
@@ -1198,7 +1220,18 @@ const endpointHandler = (
       if (operation.type !== wiring.resource.type) {
         return defect(`serves "${operation.type}", not "${wiring.resource.type}"`);
       }
-      const full = { ...wiring, endpoint };
+      const configured = wiring.options.resolve?.depth;
+      const deepest = deepestIncludePath(endpoint);
+      if (configured !== undefined && Option.exists(deepest, (hops) => hops > configured)) {
+        return defect(
+          `legalises include paths ${Option.getOrElse(deepest, () => 0)} hops deep, past the walk's \`resolve.depth\` of ${configured}`,
+        );
+      }
+      const resolve: Handlers.ResolveIncludedOptions = {
+        ...wiring.options.resolve,
+        ...definedMember("depth", configured ?? Option.getOrUndefined(deepest)),
+      };
+      const full = { ...wiring, endpoint, resolve };
       const handler =
         "relationship" in operation
           ? relationshipHandler(operation._tag, operation.relationship, full)
