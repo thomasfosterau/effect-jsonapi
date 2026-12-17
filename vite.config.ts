@@ -306,6 +306,13 @@ export default defineConfig({
           output: [],
         },
       },
+      // Benchmarks for the document pipeline (issue #823), run in the
+      // example that defines them. Not a gate; CI records the baseline as an
+      // artifact. See docs/performance.md.
+      bench: {
+        command: "vp run -r bench",
+        cache: false,
+      },
       // The coverage map `fallow audit` reads; `build` because
       // test/entry-points.test.ts walks `dist/`.
       "test:coverage": {
