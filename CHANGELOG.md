@@ -1,5 +1,17 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.31.0
+
+### Minor Changes
+
+- 34ba37e: `Middleware.acceptIsAcceptable` (and so `Middleware.ContentNegotiation` and `Middleware.negotiate`) no longer lets a wildcard lift JSON:API §5's 406. `Accept: application/vnd.api+json;charset=utf-8, */*` is now refused, as `Negotiation.make` already refused it. A wildcard satisfies only an `Accept` that names no JSON:API instance, and a wildcard weighted `q=0` no longer counts as acceptance.
+- 34ba37e: `Document.Document` now rejects a document that mixes shapes on decode: `data` beside `errors`, and `included` without `data`, as JSON:API 1.1 §Top Level requires. Before, the union decoded such a document as its first matching arm and dropped the other members. Each arm of the `Document` interface now declares the other shapes' members as absent (`Schema.optionalKey(Schema.Never)`).
+- 34ba37e: `ResourceService.layer` now walks `?include=` as deep as each endpoint's deepest legal include path. Before, the walk stopped at three hops while an `Include.Surface` can legalise up to six, so a deeper path answered 200 with its far resources missing from `included`. A `resolve.depth` shorter than an endpoint's deepest legal path is now a defect when the layer is built. To fix it, raise `resolve.depth` or drop it.
+
+### Patch Changes
+
+- 34ba37e: `Middleware.SchemaErrors` now reads a response body back once for both the sparse-fieldset and full-linkage checks. It checks linkage on the projected document in memory, and copies a document only when a fieldset removes a field. The full-linkage walk keys identities without a schema run and keeps its sets in mutable hash structures, which also speeds up the builders' check. The verdicts are unchanged.
+
 ## 0.30.0
 
 ### Minor Changes
