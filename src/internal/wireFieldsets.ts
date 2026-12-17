@@ -5,7 +5,8 @@
  * them here, on the wire, whatever the handler returned.
  */
 import * as Arr from "effect/Array";
-import * as HashSet from "effect/HashSet";
+import * as MutableHashMap from "effect/MutableHashMap";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -67,45 +68,80 @@ const update = (
   return changed;
 };
 
+// Each requested type's names as a set, built once per document.
+type Requested = MutableHashMap.MutableHashMap<string, MutableHashSet.MutableHashSet<string>>;
+
+const requestedSets = (fields: Fieldsets): Requested =>
+  MutableHashMap.fromIterable(
+    Arr.map(R.toEntries(fields), ([type, names]) => [type, MutableHashSet.fromIterable(names)]),
+  );
+
+// The fieldset a resource object's type is projected to, if it has one.
+const fieldsetOf = (resource: Schema.JsonObject, requested: Requested) =>
+  MutableHashMap.get(requested, label(resource["type"] ?? null));
+
+const MEMBERS = ["attributes", "relationships"] as const;
+
+// Whether projecting `resource` would remove a field: a read-only scan, so a
+// document that already honours the fieldsets is never copied.
+const excludesAny = (resource: Schema.Json, requested: Requested): boolean =>
+  isJsonObject(resource) &&
+  Option.exists(fieldsetOf(resource, requested), (names) =>
+    Arr.some(MEMBERS, (member) => {
+      const fieldsOfMember = resource[member];
+      return (
+        fieldsOfMember !== undefined &&
+        isJsonObject(fieldsOfMember) &&
+        Arr.some(keysOf(fieldsOfMember), (field) => !MutableHashSet.has(names, field))
+      );
+    }),
+  );
+
+const resourcesOf = (data: Schema.Json): ReadonlyArray<Schema.Json> =>
+  isJsonArray(data) ? data : [data];
+
 // One resource object projected to its type's fieldset. A `relationships`
 // member left empty is omitted; `attributes` stays, possibly empty, as
 // `Handlers.project` leaves it.
 const projectResource = (
   resource: Schema.Json,
-  fields: Fieldsets,
+  requested: Requested,
   excluded: Array<ExcludedField>,
 ): Schema.Json => {
   if (!isJsonObject(resource)) return resource;
-  const type = label(resource["type"] ?? null);
-  if (!Object.hasOwn(fields, type)) return resource;
-  const requested = HashSet.fromIterable(fields[type] ?? []);
-  const id = label(resource["id"] ?? resource["lid"] ?? null);
-  const changes: Array<readonly [string, Option.Option<Schema.Json>]> = [];
-  Arr.forEach(["attributes", "relationships"] as const, (member) => {
-    const fieldsOfMember = resource[member];
-    if (fieldsOfMember === undefined || !isJsonObject(fieldsOfMember)) return;
-    const kept = pick(fieldsOfMember, (name) => HashSet.has(requested, name));
-    Arr.forEach(keysOf(fieldsOfMember), (field) => {
-      if (!HashSet.has(requested, field)) excluded.push({ type, id, field });
-    });
-    changes.push([
-      member,
-      member === "relationships" && Arr.isReadonlyArrayEmpty(keysOf(kept))
-        ? Option.none()
-        : Option.some(kept),
-    ]);
+  return Option.match(fieldsetOf(resource, requested), {
+    onNone: () => resource,
+    onSome: (names) => {
+      const type = label(resource["type"] ?? null);
+      const id = label(resource["id"] ?? resource["lid"] ?? null);
+      const changes: Array<readonly [string, Option.Option<Schema.Json>]> = [];
+      Arr.forEach(MEMBERS, (member) => {
+        const fieldsOfMember = resource[member];
+        if (fieldsOfMember === undefined || !isJsonObject(fieldsOfMember)) return;
+        const kept = pick(fieldsOfMember, (name) => MutableHashSet.has(names, name));
+        Arr.forEach(keysOf(fieldsOfMember), (field) => {
+          if (!MutableHashSet.has(names, field)) excluded.push({ type, id, field });
+        });
+        changes.push([
+          member,
+          member === "relationships" && Arr.isReadonlyArrayEmpty(keysOf(kept))
+            ? Option.none()
+            : Option.some(kept),
+        ]);
+      });
+      return update(resource, changes);
+    },
   });
-  return update(resource, changes);
 };
 
 const projectData = (
   data: Schema.Json,
-  fields: Fieldsets,
+  requested: Requested,
   excluded: Array<ExcludedField>,
 ): Schema.Json =>
   isJsonArray(data)
-    ? Arr.map(data, (resource) => projectResource(resource, fields, excluded))
-    : projectResource(data, fields, excluded);
+    ? Arr.map(data, (resource) => projectResource(resource, requested, excluded))
+    : projectResource(data, requested, excluded);
 
 /**
  * `document`'s primary data and `included` projected to `fields`, with every
@@ -117,15 +153,21 @@ export const projectDocument = (
   fields: Fieldsets,
 ): Option.Option<Projection> => {
   if (!Arr.isReadonlyArrayNonEmpty(keysOf(fields))) return Option.none();
-  const excluded: Array<ExcludedField> = [];
+  const requested = requestedSets(fields);
   const { data, included } = document;
+  const includedArray = included !== undefined && isJsonArray(included) ? included : undefined;
+  const scanned = [...(data === undefined ? [] : resourcesOf(data)), ...(includedArray ?? [])];
+  if (!Arr.some(scanned, (resource) => excludesAny(resource, requested))) {
+    return Option.none();
+  }
+  const excluded: Array<ExcludedField> = [];
   const projected = update(document, [
     ...(data === undefined
       ? []
-      : [["data", Option.some(projectData(data, fields, excluded))] as const]),
-    ...(included === undefined || !isJsonArray(included)
+      : [["data", Option.some(projectData(data, requested, excluded))] as const]),
+    ...(includedArray === undefined
       ? []
-      : [["included", Option.some(projectData(included, fields, excluded))] as const]),
+      : [["included", Option.some(projectData(includedArray, requested, excluded))] as const]),
   ]);
   return Arr.isReadonlyArrayNonEmpty(excluded)
     ? Option.some({ document: projected, excluded })

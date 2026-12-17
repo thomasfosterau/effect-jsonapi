@@ -8,7 +8,7 @@
  * Spec invariants enforced here, by construction:
  *   - A document holds exactly one of `data` / `errors` / `meta` — the
  *     document constructors each produce only one of those shapes, so mixing
- *     is unrepresentable.
+ *     is unrepresentable, and {@link Document} refuses a mixed one on decode.
  *   - `errors` is a non-empty array.
  *   - Per-context link member sets (resource / relationship / top-level) are
  *     closed to their spec-defined members.
@@ -23,6 +23,7 @@ import * as JsonPointer from "effect/JsonPointer";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
 
 // ---------------------------------------------------------------------------
@@ -1060,12 +1061,32 @@ export interface Document<
   M extends Schema.Top = typeof AnyMeta,
   E extends Schema.Top = typeof ErrorObject,
 > extends Schema.Union<
-  readonly [DataDocument<Res, Included, M>, ErrorDocument<E>, MetaDocument<M>]
+  readonly [
+    Schema.Struct<DataDocument<Res, Included, M>["fields"] & { readonly errors: Absent }>,
+    Schema.Struct<
+      ErrorDocument<E>["fields"] & { readonly data: Absent; readonly included: Absent }
+    >,
+    Schema.Struct<
+      MetaDocument<M>["fields"] & {
+        readonly data: Absent;
+        readonly errors: Absent;
+        readonly included: Absent;
+      }
+    >,
+  ]
 > {}
+
+// A member another document shape carries, refused here: §Top Level's `data`
+// and `errors` MUST NOT coexist, and `included` needs `data`. A plain struct
+// drops an unknown key, so the union would otherwise decode a mixed document
+// as whichever arm it tries first.
+const Absent = Schema.optionalKey(Schema.Never);
+type Absent = typeof Absent;
 
 /**
  * Creates the full top-level document union schema: exactly one of data /
- * errors / meta.
+ * errors / meta. Decoding rejects a document that mixes them (`data` beside
+ * `errors`, `included` without `data`), as JSON:API 1.1 §Top Level requires.
  *
  * @example
  * ```ts
@@ -1097,9 +1118,11 @@ export const Document = <
   },
 ): Document<Res, Included, M, E> =>
   Schema.Union([
-    DataDocument(resource, options),
-    ErrorDocument(options?.error),
-    MetaDocument(options?.meta),
+    DataDocument(resource, options).mapFields(Struct.assign({ errors: Absent })),
+    ErrorDocument(options?.error).mapFields(Struct.assign({ data: Absent, included: Absent })),
+    MetaDocument(options?.meta).mapFields(
+      Struct.assign({ data: Absent, errors: Absent, included: Absent }),
+    ),
   ]);
 
 // ---------------------------------------------------------------------------
