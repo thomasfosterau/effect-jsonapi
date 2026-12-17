@@ -208,7 +208,7 @@ interface ResolvedRef {
  */
 export const make = (): LidMap => {
   // Keyed by type, then lid: a lid is unique by type, not across types.
-  const byType = MutableHashMap.empty<string, MutableHashMap<string, string>>();
+  const byType = MutableHashMap.empty<string, MutableHashMap.MutableHashMap<string, string>>();
   const assignedId = (type: string, lid: string): Option.Option<string> =>
     Option.flatMap(MutableHashMap.get(byType, type), (ids) => MutableHashMap.get(ids, lid));
 

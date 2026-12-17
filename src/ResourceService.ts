@@ -1960,7 +1960,7 @@ const operationsHandler = (
     // The ids the request's `add` operations assigned, keyed by type then
     // lid: a `lid` uniquely identifies a resource *by type* within the
     // document, so the same lid string may name one article and one person.
-    const lids = MutableHashMap.empty<string, MutableHashMap<string, string>>();
+    const lids = MutableHashMap.empty<string, MutableHashMap.MutableHashMap<string, string>>();
     const assignedId = (type: string, lid: string) =>
       Option.flatMap(MutableHashMap.get(lids, type), (ids) => MutableHashMap.get(ids, lid));
     const assignLid = (type: string, lid: string, id: string) => {
@@ -2080,11 +2080,8 @@ const operationsHandler = (
             Effect.gen(function* () {
               // A `(type, lid)` pair already assigned in this request is a
               // client bug: the later `add` must not silently re-point it.
-              if (lid !== undefined) {
-                yield* Option.match(assignedId(data.type, lid), {
-                  onSome: () => Effect.fail(new DuplicateLid({ index, lid })),
-                  onNone: () => Effect.void,
-                });
+              if (lid !== undefined && Option.isSome(assignedId(data.type, lid))) {
+                return yield* new DuplicateLid({ index, lid });
               }
               const resolved: WriteData = { ...rest, ...(yield* relationshipsOf(index, data)) };
               yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));

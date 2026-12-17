@@ -654,7 +654,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
           pg: () => sql`${column} ${direction} ${sql.literal(asc ? "NULLS LAST" : "NULLS FIRST")}`,
           // MySQL has no NULLS FIRST/LAST: a leading CASE key pins placement.
           orElse: () =>
-            sql`CASE WHEN ${sql(term.column)} IS NULL THEN ${sql.literal(asc ? 1 : 0)} ELSE ${sql.literal(asc ? 0 : 1)} END, ${column} ${direction}`,
+            sql`CASE WHEN ${sql(term.column)} IS NULL THEN ${sql.literal(asc ? "1" : "0")} ELSE ${sql.literal(asc ? "0" : "1")} END, ${column} ${direction}`,
         });
       }),
     );
@@ -868,34 +868,34 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
     findMany: (ids) => Effect.orDie(Effect.flatMap(rowsById(ids), values)),
     list: (query) => listWithin(query, sql.literal("1=1")),
     create: (data) =>
-      sql
-        .withTransaction(
-          Effect.gen(function* () {
-            // A client-generated id that already exists is the client's
-            // conflict (409), checked before the insert so the unique
-            // constraint — a defect, answered 500 — is never reached.
-            if (!P.isUndefined(data.id)) {
-              const existing =
-                yield* sql<Row>`SELECT ${sql(plan.id)} FROM ${table} WHERE ${sql(plan.id)} = ${data.id} LIMIT 1`;
-              if (Arr.isReadonlyArrayNonEmpty(existing)) {
-                return yield* Effect.fail(options.conflict(data.id));
+      Effect.flatMap(
+        // A database failure is a defect (answered 500). The duplicate-id
+        // check runs inside the transaction but reports through `null`, so
+        // the typed conflict failure (409) stays out of the SQL error
+        // channel.
+        Effect.orDie(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              // A client-generated id that already exists is the client's
+              // conflict (409), checked before the insert so the unique
+              // constraint — a defect, answered 500 — is never reached.
+              if (!P.isUndefined(data.id)) {
+                const existing =
+                  yield* sql<Row>`SELECT ${sql(plan.id)} FROM ${table} WHERE ${sql(plan.id)} = ${data.id} LIMIT 1`;
+                if (Arr.isReadonlyArrayNonEmpty(existing)) return null;
               }
-            }
-            const columns = yield* columnsOf(data);
-            const row = P.isUndefined(data.id) ? columns : { ...columns, [plan.id]: data.id };
-            const [inserted] =
-              yield* sql<Row>`INSERT INTO ${table} ${sql.insert(row).returning(sql(plan.id))}`;
-            const id = text(inserted?.[plan.id] ?? data.id ?? null);
-            yield* writeMembers(id, data);
-            return id;
-          }),
-        )
-        // A database failure is a defect (answered 500); the conflict
-        // failure is typed and passes through.
-        .pipe(
-          Effect.catchTag("SqlError", (error) => Effect.die(error)),
-          Effect.flatMap(find),
+              const columns = yield* columnsOf(data);
+              const row = P.isUndefined(data.id) ? columns : { ...columns, [plan.id]: data.id };
+              const [inserted] =
+                yield* sql<Row>`INSERT INTO ${table} ${sql.insert(row).returning(sql(plan.id))}`;
+              const id = text(inserted?.[plan.id] ?? data.id ?? null);
+              yield* writeMembers(id, data);
+              return id;
+            }),
+          ),
         ),
+        (id) => (id === null ? Effect.fail(options.conflict(data.id ?? "")) : find(id)),
+      ),
     update: (id, data) =>
       Effect.andThen(
         exists(id),

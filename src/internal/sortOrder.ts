@@ -17,11 +17,12 @@ const codePoints = (text: string): ReadonlyArray<number> =>
 export const compareCodePoints = (left: string, right: string): Ordering.Ordering => {
   const a = codePoints(left);
   const b = codePoints(right);
-  return Option.getOrElse(
+  const difference = Option.getOrElse(
     Arr.findFirst(
       Arr.zipWith(a, b, (x, y) => x - y),
       (difference) => difference !== 0,
     ),
     () => a.length - b.length,
   );
+  return difference < 0 ? -1 : difference > 0 ? 1 : 0;
 };
