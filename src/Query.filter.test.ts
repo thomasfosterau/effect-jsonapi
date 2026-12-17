@@ -948,7 +948,11 @@ const CASES = 400;
 const filterGenerator = (seed: number) => {
   const random = mulberry32(seed);
   const int = (max: number): number => Math.floor(random() * max);
-  const pick = <A>(items: ReadonlyArray<A>): A => items[int(items.length)];
+  const pick = <A>(items: ReadonlyArray<A>): A => {
+    const item = items[int(items.length)];
+    if (item === undefined) throw new Error("pick: empty");
+    return item;
+  };
 
   // One random literal generator per filterable attribute.
   type LiteralGenerators = {

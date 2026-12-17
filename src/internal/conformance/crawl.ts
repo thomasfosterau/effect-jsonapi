@@ -99,7 +99,7 @@ export const Link = Data.taggedEnum<Link>();
  *
  * @internal
  */
-export const linkIn = (links: Schema.Json, name: string): Link => {
+export const linkIn = (links: unknown, name: string): Link => {
   const value = isJsonObject(links) ? links[name] : undefined;
   if (P.isNullish(value)) return Link.Unavailable();
   if (P.isString(value)) return Link.Href({ href: value });

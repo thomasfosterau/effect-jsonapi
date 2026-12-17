@@ -32,17 +32,22 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 class Forbidden extends ApiError.make<Forbidden>()("Forbidden", { status: 403 }) {}
 
 const Api = HttpApi.make("blog")
-  .add(Group.make(Article, Endpoint.get(Article, { error: [NotFound], include: true })))
+  .add(
+    Group.make(
+      Article,
+      Endpoint.get(Article, { error: [NotFound, ApiError.DuplicateId], include: true }),
+    ),
+  )
   .add(
     Group.make(
       Person,
-      Endpoint.get(Person, { error: [NotFound, Forbidden] }),
-      Endpoint.list(Person, { error: [NotFound, Forbidden] }),
-      Endpoint.update(Person, { error: [NotFound, Forbidden] }),
+      Endpoint.get(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
+      Endpoint.list(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
+      Endpoint.update(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
     ),
   );
 
-const notFound = (id: string) => new NotFound({ id });
+const notFound = (id: string): NotFound | ApiError.DuplicateId => new NotFound({ id });
 const conflict = (id: string) => new ApiError.DuplicateId({ id });
 const person = (id: string, isPrivate: boolean) =>
   Person.make({
@@ -75,8 +80,8 @@ const visible = (value: PersonValue) =>
 
 const serve = (
   wrap: (
-    service: ResourceService.Complete<typeof Person, NotFound>,
-  ) => ResourceService.Service<typeof Person, NotFound | Forbidden>,
+    service: ResourceService.Complete<typeof Person, NotFound | ApiError.DuplicateId>,
+  ) => ResourceService.Service<typeof Person, NotFound | Forbidden | ApiError.DuplicateId>,
 ) => {
   const app = Layer.unwrap(
     Effect.gen(function* () {

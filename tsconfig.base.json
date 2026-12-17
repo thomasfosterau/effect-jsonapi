@@ -25,6 +25,9 @@
     // Every optional member a caller can pass `undefined` for is spelled
     // `?: T | undefined` because of this flag.
     "exactOptionalPropertyTypes": true,
+    // `array[i]` / `record[key]` are `T | undefined`: a missing bounds or key
+    // check fails the type gate instead of passing silently.
+    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,

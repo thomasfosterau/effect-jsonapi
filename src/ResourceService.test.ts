@@ -45,7 +45,7 @@ class PersonNotFound extends ApiError.make<PersonNotFound>()("PersonNotFound", {
 const Api = HttpApi.make("blog")
   .add(
     Group.resource(Article, {
-      error: [ArticleNotFound],
+      error: [ArticleNotFound, ApiError.DuplicateId],
       page: Query.Page.Offset,
       relationshipInclude: true,
       endpoints: { list: { filter: { author: Schema.optionalKey(Schema.String) } } },
@@ -54,7 +54,11 @@ const Api = HttpApi.make("blog")
   .add(
     Group.make(
       Person,
-      Endpoint.get(Person, { error: [PersonNotFound], name: "show", path: "/authors/:id" }),
+      Endpoint.get(Person, {
+        error: [PersonNotFound, ApiError.DuplicateId],
+        name: "show",
+        path: "/authors/:id",
+      }),
     ),
   );
 
@@ -76,12 +80,12 @@ const article = (id: string, title: string, rank: number, author: string) =>
 
 const serve = () => {
   const peopleService = ResourceService.memory(Person, {
-    notFound: (id) => new PersonNotFound({ id }),
+    notFound: (id): PersonNotFound | ApiError.DuplicateId => new PersonNotFound({ id }),
     conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: people,
   });
   const tagService = ResourceService.memory(Tag, {
-    notFound: (id) => new ArticleNotFound({ id }),
+    notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
     conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: tags,
   });
@@ -96,7 +100,7 @@ const serve = () => {
             "articles",
             Article,
             ResourceService.memory(Article, {
-              notFound: (id) => new ArticleNotFound({ id }),
+              notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
               conflict: (id) => new ApiError.DuplicateId({ id }),
               initial: [
                 article("1", "Bravo", 2, "1"),
@@ -275,12 +279,12 @@ describe("ResourceService.layer", () => {
 // A fresh in-process server: the blog over new in-memory stores.
 const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApiConfig.strict) {
   const peopleLive = yield* ResourceService.memory(Person, {
-    notFound: (id) => new PersonNotFound({ id }),
+    notFound: (id): PersonNotFound | ApiError.DuplicateId => new PersonNotFound({ id }),
     conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: people,
   });
   const tagLive = yield* ResourceService.memory(Tag, {
-    notFound: (id) => new ArticleNotFound({ id }),
+    notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
     conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: tags,
   });
@@ -290,7 +294,7 @@ const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApi
       "articles",
       Article,
       ResourceService.memory(Article, {
-        notFound: (id) => new ArticleNotFound({ id }),
+        notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
         conflict: (id) => new ApiError.DuplicateId({ id }),
         initial: [article("1", "Bravo", 2, "1"), article("2", "Alpha", 1, "2")],
       }),
@@ -380,7 +384,7 @@ describe("create with a client-generated id", () => {
     const app = Layer.unwrap(
       Effect.map(
         ResourceService.memory(ClientArticle, {
-          notFound: (id) => new ArticleNotFound({ id }),
+          notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
           conflict: (id) => new ApiError.DuplicateId({ id }),
           initial: [
             ClientArticle.make({
@@ -452,7 +456,7 @@ describe("create with a client-generated id", () => {
   it.effect("memory create fails with the conflict error and keeps the stored resource", () =>
     Effect.gen(function* () {
       const service = yield* ResourceService.memory(ClientArticle, {
-        notFound: (id) => new ArticleNotFound({ id }),
+        notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
         conflict: (id) => new ApiError.DuplicateId({ id }),
         initial: [
           ClientArticle.make({
@@ -481,7 +485,7 @@ describe("ResourceService.memory sort profile", () => {
   });
   const serveNotes = (initial: ReadonlyArray<ResourceService.ValueOf<typeof Note>>) =>
     ResourceService.memory(Note, {
-      notFound: (id) => new ArticleNotFound({ id }),
+      notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
       conflict: (id) => new ApiError.DuplicateId({ id }),
       initial,
     });

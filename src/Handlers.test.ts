@@ -658,7 +658,9 @@ describe("the per-resource transform pass", () => {
     expect(document.included?.[0]?.attributes).toEqual({ title: "Yo" });
     // the assertion that matters: one type, one shape
     assert(document.included !== undefined);
-    expect(R.keys(document.data.attributes)).toEqual(R.keys(document.included[0].attributes));
+    expect(R.keys<string, unknown>(document.data?.attributes ?? {})).toEqual(
+      R.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
+    );
     // …and the relationship that carried the linkage went with the
     // fieldset, which exempts the member it linked
     expect("relationships" in document.data).toBe(false);
@@ -672,7 +674,9 @@ describe("the per-resource transform pass", () => {
     expect(document.data[0]?.attributes).toEqual({ title: "Hi" });
     expect(document.included?.[0]?.attributes).toEqual({ title: "Yo" });
     assert(document.included !== undefined);
-    expect(R.keys(document.data[0].attributes)).toEqual(R.keys(document.included[0].attributes));
+    expect(R.keys<string, unknown>(document.data[0]?.attributes ?? {})).toEqual(
+      R.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
+    );
   });
 
   it("leaves types with no requested set untouched, in either slot", () => {

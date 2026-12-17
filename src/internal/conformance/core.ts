@@ -158,7 +158,7 @@ export type Body = Option.Option<Schema.Json>;
  *
  * @internal
  */
-export const objectIn = (json: Schema.Json): Readonly<Record<string, Schema.Json>> =>
+export const objectIn = (json: unknown): Readonly<Record<string, Schema.Json>> =>
   isJsonObject(json) ? json : {};
 
 /**
@@ -604,36 +604,41 @@ export function discover<ApiId extends string, Groups extends HttpApiGroup.Const
 export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
   const groups = api.groups;
   return Arr.flatMap(R.keys(groups), (group) => {
-    const endpoints = groups[group].endpoints;
-    return Arr.map(R.keys(endpoints), (name): Discovered => {
-      const endpoint = endpoints[name];
-      const segments = endpoint.path.split("/").filter((segment) => segment !== "");
-      const query = wireKeys(Option.fromUndefinedOr(endpoint.query));
-      const responseMediaType = Arr.findFirst(endpoint.success, (success) =>
-        Option.fromUndefinedOr(resolveEncoding(success.ast)?.contentType),
-      );
-      const atomic = Option.exists(responseMediaType, (mediaType) =>
-        mediaType.includes(ATOMIC_EXTENSION_URI),
-      );
-      const role = atomic ? "operations" : roleOf(endpoint.method, segments);
-      return {
-        group,
-        clientIdSupported: declaredClientId(endpoint),
-        name,
-        method: endpoint.method,
-        path: endpoint.path,
-        role,
-        linkage: declaredCardinality(endpoint, role),
-        linkageTypes: declaredLinkageTypes(endpoint, role),
-        linkageNullable: declaredNullable(endpoint, role),
-        segment: Arr.findFirst(segments, (segment) => !segment.startsWith(":")),
-        params: segments
-          .filter((segment) => segment.startsWith(":"))
-          .map((segment) => segment.slice(1)),
-        ...query,
-        idempotencyKey: idempotencyKeyOf(Option.fromUndefinedOr(endpoint.headers)),
-      };
-    });
+    const groupValue = R.get(groups, group);
+    if (Option.isNone(groupValue)) return [];
+    const endpoints = groupValue.value.endpoints;
+    return Arr.getSomes(
+      Arr.map(R.keys(endpoints), (name) =>
+        Option.map(R.get(endpoints, name), (endpoint): Discovered => {
+          const segments = endpoint.path.split("/").filter((segment) => segment !== "");
+          const query = wireKeys(Option.fromUndefinedOr(endpoint.query));
+          const responseMediaType = Arr.findFirst(endpoint.success, (success) =>
+            Option.fromUndefinedOr(resolveEncoding(success.ast)?.contentType),
+          );
+          const atomic = Option.exists(responseMediaType, (mediaType) =>
+            mediaType.includes(ATOMIC_EXTENSION_URI),
+          );
+          const role = atomic ? "operations" : roleOf(endpoint.method, segments);
+          return {
+            group,
+            clientIdSupported: declaredClientId(endpoint),
+            name,
+            method: endpoint.method,
+            path: endpoint.path,
+            role,
+            linkage: declaredCardinality(endpoint, role),
+            linkageTypes: declaredLinkageTypes(endpoint, role),
+            linkageNullable: declaredNullable(endpoint, role),
+            segment: Arr.findFirst(segments, (segment) => !segment.startsWith(":")),
+            params: segments
+              .filter((segment) => segment.startsWith(":"))
+              .map((segment) => segment.slice(1)),
+            ...query,
+            idempotencyKey: idempotencyKeyOf(Option.fromUndefinedOr(endpoint.headers)),
+          };
+        }),
+      ),
+    );
   });
 }
 

@@ -416,7 +416,9 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
 
   it.effect("skips, never passes, a collection that cannot show an order", () =>
     Effect.gen(function* () {
-      const { outcome } = yield* run(serve(profileSorter, [TASKS[0]]));
+      const task = TASKS[0];
+      if (task === undefined) throw new Error("no fixture task");
+      const { outcome } = yield* run(serve(profileSorter, [task]));
       expect(outcome).toEqual({
         _tag: "Skipped",
         rule: expect.objectContaining({ id: RULE }),

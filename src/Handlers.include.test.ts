@@ -297,12 +297,12 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
       );
 
       expect(db.calls.length).toBe(2);
-      expect(db.calls[0].type).toBe("people");
+      expect(db.calls[0]?.type).toBe("people");
       // 50 articles, 25 distinct authors: the level is deduplicated before loading
-      expect(db.calls[0].ids.length).toBe(25);
-      expect(Arr.dedupe(db.calls[0].ids).length).toBe(25);
-      expect(db.calls[1].type).toBe("companies");
-      expect(db.calls[1].ids.length).toBe(5);
+      expect(db.calls[0]?.ids.length).toBe(25);
+      expect(Arr.dedupe(db.calls[0]?.ids ?? []).length).toBe(25);
+      expect(db.calls[1]?.type).toBe("companies");
+      expect(db.calls[1]?.ids.length).toBe(5);
 
       expect(included).toHaveLength(30);
     }),
@@ -451,6 +451,7 @@ describe("Handlers.resolveIncluded — cycles", () => {
     { type: "comments", id: "201", relationships: { article: one("articles", "100") } },
   ];
   const primary = cyclic[0];
+  if (primary === undefined) throw new Error("no cyclic fixture");
 
   it.effect("terminates on a genuinely cyclic graph without duplicating anything", () =>
     Effect.gen(function* () {
@@ -478,7 +479,10 @@ describe("Handlers.resolveIncluded — cycles", () => {
       ];
       const db = store(selfReferential);
       const included = yield* resolveSome(
-        selfReferential[1],
+        selfReferential[1] ??
+          (() => {
+            throw new Error("no self-referential fixture");
+          })(),
         ["comments.article.comments.article.comments"],
         db.targets("comments", "articles"),
         { depth: 12 },

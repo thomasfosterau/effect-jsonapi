@@ -2057,7 +2057,10 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
           "a heterogeneous endpoint (several resources) must use the per-key `filter: { … }` map instead",
       );
     }
-    const declared = wireFields(filterable(resources[0]) as FieldCodecs, filterNames.toWire);
+    const only = resources[0];
+    if (only === undefined)
+      throw declarationError("Query.schema: `filter: true` needs exactly one resource");
+    const declared = wireFields(filterable(only) as FieldCodecs, filterNames.toWire);
     filterFields = Option.some(declared);
     // The grammar's filterable fields ride on the decoded tree's schema as
     // the `filter` vocabulary, so `Middleware`'s support check treats

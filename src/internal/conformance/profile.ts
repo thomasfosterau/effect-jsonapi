@@ -704,15 +704,21 @@ const learnFamilies = (ctx: Context, endpoint: Discovered, path: string) =>
     const attributes = first["attributes"];
     const attributeKeys = isJsonObject(attributes) ? R.keys<string, Schema.Json>(attributes) : [];
     const type = first["type"];
+    const firstTwo = (xs: ReadonlyArray<string>): Option.Option<readonly [string, string]> => {
+      const a = xs[0];
+      const b = xs[1];
+      return a !== undefined && b !== undefined ? Option.some([a, b] as const) : Option.none();
+    };
+    const attributePair = firstTwo(attributeKeys);
     if (
       P.isString(type) &&
       endpoint.queryKeys.includes(`fields[${type}]`) &&
-      attributeKeys.length >= 2
+      Option.isSome(attributePair)
     ) {
-      out.push({ key: `fields[${type}]`, values: [attributeKeys[0], attributeKeys[1]] });
+      out.push({ key: `fields[${type}]`, values: attributePair.value });
     }
-    if (endpoint.queryKeys.includes("sort") && attributeKeys.length >= 2) {
-      out.push({ key: "sort", values: [attributeKeys[0], attributeKeys[1]] });
+    if (endpoint.queryKeys.includes("sort") && Option.isSome(attributePair)) {
+      out.push({ key: "sort", values: attributePair.value });
     }
     const relationships = first["relationships"];
     if (endpoint.queryKeys.includes("include") && isJsonObject(relationships)) {
@@ -722,8 +728,8 @@ const learnFamilies = (ctx: Context, endpoint: Discovered, path: string) =>
         const relationship = relationships[name];
         return isJsonObject(relationship) && "data" in relationship;
       });
-      if (includable.length >= 2)
-        out.push({ key: "include", values: [includable[0], includable[1]] });
+      const includablePair = firstTwo(includable);
+      if (Option.isSome(includablePair)) out.push({ key: "include", values: includablePair.value });
     }
     return out;
   });

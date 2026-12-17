@@ -350,9 +350,12 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
     });
     Arr.forEach(["get", "create", "update"], (name) => {
       const success = successOf(group, name);
-      expect(
-        decode(success)({ data: kit({ totalCount: 2 }) }).data.relationships.parts.meta,
-      ).toMatchObject({ totalCount: 2 });
+      const decoded = decode(success)({ data: kit({ totalCount: 2 }) }) as {
+        readonly data?: {
+          readonly relationships?: { readonly parts?: { readonly meta?: unknown } };
+        };
+      };
+      expect(decoded.data?.relationships?.parts?.meta).toMatchObject({ totalCount: 2 });
       expect(() => decode(success)({ data: kit({ totalCount: "2" }) })).toThrow(/totalCount/);
     });
     const list = successOf(group, "list");
@@ -361,7 +364,12 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
       links: { first: "/kits", last: "/kits", prev: null, next: null, self: "/kits" },
       meta: { totalCount: 1 },
     });
-    expect(decode(list)(page({ totalCount: 2 })).data[0].relationships.parts.meta).toMatchObject({
+    const listed = decode(list)(page({ totalCount: 2 })) as {
+      readonly data?: ReadonlyArray<{
+        readonly relationships?: { readonly parts?: { readonly meta?: unknown } };
+      }>;
+    };
+    expect(listed.data?.[0]?.relationships?.parts?.meta).toMatchObject({
       totalCount: 2,
     });
     expect(() => decode(list)(page({ totalCount: "2" }))).toThrow(/totalCount/);

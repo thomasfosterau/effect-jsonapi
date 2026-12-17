@@ -393,18 +393,19 @@ export function applied(endpoint: HttpApiEndpoint.Top, option?: Option): HttpApi
 // ---------------------------------------------------------------------------
 
 // `Array.isArray` does not narrow a readonly JSON array out of its false branch.
-const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
+const isJsonArray = (value: unknown): value is Schema.JsonArray => Array.isArray(value);
 
 /** Recursively orders object keys so re-serialisation is stable. */
 const canonicalValue = (value: Schema.Json): Schema.Json => {
   if (isJsonArray(value)) return value.map(canonicalValue);
   if (P.isObjectKeyword(value)) {
-    return R.fromEntries(
-      Arr.sort(R.keys<string, Schema.Json>(value), Order.String).map((key) => [
-        key,
-        canonicalValue(value[key]),
-      ]),
-    );
+    const keys = Arr.sort(R.keys<string, Schema.Json>(value), Order.String);
+    const out: Array<readonly [string, Schema.Json]> = [];
+    Arr.forEach(keys, (key) => {
+      const member = value[key];
+      if (member !== undefined) out.push([key, canonicalValue(member)]);
+    });
+    return R.fromEntries(out);
   }
   return value;
 };

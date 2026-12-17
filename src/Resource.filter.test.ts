@@ -515,8 +515,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
           decode: SchemaGetter.transform((s: string) => {
-            const [x, y] = s.split(":").map(Number);
-            return { x: x, y: y };
+            const parts = s.split(":").map(Number);
+            return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
           encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
         }),
@@ -789,8 +789,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
           decode: SchemaGetter.transform((s: string) => {
-            const [x, y] = s.split(":").map(Number);
-            return { x: x, y: y };
+            const parts = s.split(":").map(Number);
+            return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
           encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
         }),
@@ -962,7 +962,7 @@ describe("Resource.filterable / Resource.sortable", () => {
         >;
         expect(entries.price?.operators).toEqual(["eq", "gt"]);
         // the new check applies to the literal too
-        expect(() => Schema.decodeSync(entries.price.literal)("-1")).toThrow();
+        expect(() => Schema.decodeSync(entries.price?.literal ?? Schema.Never)("-1")).toThrow();
         expectTypeOf<FilterableKeys<typeof res>>().toEqualTypeOf<never>();
         expectTypeOf<SortableKeys<typeof res>>().toEqualTypeOf<never>();
         // a second check after that still finds it, as does one before and one after

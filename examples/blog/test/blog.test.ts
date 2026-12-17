@@ -595,25 +595,27 @@ layer(Provided, { buildPerTest: true })((it) => {
           Effect.gen(function* () {
             const client = yield* buildClient;
             const articleId = Article.Id.make("1");
+            const [firstComment, secondComment] = sampleComments;
+            if (firstComment === undefined || secondComment === undefined) {
+              throw new Error("sample comments missing");
+            }
 
             // Detach one comment
             yield* client.articles.removeCommentsRelationship({
               params: { id: articleId },
-              payload: { data: [Comment.ref(sampleComments[0].id)] },
+              payload: { data: [Comment.ref(firstComment.id)] },
             });
 
             const afterRemove = yield* client.articles.commentsRelationship({
               params: { id: articleId },
               query: {},
             });
-            expect(afterRemove.data.map((identifier) => identifier.id)).toEqual([
-              sampleComments[1].id,
-            ]);
+            expect(afterRemove.data.map((identifier) => identifier.id)).toEqual([secondComment.id]);
 
             // Re-attach it
             const afterAdd = yield* client.articles.addCommentsRelationship({
               params: { id: articleId },
-              payload: { data: [Comment.ref(sampleComments[0].id)] },
+              payload: { data: [Comment.ref(firstComment.id)] },
             });
             expect(
               Arr.sort(

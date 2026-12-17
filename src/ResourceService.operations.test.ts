@@ -35,8 +35,8 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 }) {}
 class Locked extends ApiError.make<Locked>()("Locked", { status: 423, fields: {} }) {}
 
-const articles = Group.resource(Article, { error: [NotFound, Locked] });
-const tags = Group.resource(Tag, { error: [NotFound] });
+const articles = Group.resource(Article, { error: [NotFound, Locked, ApiError.DuplicateId] });
+const tags = Group.resource(Tag, { error: [NotFound, ApiError.DuplicateId] });
 const Api = HttpApi.make("atomic")
   .add(articles)
   .add(tags)
@@ -46,7 +46,7 @@ const Api = HttpApi.make("atomic")
       "quiet",
       Endpoint.operations([Article], {
         path: "/quiet",
-        error: [NotFound, Locked],
+        error: [NotFound, Locked, ApiError.DuplicateId],
         success: [HttpApiSchema.NoContent],
       }),
     ),
@@ -54,11 +54,12 @@ const Api = HttpApi.make("atomic")
 
 class Articles extends Context.Service<
   Articles,
-  ResourceService.Complete<typeof Article, NotFound>
+  ResourceService.Complete<typeof Article, NotFound | ApiError.DuplicateId>
 >()("test/Articles") {}
-class Tags extends Context.Service<Tags, ResourceService.Complete<typeof Tag, NotFound>>()(
-  "test/Tags",
-) {}
+class Tags extends Context.Service<
+  Tags,
+  ResourceService.Complete<typeof Tag, NotFound | ApiError.DuplicateId>
+>()("test/Tags") {}
 
 const tag = (id: string) => Tag.make({ id: Tag.Id.make(id), attributes: { name: id } });
 
@@ -75,7 +76,11 @@ interface Options {
 const serve = (options: Options = {}) => {
   const articleWrites = Effect.map(
     Effect.service(Articles),
-    (service): Partial<ResourceService.Service<typeof Article, NotFound | Locked>> => {
+    (
+      service,
+    ): Partial<
+      ResourceService.Service<typeof Article, NotFound | Locked | ApiError.DuplicateId>
+    > => {
       const { delete: remove, ...rest } = service;
       return options.withoutDelete === true ? rest : { ...rest, delete: options.remove ?? remove };
     },
@@ -103,7 +108,7 @@ const serve = (options: Options = {}) => {
       Layer.effect(
         Articles,
         ResourceService.memory(Article, {
-          notFound: (id) => new NotFound({ id }),
+          notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
           conflict: (id) => new ApiError.DuplicateId({ id }),
         }),
       ),
@@ -112,7 +117,7 @@ const serve = (options: Options = {}) => {
       Layer.effect(
         Tags,
         ResourceService.memory(Tag, {
-          notFound: (id) => new NotFound({ id }),
+          notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
           conflict: (id) => new ApiError.DuplicateId({ id }),
           initial: [tag("t1"), tag("t2")],
         }),

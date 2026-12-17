@@ -95,7 +95,7 @@ layer(Provided, { buildPerTest: true })((it) => {
 
             // the paginated comments relationship is only reachable through its
             // relationship endpoint — verify the linkage landed there
-            const articleIdData = document["atomic:results"][0].data;
+            const articleIdData = document["atomic:results"][0]?.data;
             assert.exists(articleIdData);
             const articleId = articleIdData.id;
             const linkage = yield* client.articles.commentsRelationship({
@@ -148,7 +148,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               ),
             });
 
-            const idData = created["atomic:results"][0].data;
+            const idData = created["atomic:results"][0]?.data;
 
             assert.exists(idData);
 
@@ -178,7 +178,7 @@ layer(Provided, { buildPerTest: true })((it) => {
                 }),
               ),
             });
-            const doomedIdData = created["atomic:results"][0].data;
+            const doomedIdData = created["atomic:results"][0]?.data;
             assert.exists(doomedIdData);
             const doomedId = doomedIdData.id;
 
@@ -235,6 +235,7 @@ layer(Provided, { buildPerTest: true })((it) => {
 
             // create a second person to point the comment's author at
             const comment = sampleComments[0];
+            if (comment === undefined) throw new Error("no sample comment");
             return yield* client.operations.operations({
               payload: Atomic.request(
                 // `one` relationships are replaced with another identifier — never null
@@ -305,7 +306,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               ),
             });
 
-            const commentIdData = created["atomic:results"][0].data;
+            const commentIdData = created["atomic:results"][0]?.data;
 
             assert.exists(commentIdData);
 

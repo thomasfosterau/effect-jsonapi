@@ -67,7 +67,7 @@ export interface ToManyStorage {
  * @category models
  */
 export interface PaginatedStorage<Target extends ResourceService.Definition> {
-  readonly target: Omit<Options<Target, never>, "notFound" | "invalidCursor">;
+  readonly target: Omit<Options<Target, never>, "notFound" | "invalidCursor" | "conflict">;
   readonly owner: ToOneStorage | ToManyStorage;
 }
 
@@ -839,6 +839,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                 ...definedMember("maxPageSize", options.maxPageSize),
                 ...stored.target,
                 notFound: options.notFound,
+                conflict: options.conflict,
               };
               const members = serviceOf(
                 sql,

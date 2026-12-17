@@ -71,7 +71,7 @@ const cursorPage = <A extends { readonly id: string }, Page>(
 const serve = (page: "cursor" | "offset") => {
   const Api = HttpApi.make("blog").add(
     Group.resource(Article, {
-      error: [NotFound],
+      error: [NotFound, ApiError.DuplicateId],
       page:
         page === "cursor"
           ? Pagination.cursor({ defaultSize: 2, maxSize: 3 })
@@ -154,7 +154,7 @@ describe("ResourceService.memory over the strategies", () => {
   const serveMemory = (page: "cursor" | "offset") => {
     const Api = HttpApi.make("blog").add(
       Group.resource(Article, {
-        error: [NotFound],
+        error: [NotFound, ApiError.DuplicateId],
         page:
           page === "cursor"
             ? Pagination.cursor({ defaultSize: 2, maxSize: 3 })
@@ -169,7 +169,7 @@ describe("ResourceService.memory over the strategies", () => {
           "articles",
           Article,
           ResourceService.memory(Article, {
-            notFound: (id) => new NotFound({ id }),
+            notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
             conflict: (id) => new ApiError.DuplicateId({ id }),
             initial: articles,
           }),

@@ -51,10 +51,13 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 }) {}
 
 const Api = HttpApi.make("deep").add(
-  Group.make(Article, Endpoint.get(Article, { include: surface, error: [NotFound] })),
+  Group.make(
+    Article,
+    Endpoint.get(Article, { include: surface, error: [NotFound, ApiError.DuplicateId] }),
+  ),
 );
 
-const notFound = (id: string) => new NotFound({ id });
+const notFound = (id: string): NotFound | ApiError.DuplicateId => new NotFound({ id });
 const conflict = (id: string) => new ApiError.DuplicateId({ id });
 
 const articleLive = (resolve?: { readonly depth: number }) =>

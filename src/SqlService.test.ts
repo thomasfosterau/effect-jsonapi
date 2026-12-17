@@ -56,13 +56,13 @@ const Api = HttpApi.make("blog")
   )
   .add(
     Group.resource(Person, {
-      error: [NotFound],
+      error: [NotFound, ApiError.DuplicateId],
       endpoints: { create: false, update: false, delete: false },
       relationships: false,
     }),
   );
 
-const notFound = (id: string) => new NotFound({ id });
+const notFound = (id: string): NotFound | ApiError.DuplicateId => new NotFound({ id });
 const conflict = (id: string) => new ApiError.DuplicateId({ id });
 const at = (input: string): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
@@ -203,10 +203,11 @@ describe("SqlService.make", () => {
     Effect.gen(function* () {
       const articles = yield* SqlService.make<
         typeof Article,
-        NotFound | CursorPagination.InvalidCursor
+        NotFound | CursorPagination.InvalidCursor | ApiError.DuplicateId
       >(Article, {
         table: "articles",
         notFound,
+        conflict,
         invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
         relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
       });
@@ -253,7 +254,7 @@ describe("SqlService.make", () => {
     Effect.gen(function* () {
       const articles = yield* SqlService.make<
         typeof Article,
-        NotFound | CursorPagination.InvalidCursor
+        NotFound | CursorPagination.InvalidCursor | ApiError.DuplicateId
       >(Article, {
         table: "articles",
         notFound,
@@ -432,6 +433,10 @@ describe("SqlService.make", () => {
           type: "articles",
           id: Article.Id.make("1"),
           attributes: { title: "Hijack", rank: 9 },
+          relationships: {
+            author: { data: { type: "people", id: Person.Id.make("2") } },
+            tags: { data: [] },
+          },
         }),
       );
       // A typed 409 failure, not a SqlError defect (which would be a 500).

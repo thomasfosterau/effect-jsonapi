@@ -98,6 +98,7 @@ const expectSameUnion = (
   endpoint: { readonly success: Iterable<Schema.Top> },
 ): void => {
   const [success] = endpoint.success;
+  if (success === undefined) throw new Error("no success member");
   const union = includedOf(success);
   // Never vacuous: the document's `included` union was found.
   expect(membersOf(union).length).toBeGreaterThan(0);
@@ -196,9 +197,11 @@ describe("Include.included(resource, { include }) is the default document's unio
       path: "/search",
       include: surface,
     }).success;
+    if (success === undefined) throw new Error("no success member");
     expect(includedOf(success)).toBe(surface.included);
     expectSameMembers(membersOf(includedOf(success)), [Comment, Person]);
     const [nodeSuccess] = Endpoint.polymorphic(AnyNode, { include: nodeSurface }).success;
+    if (nodeSuccess === undefined) throw new Error("no node success member");
     expect(includedOf(nodeSuccess)).toBe(nodeSurface.included);
     expectSameMembers(membersOf(includedOf(nodeSuccess)), [Comment, Person]);
   });

@@ -1035,7 +1035,13 @@ function loadRefs(
     if (!ids.includes(ref.id)) ids.push(ref.id);
     MutableHashMap.set(byType, ref.type, ids);
   });
-  return Effect.forEach(Arr.fromIterable(byType), ([type, ids]) => targets[type](ids), {
+  const pairs = Arr.getSomes(
+    Arr.map(Arr.fromIterable(byType), ([type, ids]) => {
+      const load = targets[type];
+      return load === undefined ? Option.none() : Option.some([load, ids] as const);
+    }),
+  );
+  return Effect.forEach(pairs, ([load, ids]) => load(ids), {
     concurrency,
   }).pipe(
     Effect.map((batches) => {

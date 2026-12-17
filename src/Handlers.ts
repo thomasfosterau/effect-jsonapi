@@ -1188,7 +1188,8 @@ const resolve = (
             if (ids === undefined) {
               const fresh = [identifier.id];
               MutableHashMap.set(byType, identifier.type, fresh);
-              batches.push({ load: targets[identifier.type], ids: fresh });
+              const load = targets[identifier.type];
+              if (load !== undefined) batches.push({ load, ids: fresh });
             } else {
               ids.push(identifier.id);
             }

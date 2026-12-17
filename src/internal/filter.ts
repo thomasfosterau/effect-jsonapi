@@ -188,8 +188,9 @@ const unescape = (
   });
   if (Option.isSome(error)) return { error: error.value };
   const items = Arr.reduce(tokens, [""], (acc, token) => {
-    if (token[2] !== undefined) acc.push("");
-    else acc[acc.length - 1] += token[3] ?? token[1];
+    const [, escape, comma, plain] = token;
+    if (comma !== undefined) acc.push("");
+    else acc[acc.length - 1] = (acc[acc.length - 1] ?? "") + (plain ?? escape ?? "");
     return acc;
   });
   return { items };
@@ -205,7 +206,8 @@ const FILTER_KEY = /^filter((?:\[[^[\]]*\])+)$/;
 export const keySegments = (key: string): Option.Option<ReadonlyArray<string>> => {
   const match = FILTER_KEY.exec(key);
   if (match === null) return Option.none();
-  return Option.some([...match[1].matchAll(/\[([^[\]]*)\]/g)].map((m) => m[1]));
+  const brackets = match[1] ?? "";
+  return Option.some([...brackets.matchAll(/\[([^[\]]*)\]/g)].map((m) => m[1] ?? ""));
 };
 
 /**
@@ -525,7 +527,7 @@ const decodeBracket = (
     if (segments.length === 1 || segments.length === 2) {
       const node = condition(
         { field: key, operator: key, value: key },
-        segments[0],
+        segments[0] ?? key,
         Arr.get(segments, 1),
         raw.value,
       );
@@ -685,7 +687,9 @@ const decodeBracket = (
         fail(conjunctionKey, `A NOT group must have exactly one member, got ${members.length}`);
         return { _tag: "And", members: [] };
       }
-      return { _tag: "Not", member: members[0] };
+      const only = members[0];
+      if (only === undefined) return { _tag: "And", members: [] };
+      return { _tag: "Not", member: only };
     }
     return { _tag: conjunction === "AND" ? "And" : "Or", members };
   };
@@ -697,7 +701,10 @@ const decodeBracket = (
 
   if (Arr.isReadonlyArrayEmpty(roots))
     return Result.fail([{ message: "Expected at least one filter[...] key" }]);
-  return Result.succeed(roots.length === 1 ? roots[0] : { _tag: "And", members: roots });
+  const first = roots[0];
+  return Result.succeed(
+    first !== undefined && roots.length === 1 ? first : { _tag: "And", members: roots },
+  );
 };
 
 // ---------------------------------------------------------------------------
@@ -771,8 +778,9 @@ const compareNodes = (a: Prepared, b: Prepared): number => {
     if (byConjunction !== 0) return byConjunction;
     return Option.getOrElse(
       Arr.findFirst(a.members, (member, i) => {
-        if (i >= b.members.length) return Option.none();
-        const c = compareNodes(member, b.members[i]);
+        const other = b.members[i];
+        if (other === undefined) return Option.none();
+        const c = compareNodes(member, other);
         return c === 0 ? Option.none() : Option.some(c);
       }),
       () => a.members.length - b.members.length,
@@ -793,7 +801,9 @@ export const orderOf = <A>(compare: (a: A, b: A) => number): Order.Order<A> =>
 
 const sortedUnique = <A>(items: ReadonlyArray<A>, compare: (a: A, b: A) => number): Array<A> => {
   const sorted = Arr.sort(items, orderOf(compare));
-  return sorted.filter((item, index) => index === 0 || compare(sorted[index - 1], item) !== 0);
+  return sorted.filter(
+    (item, index) => index === 0 || compare(sorted[index - 1] ?? item, item) !== 0,
+  );
 };
 
 // A prepared condition over its unescaped wire literals.

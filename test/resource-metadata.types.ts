@@ -115,6 +115,7 @@ export const undeclaredKey: Key = "notDeclared";
 export const keysAreDeclared: Equals<Key, "fileName" | "caption" | "file"> = true;
 
 const descriptor = descriptors[0];
+if (descriptor === undefined) throw new Error("no descriptor");
 assertType<Resource.AttributePresence>(descriptor.resource);
 assertType<Resource.AttributePresence>(descriptor.create);
 assertType<"optional" | false>(descriptor.update);

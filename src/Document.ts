@@ -525,7 +525,7 @@ export const parsePointer = (value: string): Option.Option<PointerMember> => {
   const segments = value.split("/").slice(1).map(JsonPointer.unescapeToken);
   if (segments[0] !== "data") return Option.none();
   const after = segments.slice(1);
-  const indexed = after.length === 3 && /^\d+$/.test(after[0]);
+  const indexed = after.length === 3 && /^\d+$/.test(after[0] ?? "");
   const index = indexed ? Option.some(Number(after[0])) : Option.none<number>();
   const rest = indexed ? after.slice(1) : after;
   if (!P.isTupleOf(rest, 2)) return Option.none();

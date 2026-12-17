@@ -41,6 +41,19 @@ const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
 
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
+// Record/array reads under `noUncheckedIndexedAccess`: fail loudly when the
+// fixture is missing the member, instead of asserting on `undefined`.
+const named = <A>(record: Readonly<Record<string, A>>, key: string): A => {
+  const value = record[key];
+  if (value === undefined) throw new Error(`expected endpoint "${key}"`);
+  return value;
+};
+const headOf = <A>(xs: ReadonlyArray<A>): A => {
+  const first = xs[0];
+  if (first === undefined) throw new Error("expected a non-empty array");
+  return first;
+};
+
 /**
  * Drops every `undefined` member of a payload's `attributes`. In-process — and
  * over codec transports that preserve it — an explicit `undefined` is accepted
@@ -619,7 +632,7 @@ describe("relationship endpoint schemas", () => {
 
   it("updateRelationship payload follows the relationship kind", () => {
     // `author` is optional → payload data may be null (clearing the relationship)
-    const authorPayload = [...updateAuthorRelationship.payload.values()][0].schemas[0];
+    const authorPayload = headOf([...updateAuthorRelationship.payload.values()]).schemas[0];
     assert(isCodec(authorPayload));
     const cleared = Schema.decodeSync(authorPayload)({
       data: null,
@@ -628,7 +641,7 @@ describe("relationship endpoint schemas", () => {
 
     // `one` relationships can't be cleared
     const updateCommentAuthor = Endpoint.updateRelationship(Comment, "author");
-    const commentAuthorPayload = [...updateCommentAuthor.payload.values()][0].schemas[0];
+    const commentAuthorPayload = headOf([...updateCommentAuthor.payload.values()]).schemas[0];
     assert(isCodec(commentAuthorPayload));
     expect(() =>
       Schema.decodeSync(commentAuthorPayload)({
@@ -642,7 +655,7 @@ describe("relationship endpoint schemas", () => {
   });
 
   it("addRelationship payload is an identifier array of the target type", () => {
-    const payloadSchema = [...addCommentsRelationship.payload.values()][0].schemas[0];
+    const payloadSchema = headOf([...addCommentsRelationship.payload.values()]).schemas[0];
     assert(isCodec(payloadSchema));
     const decoded = Schema.decodeSync(payloadSchema)({
       data: [{ type: "comments", id: "12" }],
@@ -686,7 +699,7 @@ describe("Endpoint.operations", () => {
   });
 
   it("payload accepts operations across all of the given resources", () => {
-    const payloadSchema = [...operationsEndpoint.payload.values()][0].schemas[0];
+    const payloadSchema = headOf([...operationsEndpoint.payload.values()]).schemas[0];
     assert(isCodec(payloadSchema));
     const decoded = Schema.decodeSync(payloadSchema)({
       "atomic:operations": [
@@ -715,7 +728,7 @@ describe("Endpoint.operations", () => {
   });
 
   it("rejects add operations missing required (`one`) relationships", () => {
-    const payloadSchema = [...operationsEndpoint.payload.values()][0].schemas[0];
+    const payloadSchema = headOf([...operationsEndpoint.payload.values()]).schemas[0];
     assert(isCodec(payloadSchema));
     expect(() =>
       Schema.decodeSync(payloadSchema)({
@@ -1138,27 +1151,30 @@ describe("Endpoint.resource / Group.resource", () => {
       filter: { author: Schema.optionalKey(Schema.String) },
     });
     const byName = R.fromEntries(endpoints.map((endpoint) => [endpoint.identifier, endpoint]));
-    expect(byName.list.query).toBeDefined();
-    expect(byName.comments.query).toBeDefined(); // paginated related collection
-    expect(byName.author.query).toBeDefined(); // include/fields on the to-one related URL
-    expect(byName.create.query).toBeUndefined();
-    expect(byName.update.query).toBeUndefined();
-    expect(byName.delete.query).toBeUndefined();
+    expect(named(byName, "list").query).toBeDefined();
+    expect(named(byName, "comments").query).toBeDefined(); // paginated related collection
+    expect(named(byName, "author").query).toBeDefined(); // include/fields on the to-one related URL
+    expect(named(byName, "create").query).toBeUndefined();
+    expect(named(byName, "update").query).toBeUndefined();
+    expect(named(byName, "delete").query).toBeUndefined();
   });
 
   it("conventional methods and paths", () => {
     const byName = R.fromEntries(
       Endpoint.resource(Article).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect([byName.delete.method, byName.delete.path]).toEqual(["DELETE", "/articles/:id"]);
-    expect([byName.comments.method, byName.comments.path]).toEqual([
+    expect([named(byName, "delete").method, named(byName, "delete").path]).toEqual([
+      "DELETE",
+      "/articles/:id",
+    ]);
+    expect([named(byName, "comments").method, named(byName, "comments").path]).toEqual([
       "GET",
       "/articles/:id/comments",
     ]);
-    expect([byName.addCommentsRelationship.method, byName.addCommentsRelationship.path]).toEqual([
-      "POST",
-      "/articles/:id/relationships/comments",
-    ]);
+    expect([
+      named(byName, "addCommentsRelationship").method,
+      named(byName, "addCommentsRelationship").path,
+    ]).toEqual(["POST", "/articles/:id/relationships/comments"]);
   });
 
   it("`endpoints` object omits ops set to `false`; `relationships: false` drops relationship endpoints", () => {
@@ -1183,10 +1199,10 @@ describe("Endpoint.resource / Group.resource", () => {
         },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect(byName.show.method).toBe("GET");
-    expect(byName.show.path).toBe("/articles/:id/full");
+    expect(named(byName, "show").method).toBe("GET");
+    expect(named(byName, "show").path).toBe("/articles/:id/full");
     // the renamed endpoint replaces the default "get" name
-    expect(byName.get).toBeUndefined();
+    expect(byName["get"]).toBeUndefined();
   });
 
   it("`relationships` object excludes named relationships (others stay)", () => {
@@ -1205,9 +1221,9 @@ describe("Endpoint.resource / Group.resource", () => {
         endpoints: { get: { include: false } },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    const getQuery = byName.get.query;
+    const getQuery = named(byName, "get").query;
     assert(isCodec(getQuery));
-    const listQuery = byName.list.query;
+    const listQuery = named(byName, "list").query;
     assert(isCodec(listQuery));
     // list keeps `include`; get dropped it (the param is gone from get's query)
     expect(Schema.decodeSync(listQuery)({ include: "author" })).toHaveProperty("include", [
@@ -1228,7 +1244,7 @@ describe("Endpoint.resource / Group.resource", () => {
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
     // the list success document's meta now carries both the base `revision` and the added `total`
-    const successSchema = [...byName.list.success][0];
+    const successSchema = [...named(byName, "list").success][0];
     assert(isCodec(successSchema));
     const decoded = Schema.decodeSync(successSchema)({
       data: [{ type: "widgets", id: "1", attributes: { name: "Gear" } }],
@@ -1247,7 +1263,7 @@ describe("Endpoint.resource / Group.resource", () => {
         endpoint,
       ]),
     );
-    const successSchema = [...byName.list.success][0];
+    const successSchema = [...named(byName, "list").success][0];
     assert(isCodec(successSchema));
     const decoded = Schema.decodeSync(successSchema)({
       data: [],
@@ -1345,7 +1361,7 @@ describe("Endpoint.resource / Group.resource", () => {
 const payloadSchemaOf = (endpoint: {
   readonly payload: ReadonlyMap<string, { readonly schemas: ReadonlyArray<unknown> }>;
 }): Schema.Codec<unknown, unknown> => {
-  const schema = [...endpoint.payload.values()][0].schemas[0];
+  const schema = headOf([...endpoint.payload.values()]).schemas[0];
   assert(isCodec(schema));
   return schema;
 };
@@ -1431,11 +1447,11 @@ describe("Endpoint.create / Endpoint.update payload override", () => {
         },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect(Schema.decodeSync(payloadSchemaOf(byName.create))(flatCreate)).toMatchObject({
+    expect(Schema.decodeSync(payloadSchemaOf(named(byName, "create")))(flatCreate)).toMatchObject({
       title: "Hello",
     });
     expect(
-      Schema.decodeSync(payloadSchemaOf(byName.update))({ id: "1", title: "Hi" }),
+      Schema.decodeSync(payloadSchemaOf(named(byName, "update")))({ id: "1", title: "Hi" }),
     ).toMatchObject({
       id: "1",
     });
@@ -1448,10 +1464,12 @@ describe("Endpoint.create / Endpoint.update payload override", () => {
         endpoint,
       ]),
     );
-    expect(Schema.decodeSync(payloadSchemaOf(byName.create))(envelopedCreate)).toMatchObject({
+    expect(
+      Schema.decodeSync(payloadSchemaOf(named(byName, "create")))(envelopedCreate),
+    ).toMatchObject({
       data: { type: "articles" },
     });
-    expect(() => Schema.decodeSync(payloadSchemaOf(byName.create))(flatCreate)).toThrow();
+    expect(() => Schema.decodeSync(payloadSchemaOf(named(byName, "create")))(flatCreate)).toThrow();
   });
 
   it("threads through Group.resource, typed end to end", () => {
@@ -1661,7 +1679,7 @@ describe("Endpoint.delete success override", () => {
         endpoints: { delete: { success: Tombstone } },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect(HttpApiSchema.isNoContent([...byName.delete.success][0].ast)).toBe(false);
+    expect(HttpApiSchema.isNoContent(headOf([...named(byName, "delete").success]).ast)).toBe(false);
   });
 
   it("leaves Endpoint.resource's delete at 204 when no override is given (regression)", () => {
@@ -1671,7 +1689,7 @@ describe("Endpoint.delete success override", () => {
         endpoint,
       ]),
     );
-    expect(HttpApiSchema.isNoContent([...byName.delete.success][0].ast)).toBe(true);
+    expect(HttpApiSchema.isNoContent(headOf([...named(byName, "delete").success]).ast)).toBe(true);
   });
 
   it("threads through Group.resource, typed end to end", () => {
@@ -1805,12 +1823,12 @@ describe("Endpoint.list query override", () => {
         endpoints: { list: { query: FlatListQuery } },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect(Schema.decodeSync(queryOf(byName.list))({ "page[limit]": "10", authorId: "9" })).toEqual(
-      {
-        limit: 10,
-        authorId: "9",
-      },
-    );
+    expect(
+      Schema.decodeSync(queryOf(named(byName, "list")))({ "page[limit]": "10", authorId: "9" }),
+    ).toEqual({
+      limit: 10,
+      authorId: "9",
+    });
   });
 
   it("leaves Endpoint.resource's list query package-composed when no override is given (regression)", () => {
@@ -1820,7 +1838,7 @@ describe("Endpoint.list query override", () => {
       ),
     );
     expect(
-      Schema.decodeSync(queryOf(byName.list))({ "page[limit]": "10", include: "author" }),
+      Schema.decodeSync(queryOf(named(byName, "list")))({ "page[limit]": "10", include: "author" }),
     ).toEqual({
       page: { limit: 10 },
       include: ["author"],
@@ -1940,15 +1958,19 @@ describe("Endpoint include path constraints", () => {
     );
 
     // the per-endpoint allow-list wins on `get`
-    expect(() => Schema.decodeSync(queryOf(byName.get))({ include: "comments" })).toThrow();
+    expect(() =>
+      Schema.decodeSync(queryOf(named(byName, "get")))({ include: "comments" }),
+    ).toThrow();
     // `list` inherits the top-level depth bound
-    expect(Schema.decodeSync(queryOf(byName.list))({ include: "comments" })).toEqual({
+    expect(Schema.decodeSync(queryOf(named(byName, "list")))({ include: "comments" })).toEqual({
       include: ["comments"],
     });
-    expect(() => Schema.decodeSync(queryOf(byName.list))({ include: "comments.author" })).toThrow();
+    expect(() =>
+      Schema.decodeSync(queryOf(named(byName, "list")))({ include: "comments.author" }),
+    ).toThrow();
     // a relationship endpoint's paths are its *target's* graph, so it only
     // inherits that `include` is on
-    expect(Schema.decodeSync(queryOf(byName.comments))({ include: "author" })).toEqual({
+    expect(Schema.decodeSync(queryOf(named(byName, "comments")))({ include: "author" })).toEqual({
       include: ["author"],
     });
   });
@@ -1960,7 +1982,9 @@ describe("Endpoint include path constraints", () => {
         endpoint,
       ]),
     );
-    expect(Schema.decodeSync(queryOf(byName.list))({ include: "comments.author" })).toEqual({
+    expect(
+      Schema.decodeSync(queryOf(named(byName, "list")))({ include: "comments.author" }),
+    ).toEqual({
       include: ["comments.author"],
     });
   });
@@ -2100,7 +2124,7 @@ describe("primary-data success override", () => {
     );
 
     Arr.forEach(["get", "create", "update"], (name) => {
-      const decoded = Schema.decodeSync(successSchemaOf(byName[name]))({
+      const decoded = Schema.decodeSync(successSchemaOf(named(byName, name)))({
         data: wireArticle,
       });
       expect(decoded).toHaveProperty(
@@ -2108,7 +2132,9 @@ describe("primary-data success override", () => {
         "https://api.example.com/articles/1",
       );
     });
-    const listed = Schema.decodeSync(successSchemaOf(byName.list))({ data: [wireArticle] });
+    const listed = Schema.decodeSync(successSchemaOf(named(byName, "list")))({
+      data: [wireArticle],
+    });
     expect(listed).toHaveProperty(
       ["data", 0, "links", "self"],
       "https://api.example.com/articles/1",
@@ -2124,12 +2150,14 @@ describe("primary-data success override", () => {
     );
 
     Arr.forEach(["get", "create", "update"], (name) => {
-      const decoded = Schema.decodeSync(successSchemaOf(byName[name]))({
+      const decoded = Schema.decodeSync(successSchemaOf(named(byName, name)))({
         data: wireArticle,
       });
       expect(decoded).toHaveProperty(["data", "links", "self"], expect.any(URL));
     });
-    const listed = Schema.decodeSync(successSchemaOf(byName.list))({ data: [wireArticle] });
+    const listed = Schema.decodeSync(successSchemaOf(named(byName, "list")))({
+      data: [wireArticle],
+    });
     expect(listed).toHaveProperty(["data", 0, "links", "self"], expect.any(URL));
   });
 
@@ -2229,7 +2257,7 @@ describe("HTTP round-trip with a wire success document", () => {
           }),
         );
 
-        expect(result.data[0].links?.self).toBe("https://api.example.com/articles/1");
+        expect(result.data[0]?.links?.self).toBe("https://api.example.com/articles/1");
         expect(result.meta).toEqual({ total: 1 });
         expect(result.links?.first).toBe("/articles?page[offset]=0&page[limit]=10");
         expect(result.links?.next).toBeNull();
@@ -2652,7 +2680,7 @@ describe("Endpoint.get query override", () => {
         endpoints: { get: { query: FlatGetQuery } },
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
-    expect(Schema.decodeSync(queryOf(byName.get))({ includeDeleted: "true" })).toEqual({
+    expect(Schema.decodeSync(queryOf(named(byName, "get")))({ includeDeleted: "true" })).toEqual({
       includeDeleted: "true",
     });
   });
@@ -2664,7 +2692,7 @@ describe("Endpoint.get query override", () => {
         endpoint,
       ]),
     );
-    expect(Schema.decodeSync(queryOf(byName.get))({ include: "author" })).toEqual({
+    expect(Schema.decodeSync(queryOf(named(byName, "get")))({ include: "author" })).toEqual({
       include: ["author"],
     });
   });

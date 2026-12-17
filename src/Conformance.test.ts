@@ -353,7 +353,7 @@ const conformantServe = (request: {
       .slice(1)
       .map((part) => part.trim().toLowerCase());
     return Arr.takeWhile(
-      parts.map((part) => part.split("=")[0].trim()),
+      parts.map((part) => (part.split("=")[0] ?? "").trim()),
       (name) => name !== "q",
     );
   };
@@ -362,7 +362,7 @@ const conformantServe = (request: {
     return match === null ? 1 : Number(match[1]);
   };
 
-  if (contentType !== "" && contentType.split(";")[0].trim() === MEDIA_TYPE) {
+  if (contentType !== "" && (contentType.split(";")[0] ?? "").trim() === MEDIA_TYPE) {
     if (mediaTypeParameters(contentType).some((name) => name !== "ext" && name !== "profile")) {
       return {
         status: 415,
@@ -372,9 +372,9 @@ const conformantServe = (request: {
   }
   if (accept !== "") {
     const entries = accept.split(",").map((entry) => entry.trim());
-    const jsonApi = entries.filter((entry) => entry.split(";")[0].trim() === MEDIA_TYPE);
+    const jsonApi = entries.filter((entry) => (entry.split(";")[0] ?? "").trim() === MEDIA_TYPE);
     const wildcard = entries.some((entry) => {
-      const base = entry.split(";")[0].trim();
+      const base = (entry.split(";")[0] ?? "").trim();
       return base === "*/*" || base === "application/*";
     });
     if (Arr.isReadonlyArrayNonEmpty(jsonApi) || !wildcard) {
@@ -502,8 +502,14 @@ describe("Conformance: the catalogue", () => {
 // The report
 // ---------------------------------------------------------------------------
 
+const ruleAt = (index: number) => {
+  const rule = Conformance.rules[index];
+  if (rule === undefined) throw new Error(`missing rule at ${index}`);
+  return rule;
+};
+
 describe("Conformance: the report", () => {
-  const rule = Conformance.rules[0];
+  const rule = ruleAt(0);
 
   it("prints passes, failures, skips and the coverage gaps", () => {
     const text = Conformance.format({
@@ -514,11 +520,11 @@ describe("Conformance: the report", () => {
         { _tag: "Passed", rule, probes: 2 },
         {
           _tag: "Failed",
-          rule: Conformance.rules[1],
+          rule: ruleAt(1),
           probes: 1,
           findings: [
             {
-              rule: Conformance.rules[1],
+              rule: ruleAt(1),
               detail: "the thing went wrong",
               expected: "a 415",
               observed: "a 200",
@@ -531,7 +537,7 @@ describe("Conformance: the report", () => {
             },
           ],
         },
-        { _tag: "Skipped", rule: Conformance.rules[2], reason: "no write endpoint in this api" },
+        { _tag: "Skipped", rule: ruleAt(2), reason: "no write endpoint in this api" },
       ],
       gaps: Conformance.gaps,
     });
@@ -546,7 +552,7 @@ describe("Conformance: the report", () => {
     expect(text).toContain("NOT COVERED BY THIS KIT");
     expect(text).toContain("SUMMARY");
     // The citation is what makes it a report rather than a diff.
-    expect(text).toContain(Conformance.rules[1].reference);
+    expect(text).toContain(ruleAt(1).reference);
   });
 
   it("marks only the first line of a finding that spans lines as a finding", () => {
@@ -633,7 +639,7 @@ describe("Conformance: the report", () => {
       transport: "in-process",
       outcomes: [
         { _tag: "Passed", rule, probes: 3 },
-        { _tag: "Skipped", rule: Conformance.rules[1], reason: "nope" },
+        { _tag: "Skipped", rule: ruleAt(1), reason: "nope" },
       ],
       gaps: [],
     });
@@ -1609,7 +1615,7 @@ describe("Conformance: detects a deliberately broken server", () => {
       request.path.includes("fields[articles]")
         ? conformantServe({
             ...request,
-            path: request.path.split("&fields")[0].split("?fields")[0],
+            path: (request.path.split("&fields")[0] ?? "").split("?fields")[0] ?? "",
           })
         : canned,
   );
@@ -1655,7 +1661,7 @@ describe("Conformance: detects a deliberately broken server", () => {
     "spec/query/unknown-query-parameter",
     (canned, request) =>
       request.path.includes("unknown=")
-        ? conformantServe({ ...request, path: request.path.split("?")[0] })
+        ? conformantServe({ ...request, path: request.path.split("?")[0] ?? "" })
         : canned,
   );
 
@@ -1682,7 +1688,7 @@ describe("Conformance: detects a deliberately broken server", () => {
     "spec/query/unsupported-include-path",
     (canned, request) =>
       request.path.includes("include=notARelationshipPath")
-        ? conformantServe({ ...request, path: request.path.split("?")[0] })
+        ? conformantServe({ ...request, path: request.path.split("?")[0] ?? "" })
         : canned,
   );
 
@@ -3044,8 +3050,9 @@ describe("Conformance: the filter grammar profile", () => {
     // Anything deeper than `filter[field][op]` is a 400.
     if (segments.length > 2 || Arr.isReadonlyArrayEmpty(segments)) return Option.some(key);
     const field = segments[0];
+    if (field === undefined) return Option.some(key);
     const operators = Option.getOrUndefined(HashMap.get(declared, field));
-    const operator = segments.length === 2 ? segments[1] : "eq";
+    const operator = segments.length === 2 ? (segments[1] ?? "eq") : "eq";
     if (operators === undefined || !operators.includes(operator)) return Option.some(key);
     MutableHashMap.set(conditions, key, { path: field, operator, value });
     return Option.none();
@@ -3060,7 +3067,7 @@ describe("Conformance: the filter grammar profile", () => {
     if (!key.startsWith("filter")) return Option.none();
     // §2: a repeated `filter[…]` key is a 400.
     if (raw.getAll(key).length > 1) return Option.some(key);
-    const segments = [...key.matchAll(/\[([^\]]*)\]/g)].map((match) => match[1]);
+    const segments = [...key.matchAll(/\[([^\]]*)\]/g)].map((match) => match[1] ?? "");
     const value = raw.get(key);
     assert.exists(value);
     // Group form: filter[id][condition][member].
@@ -5283,7 +5290,7 @@ describe("Conformance: the write fixture", () => {
       Object.assign(new TransportRefused({ message: "refused" }), { name: 42 }),
       "42: refused",
     ],
-  ])("renders %s a rule dies with as itself", ([_, defect, message]) =>
+  ])("renders %s a rule dies with as itself", ([_, defect = "boom", message = "boom"]) =>
     Effect.gen(function* () {
       const { report } = yield* run(throwingOnUpdate(defect), () => ({
         only: ["spec/status/update-response"],
@@ -11604,12 +11611,14 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
       const post =
         match === null
           ? undefined
-          : Option.getOrUndefined(MutableHashMap.get(posts, decodeURIComponent(match[1])));
+          : Option.getOrUndefined(MutableHashMap.get(posts, decodeURIComponent(match[1] ?? "")));
       if (match === null || post === undefined) return refused(404);
       // The pattern admits no relationship name but these two.
       const name = match[2];
       if (name === "author" || name === "tags") return onRelationship(request, post, name);
-      return request.method === "GET" ? { body: { data: resource(match[1], post) } } : refused(405);
+      return request.method === "GET"
+        ? { body: { data: resource(match[1] ?? "", post) } }
+        : refused(405);
     };
   };
 
@@ -11891,7 +11900,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
     ["PATCH", "spec/relationships/update-replaces"],
     ["POST", "spec/relationships/add-appends"],
     ["DELETE", "spec/relationships/remove-deletes"],
-  ])("detects a server whose %s on a relationship changes nothing", ([method, id]) =>
+  ])("detects a server whose %s on a relationship changes nothing", ([method = "", id = ""]) =>
     Effect.gen(function* () {
       const { report, posts } = yield* run({ ignores: [method] });
       expect(failed(report)).toEqual([id]);
