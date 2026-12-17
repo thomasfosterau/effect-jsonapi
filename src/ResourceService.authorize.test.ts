@@ -43,6 +43,7 @@ const Api = HttpApi.make("blog")
   );
 
 const notFound = (id: string) => new NotFound({ id });
+const conflict = (id: string) => new ApiError.DuplicateId({ id });
 const person = (id: string, isPrivate: boolean) =>
   Person.make({
     id: Person.Id.make(id),
@@ -79,14 +80,16 @@ const serve = (
 ) => {
   const app = Layer.unwrap(
     Effect.gen(function* () {
-      const peopleLive = wrap(yield* ResourceService.memory(Person, { notFound, initial: people }));
+      const peopleLive = wrap(
+        yield* ResourceService.memory(Person, { notFound, conflict, initial: people }),
+      );
       return HttpApiBuilder.layer(Api).pipe(
         Layer.provide(
           ResourceService.layer(
             Api,
             "articles",
             Article,
-            ResourceService.memory(Article, { notFound, initial: articles }),
+            ResourceService.memory(Article, { notFound, conflict, initial: articles }),
             { include: { people: ResourceService.includeTarget(peopleLive) } },
           ),
         ),
@@ -109,7 +112,7 @@ const serve = (
 
 const policy = ResourceService.authorize(
   Person,
-  ResourceService.memory(Person, { notFound, initial: people }),
+  ResourceService.memory(Person, { notFound, conflict, initial: people }),
   {
     read: { visible, hidden: notFound },
     write: (request) =>
@@ -125,7 +128,7 @@ const policy = ResourceService.authorize(
 describe("ResourceService.includeTarget", () => {
   it.effect("loads through a replaced `find`, not the built-in `findMany` beside it", () =>
     Effect.gen(function* () {
-      const raw = yield* ResourceService.memory(Person, { notFound, initial: people });
+      const raw = yield* ResourceService.memory(Person, { notFound, conflict, initial: people });
       const wrapped = {
         ...raw,
         find: (id: ResourceService.IdOf<typeof Person>, query: ResourceService.ReadQuery) =>
@@ -209,7 +212,11 @@ describe("ResourceService.authorize", () => {
 
   it.effect("filters a related page and checks its owner", () =>
     Effect.gen(function* () {
-      const related = yield* ResourceService.memory(Person, { notFound, initial: people });
+      const related = yield* ResourceService.memory(Person, {
+        notFound,
+        conflict,
+        initial: people,
+      });
       const owner = {
         ...related,
         related: () => Effect.succeed({ items: people, total: 2 }),

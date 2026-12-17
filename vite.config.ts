@@ -67,7 +67,7 @@ export default defineConfig({
           varsIgnorePattern: "^_",
         },
       ],
-      "eslint/prefer-const": "warn",
+      "eslint/prefer-const": "error",
       // Fires on every `as`, including the narrowings the conditional-type
       // machinery structurally requires.
       "effect/casting-awareness": "warn",
@@ -119,10 +119,23 @@ export default defineConfig({
       // `Effect.catch(effect, f)` takes two arguments; the rule reads every
       // `.catch` as `Promise#catch`.
       "promise/valid-params": "off",
-      // `expect(value, message)` is Vitest API, and the suites assert through
-      // helpers (`expectReject`, `assertFails`, …) the rule cannot see into.
-      "vitest/valid-expect": "off",
-      "vitest/expect-expect": "off",
+      // `expect(value, message)` is Vitest API (two args), and the suites
+      // assert through named helpers and `@effect/vitest` runners.
+      "vitest/valid-expect": ["error", { maxArgs: 2 }],
+      "vitest/expect-expect": [
+        "error",
+        {
+          assertFunctionNames: [
+            "expect",
+            "expect*",
+            "assert",
+            "assert*",
+            "everyWriteRule",
+            "deepStrictEqual",
+          ],
+          additionalTestBlockFunctions: ["it.effect", "it.live", "it.effect.each", "it.live.each"],
+        },
+      ],
       // Test titles are computed (`it(name, …)` in table-driven helpers).
       "vitest/valid-title": "off",
       // Many `toThrow()` assertions pin only that a sync decode throws; the
@@ -286,7 +299,7 @@ export default defineConfig({
         },
       },
       "test:unit": {
-        command: "vp test run",
+        command: "vp test run --silent=passed-only",
         cache: {
           env: ["VITEST_MAX_WORKERS", "NODE_OPTIONS"],
           input: cacheInputs,

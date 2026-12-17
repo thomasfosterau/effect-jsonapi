@@ -152,6 +152,7 @@ const HTTP_TIER = [
   "internal/pagination.ts",
   "internal/responseBody.ts",
   "internal/servedTypes.ts",
+  "internal/sortOrder.ts",
   "internal/sparse.ts",
   "internal/vocabulary.ts",
   "internal/wireFieldsets.ts",

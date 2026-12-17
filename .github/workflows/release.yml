@@ -109,6 +109,15 @@ jobs:
           name="$(node -p 'require("./package.json").name')"
           version="$(node -p 'require("./package.json").version')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Each downstream step decides from its own state, so a re-run
+          # completes a half-finished release: `release` is true while the
+          # tag `name@version` does not exist, whatever npm has.
+          tag="$name@$version"
+          if [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ -n "$(vp pm view "$name@$version" version 2>/dev/null)" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -128,7 +137,7 @@ jobs:
   publish:
     name: Publish to npm
     needs: build
-    if: needs.build.outputs.publish == 'true'
+    if: needs.build.outputs.publish == 'true' || needs.build.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -148,15 +157,19 @@ jobs:
           version-file: pnpm-workspace.yaml
           cache: false
           run-install: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.build.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package
           path: pack
-      - name: Publish
+      - if: needs.build.outputs.publish == 'true'
+        name: Publish
         run: vp pm publish pack/*.tgz --access public --no-git-checks -- --ignore-scripts
       # Tags and releases only once npm has the version: a failed publish
-      # stops before this step.
-      - name: Tag and release
+      # stops before this step. A re-run whose version npm already has skips
+      # Publish and lands here, completing a release the tag step never reached.
+      - if: needs.build.outputs.release == 'true'
+        name: Tag and release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

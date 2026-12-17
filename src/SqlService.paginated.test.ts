@@ -58,6 +58,7 @@ const articles = SqlService.make<typeof Article, NotFound | CursorPagination.Inv
   {
     table: "articles",
     notFound: (id) => new NotFound({ id }),
+    conflict: (id) => new ApiError.DuplicateId({ id }),
     invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
     relationships: {
       comments: { target: { table: "comments" }, owner: { column: "article_id" } },

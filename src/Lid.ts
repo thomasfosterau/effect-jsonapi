@@ -13,8 +13,8 @@
  * ```ts skip-type-checking
  * const lids = Lid.make()
  *
- * // when a creation with a lid succeeds:
- * lids.assign(operation.data.lid, createdId)
+ * // when a creation with a lid succeeds (a lid is unique by type):
+ * lids.assign(operation.data.type, operation.data.lid, createdId)
  *
  * // when a later operation references it:
  * const ref = lids.identifier(Article, operation.ref)          // { type, id }
@@ -126,6 +126,11 @@ export type ResolvedLinkage<Res extends Any> = {
  * handler processes a request, and resolves lid-based refs to real
  * identifiers.
  *
+ * A `lid` is scoped to its resource **type** (JSON:API 1.1: a `lid` uniquely
+ * identifies a resource "by type" locally within the document), so the map is
+ * keyed by `(type, lid)`: the same `lid` string may name an article and a
+ * person in one request, and a ref resolves only against its own type.
+ *
  * Resolution throws {@link UnknownLidError} for lids no earlier operation
  * assigned — convert it to your 4xx error of choice with `Effect.try`.
  *
@@ -133,10 +138,10 @@ export type ResolvedLinkage<Res extends Any> = {
  * @category models
  */
 export interface LidMap {
-  /** Records the server-assigned id for a lid. */
-  readonly assign: (lid: string, id: string) => void;
-  /** The id assigned to a lid, or `Option.none()` when none was. */
-  readonly id: (lid: string) => Option.Option<string>;
+  /** Records the server-assigned id for a `(type, lid)` pair. */
+  readonly assign: (type: string, lid: string, id: string) => void;
+  /** The id assigned to a `(type, lid)` pair, or `Option.none()` when none was. */
+  readonly id: (type: string, lid: string) => Option.Option<string>;
   /**
    * Resolves a ref (id- or lid-based) to the resource's typed identifier.
    * Throws {@link UnknownLidError} for unassigned lids.
@@ -186,13 +191,13 @@ interface ResolvedRef {
  * const lids = Lid.make()
  *
  * // record the server-assigned id of a resource created with a lid
- * lids.assign("a1", "42")
+ * lids.assign("articles", "a1", "42")
  *
  * // resolve a later lid-based ref to a typed identifier
  * const id = lids.identifier(Article, { type: "articles", lid: "a1" }) // { type: "articles", id: "42" }
  *
  * // resolve lid-based identifiers inside relationship linkage
- * lids.assign("c1", "100")
+ * lids.assign("comments", "c1", "100")
  * const linkage = lids.resolveLinkage(Article, {
  *   comments: { data: [{ type: "comments", lid: "c1" }] }
  * })
@@ -202,13 +207,19 @@ interface ResolvedRef {
  * @category constructors
  */
 export const make = (): LidMap => {
-  const ids = MutableHashMap.empty<string, string>();
+  // Keyed by type, then lid: a lid is unique by type, not across types.
+  const byType = MutableHashMap.empty<string, MutableHashMap<string, string>>();
+  const assignedId = (type: string, lid: string): Option.Option<string> =>
+    Option.flatMap(MutableHashMap.get(byType, type), (ids) => MutableHashMap.get(ids, lid));
 
   const resolveRef = (ref: RefValue): ResolvedRef => {
     if ("id" in ref) return ref;
-    const id = Option.getOrUndefined(MutableHashMap.get(ids, ref.lid));
-    if (id === undefined) throw new UnknownLidError(ref.lid);
-    return { type: ref.type, id };
+    return Option.match(assignedId(ref.type, ref.lid), {
+      onNone: () => {
+        throw new UnknownLidError(ref.lid);
+      },
+      onSome: (id) => ({ type: ref.type, id }),
+    });
   };
 
   // `_resource` only pins down the return type.
@@ -247,10 +258,14 @@ export const make = (): LidMap => {
   }
 
   return {
-    assign: (lid, id) => {
+    assign: (type, lid, id) => {
+      const ids =
+        Option.getOrUndefined(MutableHashMap.get(byType, type)) ??
+        MutableHashMap.empty<string, string>();
       MutableHashMap.set(ids, lid, id);
+      MutableHashMap.set(byType, type, ids);
     },
-    id: (lid) => MutableHashMap.get(ids, lid),
+    id: assignedId,
     identifier: (resource, ref) => {
       if (ref.type !== resource.type) {
         throw declarationError(

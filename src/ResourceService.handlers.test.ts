@@ -37,6 +37,7 @@ const article = (id: string, title: string, published: boolean) =>
 
 const articles = ResourceService.memory(Article, {
   notFound: (id) => new ArticleNotFound({ id }),
+  conflict: (id) => new ApiError.DuplicateId({ id }),
   initial: [article("1", "Hello", false), article("2", "World", false)],
 });
 

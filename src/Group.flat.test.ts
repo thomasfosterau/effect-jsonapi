@@ -350,8 +350,10 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
     });
     Arr.forEach(["get", "create", "update"], (name) => {
       const success = successOf(group, name);
-      expect(decode(success)({ data: kit({ totalCount: 2 }) })).toBeDefined();
-      expect(() => decode(success)({ data: kit({ totalCount: "2" }) })).toThrow();
+      expect(
+        decode(success)({ data: kit({ totalCount: 2 }) }).data.relationships.parts.meta,
+      ).toMatchObject({ totalCount: 2 });
+      expect(() => decode(success)({ data: kit({ totalCount: "2" }) })).toThrow(/totalCount/);
     });
     const list = successOf(group, "list");
     const page = (meta: Schema.Json) => ({
@@ -359,15 +361,17 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
       links: { first: "/kits", last: "/kits", prev: null, next: null, self: "/kits" },
       meta: { totalCount: 1 },
     });
-    expect(decode(list)(page({ totalCount: 2 }))).toBeDefined();
-    expect(() => decode(list)(page({ totalCount: "2" }))).toThrow();
+    expect(decode(list)(page({ totalCount: 2 })).data[0].relationships.parts.meta).toMatchObject({
+      totalCount: 2,
+    });
+    expect(() => decode(list)(page({ totalCount: "2" }))).toThrow(/totalCount/);
   });
 
   it("does the same for a read-only group, and leaves the meta open without it", () => {
     const narrowed = Group.flatReadOnly({ resource: Kit, list: ListWidgets, toManyMeta: Count });
     expect(() =>
       decode(successOf(narrowed.group, "get"))({ data: kit({ totalCount: "2" }) }),
-    ).toThrow();
+    ).toThrow(/totalCount/);
     const open = Group.flatReadOnly({ resource: Kit, list: ListWidgets });
     expect(decode(successOf(open.group, "get"))({ data: kit({ totalCount: "2" }) })).toBeDefined();
   });

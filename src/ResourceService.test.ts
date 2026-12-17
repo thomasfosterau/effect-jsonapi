@@ -77,10 +77,12 @@ const article = (id: string, title: string, rank: number, author: string) =>
 const serve = () => {
   const peopleService = ResourceService.memory(Person, {
     notFound: (id) => new PersonNotFound({ id }),
+    conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: people,
   });
   const tagService = ResourceService.memory(Tag, {
     notFound: (id) => new ArticleNotFound({ id }),
+    conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: tags,
   });
   const app = Layer.unwrap(
@@ -95,6 +97,7 @@ const serve = () => {
             Article,
             ResourceService.memory(Article, {
               notFound: (id) => new ArticleNotFound({ id }),
+              conflict: (id) => new ApiError.DuplicateId({ id }),
               initial: [
                 article("1", "Bravo", 2, "1"),
                 article("2", "Alpha", 1, "2"),
@@ -273,10 +276,12 @@ describe("ResourceService.layer", () => {
 const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApiConfig.strict) {
   const peopleLive = yield* ResourceService.memory(Person, {
     notFound: (id) => new PersonNotFound({ id }),
+    conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: people,
   });
   const tagLive = yield* ResourceService.memory(Tag, {
     notFound: (id) => new ArticleNotFound({ id }),
+    conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: tags,
   });
   return Layer.mergeAll(
@@ -286,6 +291,7 @@ const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApi
       Article,
       ResourceService.memory(Article, {
         notFound: (id) => new ArticleNotFound({ id }),
+        conflict: (id) => new ApiError.DuplicateId({ id }),
         initial: [article("1", "Bravo", 2, "1"), article("2", "Alpha", 1, "2")],
       }),
       {
@@ -352,5 +358,162 @@ describe("ResourceService.layer under the conformance kit", () => {
       ),
       (failed) => expect(failed).toEqual([]),
     ),
+  );
+});
+
+describe("create with a client-generated id", () => {
+  const ClientArticle = Resource("articles", {
+    clientId: "optional",
+    attributes: { title: Schema.NonEmptyString, rank: Schema.Int },
+  });
+  const clientIdApi = HttpApi.make("client-id").add(
+    Group.make(
+      ClientArticle,
+      Endpoint.create(ClientArticle, {
+        clientId: "optional",
+        error: [ArticleNotFound, ApiError.DuplicateId],
+      }),
+    ),
+  );
+
+  const serveClientIds = () => {
+    const app = Layer.unwrap(
+      Effect.map(
+        ResourceService.memory(ClientArticle, {
+          notFound: (id) => new ArticleNotFound({ id }),
+          conflict: (id) => new ApiError.DuplicateId({ id }),
+          initial: [
+            ClientArticle.make({
+              id: ClientArticle.Id.make("1"),
+              attributes: { title: "Bravo", rank: 2 },
+            }),
+            ClientArticle.make({
+              id: ClientArticle.Id.make("3"),
+              attributes: { title: "Charlie", rank: 3 },
+            }),
+          ],
+        }),
+        (service) =>
+          HttpApiBuilder.layer(clientIdApi).pipe(
+            Layer.provide(
+              ResourceService.layer(
+                clientIdApi,
+                "articles",
+                ClientArticle,
+                Effect.succeed(service),
+              ),
+            ),
+            Layer.provide(Middleware.layer),
+            Layer.provide(layerPlatform),
+          ),
+      ),
+    );
+    const { dispose, handler } = HttpRouter.toWebHandler(app);
+    onTestFinished(() => dispose());
+    return async (body: unknown) => {
+      const response = await handler(
+        new Request("http://localhost/articles", {
+          method: "POST",
+          headers: { accept: MEDIA_TYPE, "content-type": MEDIA_TYPE },
+          body: stringify(body),
+        }),
+      );
+      return {
+        status: response.status,
+        location: response.headers.get("location"),
+        body: await response.json(),
+      };
+    };
+  };
+
+  it("answers 409 naming /data/id for an id that already exists, without overwriting", async () => {
+    const post = serveClientIds();
+    const conflict = await post({
+      data: { type: "articles", id: "1", attributes: { title: "Hijack", rank: 9 } },
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.errors[0]).toMatchObject({
+      code: "duplicate_id",
+      source: { pointer: "/data/id" },
+    });
+  });
+
+  it("never assigns a server id that collides with a stored one", async () => {
+    const post = serveClientIds();
+    // Initial ids are "1" and "3": the counter must skip past both, not
+    // regenerate "3" (the old counter started at initial.length and would).
+    const created = await post({
+      data: { type: "articles", attributes: { title: "Delta", rank: 4 } },
+    });
+    expect(created.status).toBe(201);
+    expect(created.location).toBe("/articles/4");
+  });
+
+  it.effect("memory create fails with the conflict error and keeps the stored resource", () =>
+    Effect.gen(function* () {
+      const service = yield* ResourceService.memory(ClientArticle, {
+        notFound: (id) => new ArticleNotFound({ id }),
+        conflict: (id) => new ApiError.DuplicateId({ id }),
+        initial: [
+          ClientArticle.make({
+            id: ClientArticle.Id.make("1"),
+            attributes: { title: "Bravo", rank: 2 },
+          }),
+        ],
+      });
+      const exit = yield* Effect.exit(
+        service.create({
+          type: "articles",
+          id: ClientArticle.Id.make("1"),
+          attributes: { title: "Hijack", rank: 9 },
+        }),
+      );
+      expect(exit).toEqual(Exit.fail(new ApiError.DuplicateId({ id: "1" })));
+      const original = yield* service.find(ClientArticle.Id.make("1"), {});
+      expect(original.attributes).toEqual({ title: "Bravo", rank: 2 });
+    }),
+  );
+});
+
+describe("ResourceService.memory sort profile", () => {
+  const Note = Resource("notes", {
+    attributes: { text: Schema.optionalKey(Schema.NullOr(Schema.String)) },
+  });
+  const serveNotes = (initial: ReadonlyArray<ResourceService.ValueOf<typeof Note>>) =>
+    ResourceService.memory(Note, {
+      notFound: (id) => new ArticleNotFound({ id }),
+      conflict: (id) => new ApiError.DuplicateId({ id }),
+      initial,
+    });
+  const idsOf = (page: ResourceService.Page<ResourceService.ValueOf<typeof Note>>) =>
+    page.items.map((item) => item.id);
+
+  it.effect("orders NULLs last ascending and first descending, breaking ties by id", () =>
+    Effect.gen(function* () {
+      const service = yield* serveNotes([
+        Note.make({ id: Note.Id.make("1"), attributes: { text: "b" } }),
+        Note.make({ id: Note.Id.make("2"), attributes: {} }),
+        Note.make({ id: Note.Id.make("3"), attributes: { text: "a" } }),
+        Note.make({ id: Note.Id.make("4"), attributes: { text: null } }),
+      ]);
+      const asc = yield* service.list({ sort: [{ field: "text", direction: "asc" }] });
+      expect(idsOf(asc)).toEqual(["3", "1", "2", "4"]);
+      const desc = yield* service.list({ sort: [{ field: "text", direction: "desc" }] });
+      expect(idsOf(desc)).toEqual(["2", "4", "1", "3"]);
+    }),
+  );
+
+  it.effect("compares strings in code-point order, not UTF-16 code-unit order", () =>
+    Effect.gen(function* () {
+      const service = yield* serveNotes([
+        Note.make({ id: Note.Id.make("1"), attributes: { text: "😀" } }),
+        Note.make({ id: Note.Id.make("2"), attributes: { text: "é" } }),
+        Note.make({ id: Note.Id.make("3"), attributes: { text: "Z" } }),
+      ]);
+      const asc = yield* service.list({ sort: [{ field: "text", direction: "asc" }] });
+      // code points: "Z" (0x5A) < "é" (0xE9) < "😀" (0x1F600); UTF-16 code
+      // units would place "😀" (0xD83D…) before "é".
+      expect(idsOf(asc)).toEqual(["3", "2", "1"]);
+    }),
   );
 });

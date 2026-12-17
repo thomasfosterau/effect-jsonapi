@@ -28,6 +28,7 @@ import * as SqlService from "./SqlService.js";
 const Person = Resource("people", { attributes: { name: Schema.NonEmptyString } });
 const Tag = Resource("tags", { attributes: { label: Schema.String } });
 const Article = Resource("articles", {
+  clientId: "optional",
   attributes: {
     title: Schema.NonEmptyString.annotate({ sqlColumn: "headline" }),
     rank: Schema.Int,
@@ -48,7 +49,7 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 const Api = HttpApi.make("blog")
   .add(
     Group.resource(Article, {
-      error: [NotFound],
+      error: [NotFound, ApiError.DuplicateId],
       page: Query.Page.Offset,
       endpoints: { list: { filter: { author: Schema.optionalKey(Schema.String) } } },
     }),
@@ -62,6 +63,7 @@ const Api = HttpApi.make("blog")
   );
 
 const notFound = (id: string) => new NotFound({ id });
+const conflict = (id: string) => new ApiError.DuplicateId({ id });
 const at = (input: string): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
 // A fresh in-memory database with the blog's schema and rows.
@@ -93,10 +95,11 @@ const services = Effect.fn("services")(function* () {
   const articles = yield* SqlService.make(Article, {
     table: "articles",
     notFound,
+    conflict,
     relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
   });
-  const people = yield* SqlService.make(Person, { table: "people", notFound });
-  const tags = yield* SqlService.make(Tag, { table: "tags", notFound });
+  const people = yield* SqlService.make(Person, { table: "people", notFound, conflict });
+  const tags = yield* SqlService.make(Tag, { table: "tags", notFound, conflict });
   return { articles, people, tags };
 });
 
@@ -168,6 +171,7 @@ describe("SqlService.make", () => {
       const articles = yield* SqlService.make(Article, {
         table: "articles",
         notFound,
+        conflict,
         relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
         maxPageSize: 2,
       });
@@ -188,6 +192,7 @@ describe("SqlService.make", () => {
       const lifted = yield* SqlService.make(Person, {
         table: "people",
         notFound,
+        conflict,
         maxPageSize: Infinity,
       });
       expect(ids(yield* lifted.list({}))).toEqual(["1", "2"]);
@@ -241,6 +246,63 @@ describe("SqlService.make", () => {
         articles.list({ sort, pagination: cursor({ after: Option.some("99") }) }),
       );
       expect(stale).toBeInstanceOf(CursorPagination.InvalidCursor);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("walks a cursor page over a NULL sort column without dropping rows", () =>
+    Effect.gen(function* () {
+      const articles = yield* SqlService.make<
+        typeof Article,
+        NotFound | CursorPagination.InvalidCursor
+      >(Article, {
+        table: "articles",
+        notFound,
+        conflict,
+        invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
+        relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
+      });
+      const sort = [{ field: "published", direction: "asc" as const }];
+      const cursor = (page: Partial<Pagination.CursorPage>): Pagination.CursorPage => ({
+        size: 2,
+        after: Option.none(),
+        before: Option.none(),
+        order: Option.none(),
+        ...page,
+      });
+      // NULLS LAST ascending: Bravo (published set), then the NULLs by id.
+      const first = yield* articles.list({ sort, pagination: cursor({}) });
+      expect(ids(first)).toEqual(["1", "2"]);
+      // A cursor on a NULL row must still reach the rows after it.
+      const next = yield* articles.list({ sort, pagination: cursor({ after: Option.some("2") }) });
+      expect(ids(next)).toEqual(["3"]);
+      const back = yield* articles.list({ sort, pagination: cursor({ before: Option.some("3") }) });
+      expect(ids(back)).toEqual(["1", "2"]);
+      // Descending pins NULLS FIRST: the NULL rows lead, by id.
+      const desc = yield* articles.list({
+        sort: [{ field: "published", direction: "desc" as const }],
+        pagination: cursor({}),
+      });
+      expect(ids(desc)).toEqual(["2", "3"]);
+      const afterNull = yield* articles.list({
+        sort: [{ field: "published", direction: "desc" as const }],
+        pagination: cursor({ after: Option.some("3"), size: 2 }),
+      });
+      expect(ids(afterNull)).toEqual(["1"]);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("serves an offset page with no limit (LIMIT -1 on SQLite)", () =>
+    Effect.gen(function* () {
+      const { articles } = yield* services();
+      // Through the strategy's resolved page: an offset with no limit.
+      const paged = yield* articles.list({
+        pagination: { offset: 1, limit: Option.none() } satisfies Pagination.OffsetPage,
+      });
+      expect(ids(paged)).toEqual(["2", "3"]);
+      expect(paged.total).toBe(3);
+      // And through bare page fields.
+      const bare = yield* articles.list({ page: { offset: 1 } });
+      expect(ids(bare)).toEqual(["2", "3"]);
     }).pipe(Effect.provide(database)),
   );
 
@@ -301,6 +363,7 @@ describe("SqlService.make", () => {
       const like = yield* SqlService.make(Article, {
         table: "articles",
         notFound,
+        conflict,
         relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
         operators: {
           like: (sql, column, value) => {
@@ -358,6 +421,23 @@ describe("SqlService.make", () => {
       expect(yield* Effect.flip(articles.find(Article.Id.make("4"), {}))).toEqual(notFound("4"));
       const sql = yield* SqlClient.SqlClient;
       expect(yield* sql`SELECT * FROM article_tags WHERE article_id = '4'`).toEqual([]);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("answers a duplicate client-generated id with the conflict failure, not a defect", () =>
+    Effect.gen(function* () {
+      const { articles } = yield* services();
+      const exit = yield* Effect.exit(
+        articles.create({
+          type: "articles",
+          id: Article.Id.make("1"),
+          attributes: { title: "Hijack", rank: 9 },
+        }),
+      );
+      // A typed 409 failure, not a SqlError defect (which would be a 500).
+      expect(exit).toEqual(Exit.fail(conflict("1")));
+      const original = yield* articles.find(Article.Id.make("1"), {});
+      expect(original.attributes.title).toBe("Bravo");
     }).pipe(Effect.provide(database)),
   );
 });

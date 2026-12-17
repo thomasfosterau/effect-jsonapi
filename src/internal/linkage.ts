@@ -25,6 +25,7 @@ import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import { assign } from "./define.js";
+import type * as Handlers from "../Handlers.js";
 
 /**
  * Every key reachable from `seeds`: the seeds themselves, then the keys
@@ -282,3 +283,14 @@ export const requestedFieldsets = (
     return fieldsets;
   });
 };
+
+/**
+ * The identifiers a linkage value carries: one for a to-one relationship's
+ * object, each of a to-many's array, none for `null`.
+ *
+ * @internal
+ */
+export const identifiersOf = (
+  linkage: Handlers.LinkageValue,
+): ReadonlyArray<Handlers.ResourceIdentifierValue> =>
+  P.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;

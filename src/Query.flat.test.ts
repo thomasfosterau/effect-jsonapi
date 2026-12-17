@@ -25,8 +25,10 @@ describe("IncludeList (the §7.1 include grammar, both spellings)", () => {
     expect(include(["election", "candidates"])).toEqual(["election", "candidates"]);
   });
 
-  it("splits the comma form, trimming whitespace and dropping empty segments", () => {
-    expect(include("election, candidates,,")).toEqual(["election", "candidates"]);
+  it("splits the comma form, dropping empty segments but not trimming whitespace", () => {
+    // The spec's grammar has no whitespace, so " candidates" is not
+    // "candidates" — the same segment `CommaSeparated` produces on an endpoint.
+    expect(include("election, candidates,,")).toEqual(["election", " candidates"]);
   });
 
   it("mixes the two spellings into one path list", () => {

@@ -30,8 +30,10 @@ import * as Handlers from "./Handlers.js";
 import { declaredKeys, orderPairs, type Pair } from "./internal/canonical.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
+import { identifiersOf } from "./internal/linkage.js";
 import { includeValues } from "./internal/vocabulary.js";
-import { EndpointPaging } from "./internal/pagination.js";
+import { EndpointPaging, windowOf } from "./internal/pagination.js";
+import { compareCodePoints } from "./internal/sortOrder.js";
 import { serviceFree } from "./internal/schemaExt.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
@@ -480,6 +482,7 @@ export type AuthorizeServices<O> = Effect.Services<PolicyEffects<O>>;
  *   Article,
  *   ResourceService.memory(Article, {
  *     notFound: (id) => new NotFound({ id }),
+ *     conflict: (id) => new ApiError.DuplicateId({ id }),
  *     initial: [
  *       Article.make({ id: Article.Id.make("1"), attributes: { title: "Out", published: true } }),
  *       Article.make({ id: Article.Id.make("2"), attributes: { title: "Draft", published: false } })
@@ -741,9 +744,6 @@ interface Request extends ErasedRequest {
 
 type Handler = (request: Request) => Erased;
 
-const identifiersOf = (linkage: Handlers.LinkageValue): ReadonlyArray<Identifier> =>
-  P.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;
-
 // An identifier a write carries, and its JSON pointer in the request document.
 type Pointed = readonly [identifier: Identifier, pointer: string];
 
@@ -763,12 +763,17 @@ const sameIdentifier =
   (right: Identifier): boolean =>
     left.type === right.type && left.id === right.id;
 
-// The resources the identifiers name, loaded through the targets, in order;
-// identifiers no target returns are left out.
-const loadAll = (
+// An identifier's lookup key in the loaded-resources index.
+const keyOf = (identifier: Identifier): string => `${identifier.type}:${identifier.id}`;
+
+// The resources the identifiers name, loaded through the targets, indexed
+// by `(type, id)` — the first load of an identifier wins, as a linear scan
+// would. Building the index once keeps matching an identifier a lookup
+// instead of a scan over every loaded row.
+const loadIndex = (
   identifiers: ReadonlyArray<Identifier>,
   targets: Handlers.IncludeTargets,
-): Erased<ReadonlyArray<Value>> =>
+): Erased<Map<string, Value>> =>
   Effect.map(
     Effect.forEach(
       Arr.dedupe(Arr.map(identifiers, (identifier) => identifier.type)),
@@ -791,11 +796,25 @@ const loadAll = (
       { concurrency: "unbounded" },
     ),
     (batches) => {
-      const loaded = Arr.flatten(batches);
-      return Arr.getSomes(
-        Arr.map(identifiers, (identifier) => Arr.findFirst(loaded, sameIdentifier(identifier))),
-      );
+      const index = new Map<string, Value>();
+      for (const value of Arr.flatten(batches)) {
+        const key = keyOf(value);
+        if (!index.has(key)) index.set(key, value);
+      }
+      return index;
     },
+  );
+
+// The resources the identifiers name, loaded through the targets, in order;
+// identifiers no target returns are left out.
+const loadAll = (
+  identifiers: ReadonlyArray<Identifier>,
+  targets: Handlers.IncludeTargets,
+): Erased<ReadonlyArray<Value>> =>
+  Effect.map(loadIndex(identifiers, targets), (index) =>
+    Arr.getSomes(
+      Arr.map(identifiers, (identifier) => Option.fromUndefinedOr(index.get(keyOf(identifier)))),
+    ),
   );
 
 const pathFor = (endpoint: HttpApiEndpoint.Top, id: string): string =>
@@ -817,6 +836,16 @@ const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery): Readon
 // A numeric bound of a decoded `page` member, by name.
 const bound = (query: ListQuery, key: string): Option.Option<number> =>
   Option.filter(Option.fromUndefinedOr(query.page?.[key]), P.isNumber);
+
+// The resolved pages of the `Pagination` strategies, recognised by shape:
+// the service is per resource, so `ListQuery.pagination` is untyped.
+const isCursorPage = (page: unknown): page is Pagination.CursorPage =>
+  P.hasProperty(page, "size") &&
+  P.isNumber(page.size) &&
+  P.hasProperty(page, "after") &&
+  Option.isOption(page.after) &&
+  P.hasProperty(page, "before") &&
+  Option.isOption(page.before);
 
 const member = (key: string, value: Option.Option<number>): R.ReadonlyRecord<string, number> =>
   Option.match(value, { onNone: () => ({}), onSome: (n) => ({ [key]: n }) });
@@ -971,16 +1000,13 @@ const missingChecked = <NE>(
     onSome: (missing) =>
       Arr.isReadonlyArrayNonEmpty(pointed)
         ? Effect.flatMap(
-            loadAll(
+            loadIndex(
               pointed.map(([identifier]) => identifier),
               targets,
             ),
-            (loaded) =>
+            (index) =>
               Option.match(
-                Arr.findFirst(
-                  pointed,
-                  ([identifier]) => !Arr.some(loaded, sameIdentifier(identifier)),
-                ),
+                Arr.findFirst(pointed, ([identifier]) => !index.has(keyOf(identifier))),
                 {
                   onNone: () => Effect.void,
                   onSome: ([identifier, pointer]) => Effect.fail(missing(identifier, pointer)),
@@ -1072,14 +1098,30 @@ const relationshipHandler = (
   const inline = Option.exists(descriptor, Relationship.isLinkable);
   const toOne = Option.exists(descriptor, Relationship.isToOne);
 
+  // Whether the request's `include` names the relationship or a path under
+  // it — the only case a linkage document's `included` needs the members.
+  const includeNames = (query: ListQuery): boolean => {
+    const paths = query.include;
+    if (P.isUndefined(paths)) return false;
+    const prefix = `${relationship}.`;
+    return Arr.some(paths, (path) => path === relationship || path.startsWith(prefix));
+  };
+
   // The relationship's linkage and members: inline from `find`, or one page
-  // of them from the service.
+  // of them from the service. The target loaders run only when the response
+  // uses the members — `related` always serves them, a linkage document only
+  // when `include` names the relationship — so a linkage-only request never
+  // touches them.
   // `query` is the request's, with the page the endpoint's strategy resolved.
   const page = (id: string, request: ListQuery) =>
     inline
       ? Effect.flatMap(service.find(id, {}), (value) => {
           const linkage = linkageOf(value, relationship);
-          return Effect.map(loadAll(identifiersOf(linkage), targets), (items) => ({
+          const members =
+            tag === "related" || includeNames(request)
+              ? loadAll(identifiersOf(linkage), targets)
+              : Effect.succeed([] as ReadonlyArray<Value>);
+          return Effect.map(members, (items) => ({
             linkage,
             items,
             served: Option.none<Page<unknown>>(),
@@ -1288,6 +1330,7 @@ const endpointHandler = (
  *
  * const articles = ResourceService.memory(Article, {
  *   notFound: (id) => new ArticleNotFound({ id }),
+ *   conflict: (id) => new ApiError.DuplicateId({ id }),
  *   initial: [Article.make({ id: Article.Id.make("1"), attributes: { title: "Hello" } })]
  * })
  *
@@ -1442,9 +1485,20 @@ const recording = (
 export interface MemoryOptions<Res extends Definition, E> {
   /** The failure for an id the store does not hold, e.g. the group's 404. */
   readonly notFound: (id: string) => E;
+  /**
+   * The failure for a create carrying a client-generated id the store already
+   * holds — JSON:API 1.1 requires 409 Conflict there — e.g.
+   * `(id) => new ApiError.DuplicateId({ id })`. A create never overwrites an
+   * existing resource.
+   */
+  readonly conflict: (id: string) => E;
   /** The resources the store starts with. */
   readonly initial?: ReadonlyArray<ValueOf<Res>>;
-  /** The id of a created resource. Defaults to a counter past the initial ids. */
+  /**
+   * The id of a created resource that carries none. Defaults to a counter
+   * advanced past every id the store holds, so a server-generated id never
+   * collides with an initial or client-generated one.
+   */
   readonly id?: () => string;
 }
 
@@ -1466,15 +1520,22 @@ const orderings = [
   ordered(P.isDate, Order.Date),
 ];
 
-// Orders attribute values of one kind (numbers, strings, booleans or dates);
-// an absent value sorts first, and values of different kinds tie.
-const compareValues: Order.Order<unknown> = (left, right) =>
-  P.isUndefined(left) || P.isUndefined(right)
-    ? Order.Boolean(!P.isUndefined(left), !P.isUndefined(right))
-    : Option.getOrElse(
-        Option.firstSomeOf(Arr.map(orderings, (compare) => compare(left, right))),
-        (): Ordering.Ordering => 0,
-      );
+// Orders attribute values as the sort profile defines (S-ORD-1…4): strings
+// in code-point order, and NULL or an absent value after every value
+// ascending (`Order.flip` on the term gives first descending). Values of
+// different kinds tie.
+const compareValues: Order.Order<unknown> = (left, right) => {
+  const leftNull = P.isNullish(left);
+  const rightNull = P.isNullish(right);
+  if (leftNull && rightNull) return 0;
+  if (leftNull) return 1;
+  if (rightNull) return -1;
+  if (P.isString(left) && P.isString(right)) return compareCodePoints(left, right);
+  return Option.getOrElse(
+    Option.firstSomeOf(Arr.map(orderings, (compare) => compare(left, right))),
+    (): Ordering.Ordering => 0,
+  );
+};
 
 // A created resource's default for a relationship its payload leaves out:
 // empty inline linkage, or the links of a paginated one.
@@ -1500,11 +1561,15 @@ const unsupported = (message: string) =>
 /**
  * An in-memory {@link Service}, for tests, examples and prototypes. `list`
  * answers a filter map by equality on an attribute or a to-one
- * relationship's id, sorts by attributes and pages by `page[offset]` /
- * `page[limit]` or `page[number]` / `page[size]`; a `Filter` grammar tree or
- * a cursor page is a defect. A relationship write is stored as given (pair
- * it with {@link LayerOptions.missingTarget} to refuse a missing target),
- * and a `Relationship.paginated` relationship is answered empty.
+ * relationship's id, sorts by attributes in the sort profile's order
+ * (code-point strings, NULLs last ascending, `id` as the tie-break) and
+ * pages by the strategy's resolved {@link ListQuery.pagination} page —
+ * offset, number or cursor — falling back to the bare `page[offset]` /
+ * `page[limit]` or `page[number]` / `page[size]` fields when the endpoint
+ * takes no strategy; a `Filter` grammar tree is a defect. A relationship
+ * write is stored as given (pair it with {@link LayerOptions.missingTarget}
+ * to refuse a missing target), and a `Relationship.paginated` relationship is
+ * answered empty.
  *
  * @since 0.24.0
  * @category constructors
@@ -1515,12 +1580,21 @@ export const memory = <Res extends Definition, E>(
 ): Effect.Effect<Complete<Res, E>> =>
   Effect.map(Ref.make<ReadonlyArray<Stored>>(options.initial ?? []), (store): Complete<Res, E> => {
     const counter = Ref.makeUnsafe((options.initial ?? []).length);
+    // The next counter id no stored resource holds: the counter alone can
+    // collide with an initial or client-generated id, so a collision advances
+    // it and tries again.
+    const nextFreshId = (): Effect.Effect<string> =>
+      Effect.flatMap(
+        Ref.updateAndGet(counter, (n) => n + 1),
+        (n) =>
+          Effect.flatMap(Ref.get(store), (values) =>
+            Arr.some(values, (value) => value.id === `${n}`)
+              ? nextFreshId()
+              : Effect.succeed(`${n}`),
+          ),
+      );
     const nextId = Option.match(Option.fromUndefinedOr(options.id), {
-      onNone: () =>
-        Effect.map(
-          Ref.updateAndGet(counter, (n) => n + 1),
-          (n) => `${n}`,
-        ),
+      onNone: nextFreshId,
       onSome: (id) => Effect.sync(id),
     });
     const read = (id: string): Effect.Effect<Stored, E> =>
@@ -1556,6 +1630,7 @@ export const memory = <Res extends Definition, E>(
               ),
             )
           : unsupported("answers only equality filter maps");
+    // The sort profile's order, with `id` as the final tie-break (S-ORD-4).
     const sorted = (values: ReadonlyArray<Stored>, sort: ListQuery["sort"]) =>
       Arr.sortBy(
         ...Arr.map(sort ?? [], (term) => {
@@ -1565,18 +1640,62 @@ export const memory = <Res extends Definition, E>(
           );
           return term.direction === "desc" ? Order.flip(ascending) : ascending;
         }),
+        Order.mapInput(Order.String, (value: Stored) => value.id),
       )(values);
-    const paged = (values: ReadonlyArray<Stored>, query: ListQuery) => {
-      if (Arr.some(R.values(query.page ?? {}), P.isString)) {
+    // One page of `values` (already sorted): the strategy's resolved page
+    // when the endpoint takes one, else the bare `page` fields. A cursor
+    // page also reports `served`, which the strategy's links are built from.
+    const paged = (
+      values: ReadonlyArray<Stored>,
+      query: ListQuery,
+    ): Effect.Effect<{ readonly items: ReadonlyArray<Stored>; readonly served?: unknown }> => {
+      const resolved = query.pagination;
+      if (isCursorPage(resolved)) {
+        const after = Option.getOrUndefined(resolved.after);
+        const before = Option.getOrUndefined(resolved.before);
+        const indexOf = (id: string) =>
+          Option.getOrElse(
+            Arr.findFirstIndex(values, (value) => value.id === id),
+            () => -1,
+          );
+        let start = 0;
+        let end = resolved.size;
+        if (after !== undefined) {
+          const index = indexOf(after);
+          if (index === -1) {
+            return unsupported(`was given the cursor "${after}", which names no resource`);
+          }
+          start = index + 1;
+          end = start + resolved.size;
+        } else if (before !== undefined) {
+          const index = indexOf(before);
+          if (index === -1) {
+            return unsupported(`was given the cursor "${before}", which names no resource`);
+          }
+          end = index;
+          start = Math.max(0, end - resolved.size);
+        }
+        const items = values.slice(start, end);
+        return Effect.succeed({
+          items,
+          served: {
+            first: Option.map(Arr.head(items), (item) => item.id),
+            last: Option.map(Arr.last(items), (item) => item.id),
+            hasPrev: Option.some(start > 0),
+            hasNext: Option.some(end < values.length),
+            total: values.length,
+          },
+        });
+      }
+      if (P.isUndefined(resolved) && Arr.some(R.values(query.page ?? {}), P.isString)) {
         return unsupported("answers only numeric pages");
       }
-      const at = (key: string, fallback: number) =>
-        Option.getOrElse(bound(query, key), () => fallback);
-      const numbered = Option.isSome(bound(query, "number")) || Option.isSome(bound(query, "size"));
-      const size = at("size", values.length);
-      const offset = numbered ? (at("number", 1) - 1) * size : at("offset", 0);
-      const limit = numbered ? size : at("limit", values.length);
-      return Effect.succeed(values.slice(offset, offset + limit));
+      // One shared helper derives the window, so the two backends cannot
+      // drift.
+      const bounds = windowOf(query);
+      const offset = Option.getOrElse(bounds.offset, () => 0);
+      const limit = Option.getOrElse(bounds.limit, () => values.length);
+      return Effect.succeed({ items: values.slice(offset, offset + limit) });
     };
     const setLinkage = (id: string, name: string, data: Handlers.LinkageValue) =>
       Effect.flatMap(read(id), (value) =>
@@ -1593,9 +1712,10 @@ export const memory = <Res extends Definition, E>(
         Effect.flatMap(Ref.get(store), (values) =>
           Effect.flatMap(filtered(values, query.filter), (matching) => {
             const ordered = sorted(matching, query.sort);
-            return Effect.map(paged(ordered, query), (items) => ({
+            return Effect.map(paged(ordered, query), ({ items, served }) => ({
               items,
               total: ordered.length,
+              ...definedMember("served", served),
             }));
           }),
         ),
@@ -1605,21 +1725,27 @@ export const memory = <Res extends Definition, E>(
             onNone: () => nextId,
             onSome: Effect.succeed,
           }),
-          (id) => {
-            const stored: Stored = {
-              type: resource.type,
-              id,
-              attributes: R.filter(data.attributes ?? {}, P.isNotUndefined),
-              relationships: R.getSomes(
-                R.map(resource.relationships, (descriptor, name) =>
-                  Option.orElse(Option.fromUndefinedOr(data.relationships?.[name]), () =>
-                    defaultRelationship(resource.type, id, name, descriptor),
+          (id) =>
+            Effect.flatMap(Ref.get(store), (values) => {
+              // A create with an id the store already holds is a conflict,
+              // never an overwrite (JSON:API 1.1: 409).
+              if (Arr.some(values, (value) => value.id === id)) {
+                return Effect.fail(options.conflict(id));
+              }
+              const stored: Stored = {
+                type: resource.type,
+                id,
+                attributes: R.filter(data.attributes ?? {}, P.isNotUndefined),
+                relationships: R.getSomes(
+                  R.map(resource.relationships, (descriptor, name) =>
+                    Option.orElse(Option.fromUndefinedOr(data.relationships?.[name]), () =>
+                      defaultRelationship(resource.type, id, name, descriptor),
+                    ),
                   ),
                 ),
-              ),
-            };
-            return Effect.as(write(stored), stored);
-          },
+              };
+              return Effect.as(write(stored), stored);
+            }),
         ),
       update: (id, data) =>
         Effect.flatMap(read(id), (value) => {
@@ -1801,6 +1927,16 @@ const unknownLid = (index: number, lid: string) =>
     detail: `Operation ${index} references lid "${lid}", which no earlier operation in the request created`,
   });
 
+// 400: two `add` operations in one request created resources of the same
+// type under the same `lid`. A `lid` is unique by type within the document.
+class DuplicateLid extends ApiError.make<DuplicateLid>()("DuplicateLid", {
+  status: 400,
+  fields: { index: Schema.Number, lid: Schema.String },
+  detail: (e) =>
+    `Operation ${e.index} creates a resource with lid "${e.lid}", which an earlier operation in the request already created for this type`,
+  source: (e) => ({ pointer: `${Atomic.operationPointer(e.index)}/data/lid` }),
+}) {}
+
 // The handler of an atomic operations endpoint over the given writes.
 const operationsHandler = (
   endpoint: HttpApiEndpoint.Top,
@@ -1821,13 +1957,24 @@ const operationsHandler = (
       ),
     );
   return ({ payload }: { readonly payload: unknown }): Erased => {
-    // The ids the request's `add` operations assigned, by lid.
-    const lids = MutableHashMap.empty<string, string>();
+    // The ids the request's `add` operations assigned, keyed by type then
+    // lid: a `lid` uniquely identifies a resource *by type* within the
+    // document, so the same lid string may name one article and one person.
+    const lids = MutableHashMap.empty<string, MutableHashMap<string, string>>();
+    const assignedId = (type: string, lid: string) =>
+      Option.flatMap(MutableHashMap.get(lids, type), (ids) => MutableHashMap.get(ids, lid));
+    const assignLid = (type: string, lid: string, id: string) => {
+      const ids =
+        Option.getOrUndefined(MutableHashMap.get(lids, type)) ??
+        MutableHashMap.empty<string, string>();
+      MutableHashMap.set(ids, lid, id);
+      MutableHashMap.set(lids, type, ids);
+    };
     const idOf = (index: number, ref: ErasedRef): Effect.Effect<string, ApiError.BadRequest> =>
       ref.id !== undefined
         ? Effect.succeed(ref.id)
         : Option.match(
-            Option.flatMap(Option.fromUndefinedOr(ref.lid), (lid) => MutableHashMap.get(lids, lid)),
+            Option.flatMap(Option.fromUndefinedOr(ref.lid), (lid) => assignedId(ref.type, lid)),
             {
               onNone: () => Effect.fail(unknownLid(index, ref.lid ?? "")),
               onSome: Effect.succeed,
@@ -1931,10 +2078,18 @@ const operationsHandler = (
           onNone: () => missing(index, "create", data.type),
           onSome: (create) =>
             Effect.gen(function* () {
+              // A `(type, lid)` pair already assigned in this request is a
+              // client bug: the later `add` must not silently re-point it.
+              if (lid !== undefined) {
+                yield* Option.match(assignedId(data.type, lid), {
+                  onSome: () => Effect.fail(new DuplicateLid({ index, lid })),
+                  onNone: () => Effect.void,
+                });
+              }
               const resolved: WriteData = { ...rest, ...(yield* relationshipsOf(index, data)) };
               yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
               const value = yield* create(resolved);
-              if (lid !== undefined) MutableHashMap.set(lids, lid, value.id);
+              if (lid !== undefined) assignLid(data.type, lid, value.id);
               return { data: value };
             }),
         });
@@ -2020,7 +2175,10 @@ const operationsHandler = (
  * >()("Articles") {}
  * const ArticlesLive = Layer.effect(
  *   Articles,
- *   ResourceService.memory(Article, { notFound: (id) => new ArticleNotFound({ id }) })
+ *   ResourceService.memory(Article, {
+ *     notFound: (id) => new ArticleNotFound({ id }),
+ *     conflict: (id) => new ApiError.DuplicateId({ id })
+ *   })
  * )
  *
  * const ApiLive = HttpApiBuilder.layer(Api).pipe(

@@ -830,9 +830,11 @@ export function Include(
  *
  * Decodes either wire spelling — the comma form (`"a,b"`) or the
  * repeated-key form (`["a", "b"]`, `UrlParams.toRecord`'s shape for a
- * repeated key) and any mix — trimming incidental whitespace and dropping
- * empty segments; encoding is the identity on the array (the client always
- * sends one, and `UrlParams` expands it to repeated keys).
+ * repeated key) and any mix — dropping empty segments. Segments are not
+ * trimmed: the spec's grammar has no whitespace, so `?include=a, b` is a 400
+ * here exactly as it is through `CommaSeparated`, the codec an endpoint's
+ * `include` actually uses. Encoding is the identity on the array (the
+ * client always sends one, and `UrlParams` expands it to repeated keys).
  *
  * Prefer {@link Include} where the endpoint's legal set is known at
  * schema-build time: it rejects an unknown path with the same
@@ -844,7 +846,7 @@ export function Include(
  * import { Query } from "@thomasfosterau/effect-jsonapi"
  *
  * const decode = Schema.decodeUnknownSync(Query.IncludeList)
- * console.log(decode("author, comments,,"), decode(["author", "comments.author"]))
+ * console.log(decode("author,comments,,"), decode(["author", "comments.author"]))
  * // → [ "author", "comments" ] [ "author", "comments.author" ]
  * ```
  *
@@ -860,10 +862,7 @@ export const IncludeList: Schema.decodeTo<
     SchemaTransformation.transform<ReadonlyArray<string>, string | ReadonlyArray<string>>({
       decode: (value) =>
         (P.isString(value) ? [value] : value).flatMap((occurrence) =>
-          occurrence
-            .split(",")
-            .map((path) => path.trim())
-            .filter((path) => path !== ""),
+          occurrence.split(",").filter((path) => path !== ""),
         ),
       encode: (value) => value,
     }),

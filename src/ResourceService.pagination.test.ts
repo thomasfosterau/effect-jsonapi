@@ -149,3 +149,61 @@ describe("ResourceService.layer over an offset strategy", () => {
     expect(body.links.next).toBe("/articles?page[offset]=2&page[limit]=2");
   });
 });
+
+describe("ResourceService.memory over the strategies", () => {
+  const serveMemory = (page: "cursor" | "offset") => {
+    const Api = HttpApi.make("blog").add(
+      Group.resource(Article, {
+        error: [NotFound],
+        page:
+          page === "cursor"
+            ? Pagination.cursor({ defaultSize: 2, maxSize: 3 })
+            : Pagination.offset({ defaultLimit: 2 }),
+        endpoints: { create: false, update: false, delete: false },
+      }),
+    );
+    const app = HttpApiBuilder.layer(Api).pipe(
+      Layer.provide(
+        ResourceService.layer(
+          Api,
+          "articles",
+          Article,
+          ResourceService.memory(Article, {
+            notFound: (id) => new NotFound({ id }),
+            conflict: (id) => new ApiError.DuplicateId({ id }),
+            initial: articles,
+          }),
+        ),
+      ),
+      Layer.provide(Middleware.layer),
+      Layer.provide(layerPlatform),
+    );
+    const { dispose, handler } = HttpRouter.toWebHandler(app);
+    onTestFinished(() => dispose());
+    return async (path: string) => {
+      const response = await handler(
+        new Request(`http://localhost${path}`, { headers: { accept: MEDIA_TYPE } }),
+      );
+      return { status: response.status, body: await response.json() };
+    };
+  };
+
+  it("pages by the strategy's resolved default, so the items agree with the links", async () => {
+    const request = serveMemory("offset");
+    const first = await request("/articles");
+    expect(first.body.data.map((item: { readonly id: string }) => item.id)).toEqual(["1", "2"]);
+    expect(first.body.links.next).toBe("/articles?page[offset]=2&page[limit]=2");
+    const second = await request("/articles?page[offset]=2&page[limit]=2");
+    expect(second.body.data.map((item: { readonly id: string }) => item.id)).toEqual(["3", "4"]);
+  });
+
+  it("pages by cursor over the sorted collection", async () => {
+    const request = serveMemory("cursor");
+    const first = await request("/articles");
+    expect(first.body.data.map((item: { readonly id: string }) => item.id)).toEqual(["1", "2"]);
+    const second = await request("/articles?page[size]=2&page[after]=2");
+    expect(second.body.data.map((item: { readonly id: string }) => item.id)).toEqual(["3", "4"]);
+    const back = await request("/articles?page[size]=2&page[before]=3");
+    expect(back.body.data.map((item: { readonly id: string }) => item.id)).toEqual(["1", "2"]);
+  });
+});

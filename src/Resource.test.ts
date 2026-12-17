@@ -2036,9 +2036,9 @@ describe("Resource.annotate / Resource.annotations", () => {
 
     const annotated = annotate(Base, { [Table]: "widgets_v2" });
     expect(annotated.type).toBe("widgets");
-    expect(annotated.Id).toBeDefined();
-    expect(annotated.identifier).toBeDefined();
-    expect(annotated.localIdentifier).toBeDefined();
+    expect(Schema.decodeUnknownSync(annotated.Id)("1")).toBe("1");
+    expect(Schema.is(annotated.identifier)({ type: "widgets", id: "1" })).toBe(true);
+    expect(Schema.is(annotated.localIdentifier)({ type: "widgets", lid: "a1" })).toBe(true);
     expect(R.keys(annotated.declaredAttributes)).toEqual(["name"]);
     expect(R.keys(annotated.createPayload.fields)).toEqual(["data"]);
     expect(R.keys(annotated.updatePayload.fields)).toEqual(["data"]);

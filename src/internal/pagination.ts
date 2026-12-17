@@ -1,5 +1,7 @@
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
+import * as R from "effect/Record";
 import type * as Schema from "effect/Schema";
 
 // The parts of a `Pagination.Strategy` the query and endpoint derivations
@@ -67,3 +69,65 @@ export class EndpointPaging extends Context.Service<EndpointPaging, Option.Optio
 /** The {@link EndpointPaging} annotation of a `page` option. */
 export const pagingOf = (page?: PageOption): Option.Option<PageStrategy> =>
   Option.filter(Option.fromUndefinedOr(page), isPageStrategy);
+
+// ---------------------------------------------------------------------------
+// The offset/limit window of a list query
+// ---------------------------------------------------------------------------
+
+// The resolved pages of the `Pagination` strategies, recognised by shape:
+// a service is per resource, so a list query's `pagination` is untyped.
+const isOffsetPage = (
+  page: unknown,
+): page is { readonly offset: number; readonly limit: Option.Option<number> } =>
+  P.hasProperty(page, "offset") &&
+  P.isNumber(page.offset) &&
+  P.hasProperty(page, "limit") &&
+  Option.isOption(page.limit);
+const isNumberPage = (
+  page: unknown,
+): page is { readonly number: number; readonly size: Option.Option<number> } =>
+  P.hasProperty(page, "number") &&
+  P.isNumber(page.number) &&
+  P.hasProperty(page, "size") &&
+  Option.isOption(page.size);
+
+/**
+ * The offset/limit window a list query resolves to: the strategy's resolved
+ * `pagination` page when the endpoint takes one, else the bare `page` fields
+ * (`page[offset]` / `page[limit]`, or `page[number]` / `page[size]`).
+ *
+ * @internal
+ */
+export interface Window {
+  readonly offset: Option.Option<number>;
+  readonly limit: Option.Option<number>;
+}
+
+/**
+ * @internal
+ */
+export const windowOf = (query: {
+  readonly page?: R.ReadonlyRecord<string, string | number>;
+  readonly pagination?: unknown;
+}): Window => {
+  const resolved = query.pagination;
+  if (isOffsetPage(resolved)) {
+    return { offset: Option.some(resolved.offset), limit: resolved.limit };
+  }
+  if (isNumberPage(resolved)) {
+    return {
+      offset: Option.map(resolved.size, (size) => (resolved.number - 1) * size),
+      limit: resolved.size,
+    };
+  }
+  const at = (key: string) => Option.filter(Option.fromUndefinedOr(query.page?.[key]), P.isNumber);
+  return Option.isSome(at("number")) || Option.isSome(at("size"))
+    ? {
+        limit: at("size"),
+        offset: Option.map(
+          at("size"),
+          (size) => (Option.getOrElse(at("number"), () => 1) - 1) * size,
+        ),
+      }
+    : { limit: at("limit"), offset: at("offset") };
+};
