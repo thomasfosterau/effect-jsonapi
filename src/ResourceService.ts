@@ -1867,10 +1867,16 @@ export interface OperationsLayerOptions<
    * succeed or fail together, and only the application's store can roll
    * back. Without it the operations run in order and those before a failed
    * one stay applied.
+   *
+   * The added error `TE` and requirement `TR` are inferred from the function
+   * (a generic `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E | TE, R | TR>`
+   * like `Transaction.atomically` assigns to the erased parameter, so no
+   * type arguments need naming). `TE` must be one of the operations
+   * endpoint's declared errors.
    */
-  readonly transaction?: <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | TE, R | TR>;
+  readonly transaction?: (
+    effect: Effect.Effect<never, never, never>,
+  ) => Effect.Effect<unknown, TE, TR>;
   /**
    * The loaders for the types an operation's linkage names, keyed by type,
    * as {@link LayerOptions.include} takes them; every resource a
@@ -2111,7 +2117,10 @@ const operationsHandler = (
       );
     }
     const run = Effect.forEach(payload["atomic:operations"], apply, { concurrency: 1 });
-    const transaction = options.transaction ?? ((effect) => effect);
+    const transaction = (options.transaction ??
+      ((effect: Effect.Effect<unknown, unknown, unknown>) => effect)) as <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     return Effect.map(transaction(run), (entries) =>
       onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
         ? undefined
