@@ -120,6 +120,7 @@ import { ErrorDocument as ErrorDocumentSchema, ErrorObject } from "./Document.js
 import type { Pair } from "./internal/canonical.js";
 import { serialise, withPagePairs } from "./internal/canonical.js";
 import { baseMediaType, MEDIA_TYPE, mediaTypeWith } from "./internal/media.js";
+import { HEADER } from "./internal/methodOverride.js";
 import type { NegotiationOptions as ServerNegotiationOptions } from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import type {
@@ -493,6 +494,16 @@ export interface MakeOptions extends NegotiationOptions {
    * @since 0.16.0
    */
   readonly decodeErrors?: boolean;
+  /**
+   * Send a `PATCH` as a `POST` carrying `X-HTTP-Method-Override: PATCH`, for a
+   * server or proxy that refuses the method — the client's half of the
+   * [jsonapi.org recommendation](https://jsonapi.org/recommendations/#supporting-clients-lacking-patch),
+   * whose server half is `Middleware.layerMethodOverride`. Only `PATCH` is
+   * rewritten, and no other request changes.
+   *
+   * @since 0.30.0
+   */
+  readonly methodOverride?: boolean;
 }
 
 /**
@@ -527,13 +538,28 @@ const responseTransform = (options?: WithOptions): MakeOptions["transformRespons
     : transformResponse;
 };
 
+// The client's half of the override: a `PATCH` travels as a `POST` naming the
+// method it means, which is the request a server with
+// `Middleware.layerMethodOverride` routes back to the `PATCH` endpoint.
+const sentAsPost = (
+  request: HttpClientRequest.HttpClientRequest,
+): HttpClientRequest.HttpClientRequest =>
+  request.method === "PATCH"
+    ? HttpClientRequest.setHeader(HttpClientRequest.setMethod(request, "POST"), HEADER, "PATCH")
+    : request;
+
 // The JSON:API negotiation, then redirects: a family's address answers 308
 // to the member's (`Handlers.redirect`), and following it makes the hop
 // transparent on any transport.
 const negotiated = <E, R>(
   client: HttpClient.HttpClient.With<E, R>,
-  options?: NegotiationOptions,
-): HttpClient.HttpClient.With<E, R> => HttpClient.followRedirects(transformWith(options)(client));
+  options?: WithOptions,
+): HttpClient.HttpClient.With<E, R> =>
+  HttpClient.followRedirects(
+    transformWith(options)(
+      options?.methodOverride === true ? HttpClient.mapRequest(client, sentAsPost) : client,
+    ),
+  );
 
 /**
  * Derives a typed client for a JSON:API `HttpApi` that can talk to a server

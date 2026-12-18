@@ -122,6 +122,7 @@ import {
   varyAccept,
 } from "./internal/media.js";
 import { CLIENT_ID_UNSUPPORTED, refusedClientIdPointer } from "./internal/refusedClientId.js";
+import { HEADER } from "./internal/methodOverride.js";
 import {
   conflictingId,
   conflictingType,
@@ -1961,6 +1962,108 @@ export const layerCreatedLocation: Layer.Layer<CreatedLocation> = Layer.succeed(
   CreatedLocation,
   (httpEffect) => Effect.map(httpEffect, withCreatedLocation),
 );
+
+/**
+ * Options for {@link layerMethodOverride}.
+ *
+ * @since 0.30.0
+ * @category models
+ */
+export interface MethodOverrideOptions {
+  /**
+   * The methods a `POST` may name in `X-HTTP-Method-Override`, compared
+   * case-insensitively. A `POST` naming anything else is routed as the `POST`
+   * it is.
+   */
+  readonly allow: ReadonlyArray<string>;
+}
+
+// `method` is a getter over the transport request, so a view naming another
+// method is the only place it can change — and `HttpRouter` dispatches on the
+// request service, before any route middleware runs.
+const asMethod = (
+  request: typeof HttpServerRequest.Service,
+  method: string,
+): typeof HttpServerRequest.Service =>
+  Object.create(request, { method: { value: method, enumerable: true } });
+
+// Only a POST carries an override: the header exists for clients whose
+// transport cannot send the method, and a GET that named one would be a
+// different request than the one the client's middleware chain inspected.
+const overridden = (
+  request: typeof HttpServerRequest.Service,
+  allow: ReadonlyArray<string>,
+): Option.Option<typeof HttpServerRequest.Service> =>
+  request.method !== "POST"
+    ? Option.none()
+    : Headers.get(request.headers, HEADER).pipe(
+        Option.map((method) => method.trim().toUpperCase()),
+        Option.filter((method) => allow.includes(method)),
+        Option.map((method) => asMethod(request, method)),
+      );
+
+/**
+ * Support for clients that cannot send `PATCH` (or `DELETE`): a `POST` carrying
+ * `X-HTTP-Method-Override` is routed as the method it names, per
+ * [jsonapi.org](https://jsonapi.org/recommendations/#supporting-clients-lacking-patch) —
+ * before routing, so the endpoint's own route is the one that matches.
+ *
+ * **Details**
+ *
+ * The override is installed on the router rather than on the `HttpApi`: route
+ * matching happens first, so an `HttpApiMiddleware` would run only for a route
+ * the `POST` had already failed to match. Merge this layer beside the api's
+ * routes — `Layer.provide` would ask the api to satisfy the layer's own
+ * `HttpRouter` requirement.
+ *
+ * Only a `POST` is overridden, and only with a method in `allow`; every other
+ * request, and every other value of the header, routes as sent. `Vary` is
+ * untouched. The override is the server's half of the arrangement —
+ * `Client.make`'s `methodOverride` is the client's.
+ *
+ * **CORS**
+ *
+ * `X-HTTP-Method-Override` is not a CORS-safelisted request header, so a
+ * browser client's `POST` is preceded by a preflight, and the header must be
+ * named in `Access-Control-Allow-Headers` or the browser drops the request
+ * before it is sent: `HttpRouter.cors({ allowedHeaders: ["x-http-method-override"] })`,
+ * or the equivalent at your proxy. The preflight also has to allow `POST`. A
+ * server that only allows the methods it routes — `PATCH` on its own — rejects
+ * the preflight for the `POST` that carries the override.
+ *
+ * @example
+ * ```ts
+ * import { Layer } from "effect"
+ * import { Middleware } from "@thomasfosterau/effect-jsonapi"
+ *
+ * // `ArticlesLive` etc. are your `HttpApiBuilder` group implementations.
+ * const ArticlesLive: Layer.Layer<never> = Layer.empty
+ *
+ * // Merged beside the routes, so the override is in place before they match.
+ * const ApiLive = Layer.mergeAll(
+ *   ArticlesLive,
+ *   Middleware.layerMethodOverride({ allow: ["PATCH"] })
+ * )
+ * ```
+ *
+ * @since 0.30.0
+ * @category layers
+ */
+export const layerMethodOverride = (
+  options: MethodOverrideOptions,
+): Layer.Layer<never, never, HttpRouter.HttpRouter> => {
+  const allow = Arr.map(options.allow, (method) => method.trim().toUpperCase());
+  return HttpRouter.middleware(
+    (httpEffect) =>
+      Effect.flatMap(HttpServerRequest, (request) =>
+        Option.match(overridden(request, allow), {
+          onNone: () => httpEffect,
+          onSome: (overridden) => Effect.provideService(httpEffect, HttpServerRequest, overridden),
+        }),
+      ),
+    { global: true },
+  );
+};
 
 /**
  * A {@link ContentNegotiation} implementation that performs **no** §5 checks —

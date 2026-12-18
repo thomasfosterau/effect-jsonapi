@@ -147,6 +147,7 @@ const HTTP_TIER = [
   "internal/linkRoutes.ts",
   "internal/linkage.ts",
   "internal/members.ts",
+  "internal/methodOverride.ts",
   "internal/operation.ts",
   "internal/pagination.ts",
   "internal/responseBody.ts",
