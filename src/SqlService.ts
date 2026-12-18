@@ -416,7 +416,9 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
   // once per batch in `values`), so a row's linkage is a lookup.
   const toValue = (
     row: Row,
-    members: ReadonlyArray<readonly [Plan["toMany"][number], Map<string, ReadonlyArray<Row>>]>,
+    members: ReadonlyArray<
+      readonly [Plan["toMany"][number], MutableHashMap.MutableHashMap<string, Array<Row>>]
+    >,
   ) => {
     const id = text(row[plan.id] ?? null);
     return Effect.map(
