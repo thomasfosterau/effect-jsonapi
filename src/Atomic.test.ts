@@ -25,7 +25,7 @@ const Comment = Resource("comments", {
   attributes: { body: Schema.NonEmptyString },
   relationships: {
     // required to-one: comments can't exist without an author
-    author: Relationship.one(() => Person),
+    author: Relationship.one(() => Person, { writable: true }),
   },
 });
 
@@ -36,7 +36,7 @@ const Article = Resource("articles", {
   },
   relationships: {
     // nullable to-one
-    author: Relationship.optional(() => Person),
+    author: Relationship.optional(() => Person, { writable: true }),
     // inline to-many
     comments: Relationship.many(() => Comment),
     // unbounded to-many: no inline linkage

@@ -35,7 +35,7 @@ export const Comment = Resource.make("comments", {
   },
   relationships: {
     // A comment always has an author: required to-one.
-    author: Relationship.one(() => Person),
+    author: Relationship.one(() => Person, { writable: true }),
   },
 });
 
@@ -48,8 +48,10 @@ export const Article = Resource.make("articles", {
   },
   relationships: {
     // Required to-one: an article cannot exist without an author, so the
-    // create payload must carry it.
-    author: Relationship.one(() => Person),
+    // create payload must carry it. A to-one is read-only unless declared
+    // `writable`; an app with sign-in would keep it read-only and set the
+    // author from the session instead.
+    author: Relationship.one(() => Person, { writable: true }),
     // Bounded to-many: tags are few, so they are inlined as identifiers and
     // can be brought into compound documents via `?include=tags`.
     tags: Relationship.many(() => Tag),

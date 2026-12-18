@@ -39,17 +39,17 @@ const Revision = Resource.make("revisions", { attributes: { editedAt: Schema.Str
 const Company = Resource.make("companies", { attributes: { name: Schema.String } });
 const Person = Resource.make("people", {
   attributes: { name: Schema.String, email: Schema.String },
-  relationships: { employer: Relationship.one(() => Company) },
+  relationships: { employer: Relationship.one(() => Company, { writable: true }) },
 });
 const Comment = Resource.make("comments", {
   attributes: { body: Schema.String },
-  relationships: { author: Relationship.one(() => Person) },
+  relationships: { author: Relationship.one(() => Person, { writable: true }) },
 });
 const Article = Resource.make("articles", {
   attributes: { title: Schema.String },
   relationships: {
     comments: Relationship.many(() => Comment),
-    editor: Relationship.optional(() => Person),
+    editor: Relationship.optional(() => Person, { writable: true }),
     history: Relationship.paginated(() => Revision),
   },
 });

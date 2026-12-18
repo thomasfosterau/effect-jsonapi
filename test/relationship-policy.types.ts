@@ -36,7 +36,7 @@ export const toMany: Relationship.many<typeof Comment> = Relationship.toMany(() 
 const Article = Resource.make("articles", {
   attributes: { title: Schema.String },
   relationships: {
-    author: Relationship.toOne(() => Person, { linkage: "whenIncluded" }),
+    author: Relationship.toOne(() => Person, { linkage: "whenIncluded", writable: true }),
     reviewer: Relationship.toOne(() => Person, { nullable: true, linkage: "never" }),
     comments: Relationship.toMany(() => Comment, { paginationLinks: true }),
     history: Relationship.toMany(() => Comment, { writable: false }),
@@ -77,8 +77,8 @@ export const includable =
   assertTrue<Equals<Resource.IncludableKeys<typeof Article>, "author" | "comments" | "history">>();
 
 type Create = (typeof Article.createPayload.Type)["data"]["relationships"];
-// Writes carry linkage whatever the response policy; `writable: false` is not settable.
-export const createKeys =
-  assertTrue<Equals<keyof NonNullable<Create>, "author" | "reviewer" | "comments">>();
+// Writes carry linkage whatever the response policy; a to-one is settable only with
+// `writable: true`, and a to-many unless `writable: false`.
+export const createKeys = assertTrue<Equals<keyof NonNullable<Create>, "author" | "comments">>();
 export const createAuthorData =
   assertTrue<Equals<NonNullable<Create>["author"]["data"], typeof Person.identifier.Type>>();

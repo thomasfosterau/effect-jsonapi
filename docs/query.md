@@ -261,7 +261,7 @@ Because the derivation recurses over the **declaration** rather than the relatio
 
 A resource that declares no surface advertises no parameter, and `include: true` / `Query.IncludeOptions` behave exactly as before.
 
-`Page.Offset` / `Page.Number` / `Page.Cursor` are the ready-made constants. For a **bounded, defaulted, dual-use** variant, call `Query.Page.offset(options)` (and, for page-number pagination, `Query.Page.number(options)`): it returns the same `{ offset, limit }` field-map but lets you cap `limit` with `maxLimit` (a DoS guard every JSON:API server wants), fill in `defaultLimit` / `defaultOffset` on decode, and — with `fromString: false` — build the fields from plain `Schema.Finite` instead of `FiniteFromString`, so the one schema works both as a numeric call-site input and behind a transport that coerces query strings to numbers (e.g. raw `HttpApiEndpoint` wrapped in `Schema.toCodecStringTree`).
+`Page.Offset` / `Page.Number` / `Page.Cursor` are the ready-made constants; their page size (`limit`, `size`) is at most `Pagination.MAX_SIZE` (100), so `?page[limit]=100000000` is a 400 rather than a read of the whole table. For a **bounded, defaulted, dual-use** variant, call `Query.Page.offset(options)` (and, for page-number pagination, `Query.Page.number(options)`): it returns the same `{ offset, limit }` field-map but lets you set the cap on `limit` with `maxLimit` (a DoS guard every JSON:API server wants: 100 unless you name another, and `Infinity` lifts it), fill in `defaultLimit` / `defaultOffset` on decode, and — with `fromString: false` — build the fields from plain `Schema.Finite` instead of `FiniteFromString`, so the one schema works both as a numeric call-site input and behind a transport that coerces query strings to numbers (e.g. raw `HttpApiEndpoint` wrapped in `Schema.toCodecStringTree`).
 
 ```ts
 // caps page size at 100, defaults to 25, still decodes from query strings
@@ -315,7 +315,7 @@ Endpoint.list(Article, {
 });
 ```
 
-In the handler, `CursorPagination.resolve(query.page ?? {}, { maxSize, defaultSize, range })` applies the endpoint's limits: it fails with `MaxSizeExceeded` (the profile's `links.type`, `source.parameter: "page[size]"` and `meta.page.maxSize`) for a size over the cap and `RangePaginationNotSupported` for `page[after]` with `page[before]` unless `range` is on, and resolves the size to serve (the default, or `maxSize` under a range request). Fail with `InvalidCursor` for a cursor the server cannot read, and `UnsupportedSort` for a sort it cannot page.
+In the handler, `CursorPagination.resolve(query.page ?? {}, { maxSize, defaultSize, range })` applies the endpoint's limits (`maxSize` defaults to the larger of 100 and `defaultSize`; `Infinity` lifts it): it fails with `MaxSizeExceeded` (the profile's `links.type`, `source.parameter: "page[size]"` and `meta.page.maxSize`) for a size over the cap and `RangePaginationNotSupported` for `page[after]` with `page[before]` unless `range` is on, and resolves the size to serve (the default, or `maxSize` under a range request). Fail with `InvalidCursor` for a cursor the server cannot read, and `UnsupportedSort` for a sort it cannot page.
 
 `CursorPagination.links(path, page, served)` builds the required `prev` and `next` (`page[before]` the first item's cursor, `page[after]` the last's) and `self`. `served.hasPrev` / `hasNext` are `Option<boolean>`: `Option.some(false)` makes the link `null`, and `Option.none()` (the server cannot tell cheaply) still links it, as the profile allows. Without `page[before]` the profile requires the server to know whether a next page exists, and without `page[after]` whether a previous one does. `CursorPagination.itemMeta(cursor)` is each item's `meta.page.cursor`.
 
@@ -349,5 +349,7 @@ return Handlers.collection(items, {
   ...Option.match(pages.meta(page, served), { onNone: () => ({}), onSome: (meta) => ({ meta }) }),
 });
 ```
+
+Every strategy is bounded by default. `Pagination.offset()` and `Pagination.number()` cap the page size at `Pagination.MAX_SIZE` (100) and resolve a request that names no size to `Pagination.DEFAULT_SIZE` (25), or to `defaultLimit` / `defaultSize`, kept under a lower `maxLimit` / `maxSize`; `Pagination.cursor` caps `page[size]` at the larger of 100 and its `defaultSize`. Raise a cap by naming it, or pass `Infinity` to lift it: only `maxLimit: Infinity` (or `maxSize: Infinity`) with no default size resolves an unpaged request to every item.
 
 A cursor strategy's `order`, a list of sort terms or a paginated relationship whose declared order it reads, is the order its cursors are positions in: a request that sorts by another order fails `resolve` with `UnsupportedSort`, and the resolved page's `order` is the one to page in (the request's `sort`, else the declared order). `resolve` also applies the offset and number defaults to a request with no `page[*]` at all, which the query's decoding defaults don't reach. `Pagination.make` builds a strategy for a style of your own. Bare `Schema.Struct.Fields` still work as `page` and declare only the fields.

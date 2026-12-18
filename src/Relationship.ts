@@ -197,12 +197,14 @@ export interface Policy<
 
 /**
  * The policy of {@link one}, {@link optional} and {@link many}: linkage on
- * every response, includable, writable, no pagination links.
+ * every response, includable, no pagination links. `W` is whether a payload
+ * may set it: `true` for {@link many}, and for {@link one} and
+ * {@link optional} only when declared `writable: true`.
  *
  * @since 0.23.0
  * @category models
  */
-export interface Inline extends Policy<"always", true, true, false> {}
+export interface Inline<W extends boolean = true> extends Policy<"always", true, W, false> {}
 
 /**
  * The policy of {@link paginated}: no linkage, a required `links.related`,
@@ -219,6 +221,24 @@ const inline: Inline = {
   writable: true,
   paginationLinks: false,
 };
+
+/**
+ * The option that lets a create or update payload set a to-one
+ * relationship, which {@link one}, {@link optional} and {@link toOne} leave
+ * read-only unless it is `true`.
+ *
+ * @since 0.30.0
+ * @category models
+ */
+export interface WritableOption<W extends boolean = boolean> {
+  /**
+   * Whether create and update payloads, and the generated
+   * `updateRelationship` endpoint, may set the relationship. Default
+   * `false`: a to-one relationship is often ownership or tenancy (`author`,
+   * `owner`, `tenant`), which the server sets, not the client.
+   */
+  readonly writable?: W;
+}
 
 const linksOnly: LinksOnly = {
   linkage: "never",
@@ -546,7 +566,7 @@ export interface one<
   K extends StorageKey = never,
   M extends Schema.Top = typeof AnyMeta,
   T extends boolean = false,
-  P extends Policy = Inline,
+  P extends Policy = Inline<false>,
 > extends One<Res, F, K, M, T, P> {}
 
 /**
@@ -563,7 +583,7 @@ export interface optional<
   K extends StorageKey = never,
   M extends Schema.Top = typeof AnyMeta,
   T extends boolean = false,
-  P extends Policy = Inline,
+  P extends Policy = Inline<false>,
 > extends Optional<Res, F, K, M, T, P> {}
 
 /**
@@ -717,7 +737,9 @@ const storageKey = <K extends StorageKey>(
 
 /**
  * Declares a required to-one relationship: `data` is always a resource
- * identifier, never `null`. Required in create payloads.
+ * identifier, never `null`. Read-only unless declared `writable: true`
+ * (see {@link WritableOption}); a writable one is required in create
+ * payloads.
  *
  * The reference is a thunk so resources can reference each other regardless of
  * declaration order, cycles included; a mutually-recursive pair needs an
@@ -788,13 +810,14 @@ export function one<
   const K extends StorageKey = never,
   M extends Schema.Top = typeof AnyMeta,
   const T extends boolean = false,
+  const W extends boolean = false,
 >(
   ref: () => Res,
-  options?: ToOneOptions<F, K, M, T>,
-): One<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+  options?: ToOneOptions<F, K, M, T> & WritableOption<W>,
+): One<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline<NoInfer<W>>>;
 // Erased: the descriptor is the one its kind spells; the phantom `~target`
 // has no runtime counterpart.
-export function one(ref: () => Any, options?: ToOneOptions): BuiltDescriptor {
+export function one(ref: () => Any, options?: ToOneOptions & WritableOption): BuiltDescriptor {
   return {
     kind: "one",
     ref,
@@ -803,6 +826,7 @@ export function one(ref: () => Any, options?: ToOneOptions): BuiltDescriptor {
     key: storageKey("Relationship.one", Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
     ...inline,
+    writable: options?.writable ?? false,
   };
 }
 
@@ -839,13 +863,14 @@ export function optional<
   const K extends StorageKey = never,
   M extends Schema.Top = typeof AnyMeta,
   const T extends boolean = false,
+  const W extends boolean = false,
 >(
   ref: () => Res,
-  options?: ToOneOptions<F, K, M, T>,
-): Optional<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline>;
+  options?: ToOneOptions<F, K, M, T> & WritableOption<W>,
+): Optional<Res, NoInfer<F>, NoInfer<K>, NoInfer<M>, NoInfer<T>, Inline<NoInfer<W>>>;
 // Erased: the descriptor is the one its kind spells; the phantom `~target`
 // has no runtime counterpart.
-export function optional(ref: () => Any, options?: ToOneOptions): BuiltDescriptor {
+export function optional(ref: () => Any, options?: ToOneOptions & WritableOption): BuiltDescriptor {
   return {
     kind: "optional",
     ref,
@@ -854,6 +879,7 @@ export function optional(ref: () => Any, options?: ToOneOptions): BuiltDescripto
     key: storageKey("Relationship.optional", Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
     ...inline,
+    writable: options?.writable ?? false,
   };
 }
 
@@ -981,7 +1007,8 @@ export function paginated(
 
 /**
  * The policy options {@link toOne} and {@link toMany} take; each defaults to
- * the {@link Inline} preset's value. See {@link Linkage}.
+ * the {@link Inline} preset's value, except that {@link toOne} is read-only
+ * unless declared `writable: true`. See {@link Linkage}.
  *
  * @since 0.23.0
  * @category models
@@ -998,7 +1025,11 @@ export interface PolicyOptions<
    * `false` under `linkage: "never"`, which cannot be included.
    */
   readonly includable?: I;
-  /** Whether create and update payloads may set the relationship (default `true`). */
+  /**
+   * Whether create and update payloads may set the relationship. Default
+   * `true` for {@link toMany}, `false` for {@link toOne} (see
+   * {@link WritableOption}).
+   */
   readonly writable?: W;
 }
 
@@ -1078,6 +1109,7 @@ export type DefaultIncludable<L extends Linkage> = L extends "never" ? false : t
 // when the relationship is declared.
 const policyOf = (
   constructor: string,
+  writable: boolean,
   options?: PolicyOptions & { readonly paginationLinks?: boolean },
 ): Policy => {
   const linkage = options?.linkage ?? "always";
@@ -1098,7 +1130,7 @@ const policyOf = (
       `${constructor}: \`linkage: "whenIncluded"\` needs \`includable\`; without it the linkage is never sent`,
     );
   }
-  return { linkage, includable, writable: options?.writable ?? true, paginationLinks };
+  return { linkage, includable, writable: options?.writable ?? writable, paginationLinks };
 };
 
 /**
@@ -1155,7 +1187,7 @@ export function toOne<
   M extends Schema.Top = typeof AnyMeta,
   const L extends Linkage = "always",
   const I extends boolean = DefaultIncludable<L>,
-  const W extends boolean = true,
+  const W extends boolean = false,
   const T extends boolean = false,
 >(
   ref: () => Res,
@@ -1179,7 +1211,7 @@ export function toOne(ref: () => Any, options?: ToOneCoreOptions): BuiltDescript
     traverse: options?.traverse ?? false,
     key: storageKey(constructor, Option.fromUndefinedOr(options?.key)),
     meta: options?.meta ?? AnyMeta,
-    ...policyOf(constructor, options),
+    ...policyOf(constructor, false, options),
   };
   return options?.nullable === true
     ? { kind: "optional", ...descriptor }
@@ -1251,7 +1283,7 @@ export function toMany(ref: () => Any, options?: ToManyCoreOptions): BuiltDescri
     kind: "many",
     ref,
     meta: options?.meta ?? AnyMeta,
-    ...policyOf("Relationship.toMany", options),
+    ...policyOf("Relationship.toMany", true, options),
   };
 }
 

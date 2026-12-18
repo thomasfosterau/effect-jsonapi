@@ -27,8 +27,8 @@ const Tag = Resource("tags", { attributes: { label: Schema.String } });
 const Article = Resource("articles", {
   attributes: { title: Schema.NonEmptyString, rank: Schema.Int },
   relationships: {
-    author: Relationship.one(() => Person),
-    editor: Relationship.optional(() => Person),
+    author: Relationship.one(() => Person, { writable: true }),
+    editor: Relationship.optional(() => Person, { writable: true }),
     tags: Relationship.many(() => Tag),
   },
 });

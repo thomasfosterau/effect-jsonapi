@@ -456,6 +456,16 @@ describe("Query.Page.offset (factory)", () => {
     expect(() => Schema.decodeSync(page)({ limit: 101 })).toThrow();
   });
 
+  it("caps limit at 100 unless maxLimit lifts it", () => {
+    const capped = Schema.Struct(Query.Page.offset({ fromString: false }));
+    expect(Schema.decodeSync(capped)({ limit: 100 })).toEqual({ limit: 100 });
+    expect(() => Schema.decodeSync(capped)({ limit: 101 })).toThrow();
+    const lifted = Schema.Struct(Query.Page.number({ maxSize: Infinity, fromString: false }));
+    expect(Schema.decodeSync(lifted)({ size: 1_000_000 })).toEqual({ size: 1_000_000 });
+    expect(() => Schema.decodeSync(Schema.Struct(Query.Page.Offset))({ limit: "101" })).toThrow();
+    expect(() => Schema.decodeSync(Schema.Struct(Query.Page.Number))({ size: "101" })).toThrow();
+  });
+
   it("minLimit defaults to 1 (rejects 0) and is configurable", () => {
     const dflt = Schema.Struct(Query.Page.offset({ fromString: false }));
     expect(() => Schema.decodeSync(dflt)({ limit: 0 })).toThrow();

@@ -38,6 +38,27 @@ export const TypeId: internal.TypeId = internal.TypeId;
 export type TypeId = internal.TypeId;
 
 /**
+ * The page size {@link offset} and {@link number} resolve for a request that
+ * names none, when the endpoint names no default of its own (capped by its
+ * maximum).
+ *
+ * @since 0.30.0
+ * @category constants
+ */
+export const DEFAULT_SIZE: number = internal.DEFAULT_SIZE;
+
+/**
+ * The largest page size {@link offset}, {@link number}, {@link cursor},
+ * `Query.Page`'s constants and factories, and `SqlService` serve unless the
+ * endpoint names its own: a denial-of-service guard. Pass `Infinity` as the
+ * maximum to lift it.
+ *
+ * @since 0.30.0
+ * @category constants
+ */
+export const MAX_SIZE: number = internal.MAX_SIZE;
+
+/**
  * What an endpoint's `page` option accepts: a {@link Strategy}, or bare
  * `Schema.Struct.Fields` (each key a `page[<key>]` parameter) with no
  * strategy behind them.
@@ -265,8 +286,11 @@ export interface OffsetPage {
  * Offset pagination, `?page[offset]=20&page[limit]=10`, over
  * `Query.Page.offset` and `Handlers.offsetPaginationLinks`. The options bound
  * and default the page as `Query.Page.offset`'s do; `resolve` applies the
- * defaults to a request with no `page[*]` at all as well. The handler serves
- * the total, and `meta` writes it as `meta.totalCount`.
+ * defaults to a request with no `page[*]` at all as well. `limit` is at most
+ * `maxLimit` ({@link MAX_SIZE} unless given), and a request with none gets
+ * `defaultLimit`, else {@link DEFAULT_SIZE} under the cap; only
+ * `maxLimit: Infinity` with no `defaultLimit` resolves to every item. The
+ * handler serves the total, and `meta` writes it as `meta.totalCount`.
  *
  * @example
  * ```ts
@@ -299,7 +323,9 @@ export const offset = <const O extends Query.OffsetPageOptions = Record<never, n
       const page = (request.page ?? {}) as { readonly offset?: number; readonly limit?: number };
       return Effect.succeed({
         offset: page.offset ?? options?.defaultOffset ?? 0,
-        limit: Option.fromUndefinedOr(page.limit ?? options?.defaultLimit),
+        limit: Option.orElse(Option.fromUndefinedOr(page.limit ?? options?.defaultLimit), () =>
+          internal.defaultSizeOf(options?.maxLimit ?? internal.MAX_SIZE),
+        ),
       });
     },
     links: (path, page: OffsetPage, served: Total, linkOptions) =>
@@ -331,7 +357,8 @@ export interface NumberPage {
 /**
  * Page-number pagination, `?page[number]=3&page[size]=10`, over
  * `Query.Page.number` and `Handlers.numberPaginationLinks`: the page-number
- * twin of {@link offset}.
+ * twin of {@link offset}, with `maxSize` and `defaultSize` bounding and
+ * defaulting `size` as `maxLimit` and `defaultLimit` do `limit`.
  *
  * @example
  * ```ts
@@ -361,7 +388,9 @@ export const number = <const O extends Query.NumberPageOptions = Record<never, n
       const page = (request.page ?? {}) as { readonly number?: number; readonly size?: number };
       return Effect.succeed({
         number: page.number ?? options?.defaultNumber ?? 1,
-        size: Option.fromUndefinedOr(page.size ?? options?.defaultSize),
+        size: Option.orElse(Option.fromUndefinedOr(page.size ?? options?.defaultSize), () =>
+          internal.defaultSizeOf(options?.maxSize ?? internal.MAX_SIZE),
+        ),
       });
     },
     links: (path, page: NumberPage, served: Total, linkOptions) =>

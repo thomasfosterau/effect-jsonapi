@@ -55,7 +55,6 @@ import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HashMap from "effect/HashMap";
-import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -942,7 +941,7 @@ const includedFor = <Included extends ResourceValue, F extends TransformLambda>(
       Option.getOrElse(HashMap.get(members, k), (): ReadonlyArray<string> => []),
     );
     Arr.forEach(mapped, (resource) => {
-      if (!HashSet.has(linked, key(resource))) {
+      if (!MutableHashSet.has(linked, key(resource))) {
         throw declarationError(
           `JSON:API full linkage violation: included resource "${resource.type}:${resource.id}" ` +
             `is not reachable from the primary data through resource linkage ` +
@@ -1052,8 +1051,10 @@ export interface ResolveIncludedOptions {
    */
   readonly concurrency?: number | "unbounded";
   /**
-   * The maximum number of relationship hops to walk. Defaults to `3`, the
-   * deepest path `Query.Include` legalises.
+   * The maximum number of relationship hops to walk. Defaults to `3`; an
+   * `Include.Surface` may legalise paths up to `Include.MAX_DEPTH` hops, so
+   * a walk serving one needs a `depth` at least as deep as its deepest path
+   * (`ResourceService.layer` sets it from the endpoint's own).
    *
    * §7.1 leaves the bound implementation-defined, and each hop is another
    * round of loader calls, so this is a denial-of-service boundary as much as

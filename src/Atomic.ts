@@ -1167,12 +1167,12 @@ type OperationData = R.ReadonlyRecord<string, unknown>;
  * const Tag = Resource.make("tags", { attributes: { name: Schema.NonEmptyString } })
  * const Comment = Resource.make("comments", {
  *   attributes: { body: Schema.NonEmptyString },
- *   relationships: { author: Relationship.one(() => Person) }
+ *   relationships: { author: Relationship.one(() => Person, { writable: true }) }
  * })
  * const Article = Resource.make("articles", {
  *   attributes: { title: Schema.NonEmptyString, body: Schema.String },
  *   relationships: {
- *     author: Relationship.one(() => Person),
+ *     author: Relationship.one(() => Person, { writable: true }),
  *     editor: Relationship.optional(() => Person),
  *     tags: Relationship.many(() => Tag),
  *     comments: Relationship.paginated(() => Comment)
@@ -1538,12 +1538,12 @@ export interface RequestValue<Ops extends ReadonlyArray<unknown>> {
  * const Tag = Resource.make("tags", { attributes: { name: Schema.NonEmptyString } })
  * const Comment = Resource.make("comments", {
  *   attributes: { body: Schema.NonEmptyString },
- *   relationships: { author: Relationship.one(() => Person) }
+ *   relationships: { author: Relationship.one(() => Person, { writable: true }) }
  * })
  * const Article = Resource.make("articles", {
  *   attributes: { title: Schema.NonEmptyString, body: Schema.String },
  *   relationships: {
- *     author: Relationship.one(() => Person),
+ *     author: Relationship.one(() => Person, { writable: true }),
  *     editor: Relationship.optional(() => Person),
  *     tags: Relationship.many(() => Tag),
  *     comments: Relationship.paginated(() => Comment)

@@ -32,7 +32,7 @@ const Article = Resource.make("articles", {
     title: Schema.String,
     createdAt: Resource.attribute(Schema.String, { sort: true, filter: true }),
   },
-  relationships: { blogAuthor: Relationship.one(() => Person) },
+  relationships: { blogAuthor: Relationship.one(() => Person, { writable: true }) },
   memberNames: "kebab",
 });
 

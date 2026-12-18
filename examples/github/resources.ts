@@ -49,7 +49,7 @@ export const Repository = Resource.make("repositories", {
   },
   relationships: {
     // Every repository has an owner: required to-one.
-    owner: Relationship.one(() => User),
+    owner: Relationship.one(() => User, { writable: true }),
   },
 });
 
@@ -59,7 +59,7 @@ export const IssueComment = Resource.make("issueComments", {
     createdAt: Schema.DateFromString,
   },
   relationships: {
-    author: Relationship.one(() => User),
+    author: Relationship.one(() => User, { writable: true }),
   },
 });
 
@@ -80,10 +80,10 @@ export const Issue = Resource.make("issues", {
   },
   relationships: {
     // An issue is always opened against a repository, by someone.
-    repository: Relationship.one(() => Repository, { filter: true }),
-    author: Relationship.one(() => User, { filter: true }),
+    repository: Relationship.one(() => Repository, { filter: true, writable: true }),
+    author: Relationship.one(() => User, { filter: true, writable: true }),
     // ... but may be unassigned: `filter[assignee][isnull]=true` names those.
-    assignee: Relationship.optional(() => User, { filter: true }),
+    assignee: Relationship.optional(() => User, { filter: true, writable: true }),
     // Labels are few and bounded: inlined identifiers, manageable through
     // the /issues/:id/relationships/labels endpoints.
     labels: Relationship.many(() => Label),
@@ -105,8 +105,8 @@ export const PullRequest = Resource.make("pulls", {
     createdAt: Schema.DateFromString,
   },
   relationships: {
-    repository: Relationship.one(() => Repository),
-    author: Relationship.one(() => User),
+    repository: Relationship.one(() => Repository, { writable: true }),
+    author: Relationship.one(() => User, { writable: true }),
     reviewers: Relationship.many(() => User),
   },
 });

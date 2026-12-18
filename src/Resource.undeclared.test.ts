@@ -37,7 +37,7 @@ const Owner = Resource("owners", { attributes: { name: Schema.String } });
 // Declares no attributes.
 const Flag = Resource("flags", {
   attributes: {},
-  relationships: { owner: Relationship.optional(() => Owner) },
+  relationships: { owner: Relationship.optional(() => Owner, { writable: true }) },
 });
 // Declares no relationships.
 const Note = Resource("notes", { attributes: { body: Schema.String } });
@@ -46,7 +46,7 @@ const Memo = Resource("memos", { attributes: { body: Schema.String } });
 // Reports two undeclared members per member, not the default 12.
 const Capped = Resource("capped", {
   attributes: { body: Schema.String },
-  relationships: { owner: Relationship.optional(() => Owner) },
+  relationships: { owner: Relationship.optional(() => Owner, { writable: true }) },
   maxUndeclaredMemberErrors: 2,
 });
 

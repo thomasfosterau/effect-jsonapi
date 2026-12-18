@@ -20,7 +20,7 @@ const Tag = Resource.make("tags", { attributes: { name: Schema.String } });
 const Article = Resource.make("articles", {
   attributes: { title: Schema.String },
   relationships: {
-    author: Relationship.one(() => Person),
+    author: Relationship.one(() => Person, { writable: true }),
     tags: Relationship.many(() => Tag),
   },
 });

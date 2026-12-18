@@ -5878,6 +5878,10 @@ type GeneratedRelated<
         >
       >;
 
+// A to-one relationship declared read-only, for which `resource` generates no
+// `updateRelationship` endpoint.
+type ReadOnlyToOne = { readonly kind: "one" | "optional"; readonly writable: false };
+
 type GeneratedRelationships<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
@@ -5942,44 +5946,46 @@ type GeneratedRelationships<
                 GHeaders
               >
             >
-          | ReturnType<
-              typeof updateRelationship<
-                Type,
-                Attributes,
-                Rels,
-                Meta,
-                IdSchema,
-                K,
-                RelErrors<RelConfigObject<RO, K>, GErrors>,
-                `update${Capitalize<K>}Relationship`,
-                `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`,
-                typeof AnyMeta,
-                RelWriteInclude<
-                  Resource<Type, Attributes, Rels, Meta, IdSchema>,
-                  K,
-                  RelWriteObject<RelConfigObject<RO, K>, "update">
-                >,
-                RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>,
-                RelWriteSuccess<
-                  RelWriteObject<RelConfigObject<RO, K>, "update">,
-                  RelationshipSuccess<
-                    Resource<Type, Attributes, Rels, Meta, IdSchema>,
+          | (Rels[K] extends ReadOnlyToOne
+              ? never
+              : ReturnType<
+                  typeof updateRelationship<
+                    Type,
+                    Attributes,
+                    Rels,
+                    Meta,
+                    IdSchema,
                     K,
+                    RelErrors<RelConfigObject<RO, K>, GErrors>,
+                    `update${Capitalize<K>}Relationship`,
+                    `/${Type}/:id/relationships/${WireNameOf<Rels[K], K>}`,
                     typeof AnyMeta,
                     RelWriteInclude<
                       Resource<Type, Attributes, Rels, Meta, IdSchema>,
                       K,
                       RelWriteObject<RelConfigObject<RO, K>, "update">
                     >,
-                    RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>
+                    RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>,
+                    RelWriteSuccess<
+                      RelWriteObject<RelConfigObject<RO, K>, "update">,
+                      RelationshipSuccess<
+                        Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                        K,
+                        typeof AnyMeta,
+                        RelWriteInclude<
+                          Resource<Type, Attributes, Rels, Meta, IdSchema>,
+                          K,
+                          RelWriteObject<RelConfigObject<RO, K>, "update">
+                        >,
+                        RelWriteFields<RelWriteObject<RelConfigObject<RO, K>, "update">>
+                      >
+                    >,
+                    RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>,
+                    GParams,
+                    GHeaders,
+                    EffAtomic<RelWriteObject<RelConfigObject<RO, K>, "update">>
                   >
-                >,
-                RelWriteIdem<RelWriteObject<RelConfigObject<RO, K>, "update">>,
-                GParams,
-                GHeaders,
-                EffAtomic<RelWriteObject<RelConfigObject<RO, K>, "update">>
-              >
-            >
+                >)
         : never;
     }[RelationshipName<Resource<Type, Attributes, Rels, Meta, IdSchema>>]
   | {
@@ -6745,11 +6751,16 @@ const relationshipEndpoints = (
       ...definedMember("params", defaults.params),
       ...definedMember("headers", defaults.headers),
     };
+    // A to-one relationship nobody may write gets no write endpoint.
     const writes = [
-      buildUpdateRelationship(resource, name, {
-        ...relationshipWriteOpts(relConfig.update),
-        ...shared,
-      }),
+      ...(toMany || Relationship.isWritable(descriptor)
+        ? [
+            buildUpdateRelationship(resource, name, {
+              ...relationshipWriteOpts(relConfig.update),
+              ...shared,
+            }),
+          ]
+        : []),
       ...(toMany
         ? [
             buildAddRelationship(resource, name, {

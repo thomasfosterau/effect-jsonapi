@@ -13,6 +13,7 @@ import * as ApiError from "./ApiError.js";
 import type { LinksValue } from "./Handlers.js";
 import type { Pair } from "./Query.js";
 import { serialise, withPagePairs } from "./internal/canonical.js";
+import { capOf, MAX_SIZE } from "./internal/pagination.js";
 
 /**
  * The profile's URI, as the profile names itself. Pass it in an endpoint's
@@ -98,7 +99,10 @@ export const page = (): PageFields => ({
  * @category models
  */
 export interface Options {
-  /** The largest `page[size]` the endpoint serves. Omit for no cap. */
+  /**
+   * The largest `page[size]` the endpoint serves. Defaults to the larger of
+   * `Pagination.MAX_SIZE` (100) and `defaultSize`; `Infinity` lifts the cap.
+   */
   readonly maxSize?: number;
   /**
    * The size of a page when the client sends no `page[size]`: between 1 and
@@ -160,7 +164,7 @@ export const resolve = (
   const before = Option.fromUndefinedOr(requested.before);
   const isRange = Option.isSome(after) && Option.isSome(before);
   if (isRange && options.range !== true) return Effect.fail(new RangePaginationNotSupported());
-  const maxSize = Option.fromUndefinedOr(options.maxSize);
+  const maxSize = capOf(options.maxSize ?? Math.max(MAX_SIZE, options.defaultSize));
   const exceeded = Option.filter(
     maxSize,
     (max) => requested.size !== undefined && requested.size > max,

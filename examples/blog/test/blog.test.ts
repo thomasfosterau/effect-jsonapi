@@ -457,9 +457,9 @@ layer(Provided, { buildPerTest: true })((it) => {
         expect(document.data).toEqual(
           sampleComments.map((comment) => ({ type: "comments", id: comment.id })),
         );
-        // `self` is the page served, as the `Pages` strategy spells it.
+        // `self` is the page served, as the `Pages` strategy spells it: the default size.
         expect(document.links?.self).toBe(
-          "/articles/1/relationships/comments?page[offset]=0&page[limit]=2",
+          "/articles/1/relationships/comments?page[offset]=0&page[limit]=25",
         );
         expect(document.links?.related).toBe("/articles/1/comments");
         expect(document.meta?.total).toBe(2);
