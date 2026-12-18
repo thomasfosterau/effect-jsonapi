@@ -1,8 +1,9 @@
-# The library at the root (a member so Changesets publishes it) plus its
-# private examples. Every external version lives in this catalog.
+# The library at the root (a member so Changesets publishes it), its private
+# examples and its adapter packages. Every external version lives in this catalog.
 packages:
   - "."
   - "examples/*"
+  - "packages/*"
 
 catalogMode: strict
 
@@ -26,6 +27,9 @@ catalog:
   # Only its Schema subpaths are imported; none of its types reach our
   # declarations. 0.5.0 onwards peers `effect` ^4.2.0, which sets our floor.
   "@thomasfosterau/effect-ext": ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0
+  # The domain kernel the `packages/domain` adapter encodes (effect-domain
+  # ADR-0010); only that package depends on it.
+  "@thomasfosterau/effect-domain": ^0.1.0
   "@types/node": ^26.4.1
   # Must equal the vitest vite-plus bundles.
   "@vitest/coverage-istanbul": 5.1.1

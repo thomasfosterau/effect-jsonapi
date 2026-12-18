@@ -1,0 +1,52 @@
+{
+  "$schema": "https://www.schemastore.org/package",
+  "name": "@thomasfosterau/effect-jsonapi-domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Serve effect-domain entities as JSON:API: resources derived from an ontology's types, reads behind collections, commands behind writes and atomic requests.",
+  "keywords": [
+    "ddd",
+    "effect",
+    "effect-domain",
+    "json-api",
+    "jsonapi"
+  ],
+  "homepage": "https://github.com/thomasfosterau/effect-jsonapi/tree/trunk/packages/domain#readme",
+  "bugs": {
+    "url": "https://github.com/thomasfosterau/effect-jsonapi/issues"
+  },
+  "license": "MIT",
+  "author": "Thomas Foster <me@thomasfoster.au>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thomasfosterau/effect-jsonapi.git",
+    "directory": "packages/domain"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./Commands": "./src/Commands.ts",
+    "./Encoding": "./src/Encoding.ts",
+    "./Filter": "./src/Filter.ts",
+    "./Service": "./src/Service.ts"
+  },
+  "dependencies": {
+    "@thomasfosterau/effect-domain": "catalog:",
+    "@thomasfosterau/effect-ext": "catalog:",
+    "@thomasfosterau/effect-jsonapi": "workspace:*"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:peers"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
