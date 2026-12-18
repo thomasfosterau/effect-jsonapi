@@ -535,7 +535,7 @@ describe("the errors a 400 reports for undeclared members are capped", () => {
 
   it("the summary renders as a 400 error object at the member", async () => {
     const site = sites[0];
-    if (site === undefined) throw new Error("no site");
+    if (site === undefined) return expect.unreachable("no site");
     const response = await send("POST", "/notes", site[3](keys(13)));
     expect(errorsOf(response.text).at(-1)).toEqual({
       status: "400",

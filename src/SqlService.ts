@@ -10,6 +10,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
+import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -450,7 +451,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
             ] as const;
           }),
           ...Arr.map(members, ([relationship, byFrom]) => {
-            const rows = byFrom.get(id) ?? [];
+            const rows = Option.getOrElse(MutableHashMap.get(byFrom, id), () => []);
             return [
               relationship.name,
               {
@@ -481,13 +482,13 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
             // result order, so building each row's linkage is a lookup
             // instead of a filter over every join row.
             Arr.map(members, ([relationship, joinRows]) => {
-              const byFrom = new Map<string, Array<Row>>();
-              for (const member of joinRows) {
+              const byFrom = MutableHashMap.empty<string, Array<Row>>();
+              Arr.forEach(joinRows, (member) => {
                 const from = text(member.from ?? null);
-                const bucket = byFrom.get(from);
-                if (bucket === undefined) byFrom.set(from, [member]);
-                else bucket.push(member);
-              }
+                const bucket = MutableHashMap.get(byFrom, from);
+                if (Option.isNone(bucket)) MutableHashMap.set(byFrom, from, [member]);
+                else bucket.value.push(member);
+              });
               return [relationship, byFrom] as const;
             }),
           ),
@@ -700,7 +701,10 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
           : emittedAsc(first)
             ? sql`(${columnRef(first)} >= ${valueOf(first)} OR ${sql(first.column)} IS NULL)`
             : sql`${columnRef(first)} <= ${valueOf(first)}`;
-    return sql.and([leading, disjuncts.length === 0 ? sql.literal("1=0") : sql.or(disjuncts)]);
+    return sql.and([
+      leading,
+      Arr.isReadonlyArrayEmpty(disjuncts) ? sql.literal("1=0") : sql.or(disjuncts),
+    ]);
   };
 
   // An offset or page-number window, from the strategy's resolved page or

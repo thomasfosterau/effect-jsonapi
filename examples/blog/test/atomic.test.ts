@@ -235,7 +235,7 @@ layer(Provided, { buildPerTest: true })((it) => {
 
             // create a second person to point the comment's author at
             const comment = sampleComments[0];
-            if (comment === undefined) throw new Error("no sample comment");
+            if (comment === undefined) return yield* Effect.die("no sample comment");
             return yield* client.operations.operations({
               payload: Atomic.request(
                 // `one` relationships are replaced with another identifier — never null

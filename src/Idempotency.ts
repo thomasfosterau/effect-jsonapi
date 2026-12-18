@@ -52,6 +52,7 @@
  * @since 0.15.0
  */
 import * as MutableHashMap from "effect/MutableHashMap";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -393,7 +394,7 @@ export function applied(endpoint: HttpApiEndpoint.Top, option?: Option): HttpApi
 // ---------------------------------------------------------------------------
 
 // `Array.isArray` does not narrow a readonly JSON array out of its false branch.
-const isJsonArray = (value: unknown): value is Schema.JsonArray => Array.isArray(value);
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
 
 /** Recursively orders object keys so re-serialisation is stable. */
 const canonicalValue = (value: Schema.Json): Schema.Json => {
@@ -824,7 +825,7 @@ const defaultScope =
 // Headers a recorded response must not carry into a replay: hop-by-hop
 // headers (RFC 9110 §7.6.1) belong to one connection, and `set-cookie` is
 // per-recipient — replaying one client's cookie to another leaks a session.
-const UNRECORDED_HEADERS = new Set([
+const UNRECORDED_HEADERS = MutableHashSet.fromIterable([
   "connection",
   "keep-alive",
   "proxy-authenticate",
@@ -837,7 +838,7 @@ const UNRECORDED_HEADERS = new Set([
 ]);
 
 const recordableHeaders = (headers: Record<string, string>): Record<string, string> =>
-  R.filter(headers, (_, name) => !UNRECORDED_HEADERS.has(name.toLowerCase()));
+  R.filter(headers, (_, name) => !MutableHashSet.has(UNRECORDED_HEADERS, name.toLowerCase()));
 
 // ---------------------------------------------------------------------------
 // The middleware
@@ -954,8 +955,9 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
   Layer.effect(
     Middleware,
     Effect.map(Digest.Digest, (digest): typeof Middleware.Service => {
-      const scopeFn: ((request: ServerRequest.HttpServerRequest) => Effect.Effect<string>) | null =
-        options?.scope === "global" ? null : (options?.scope ?? defaultScope(digest));
+      const scopeFn: Opt.Option<
+        (request: ServerRequest.HttpServerRequest) => Effect.Effect<string>
+      > = options?.scope === "global" ? Opt.none() : Opt.some(options?.scope ?? defaultScope(digest));
       return Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
@@ -970,9 +972,15 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
         });
         // The scope folds into the stored key, so even a store keyed by
         // `attempt.key` alone keeps one record per principal.
-        const scopeId = scopeFn === null ? null : yield* scopeFn(request);
+        const scopeId: Opt.Option<string> = yield* Opt.match(scopeFn, {
+          onNone: () => Effect.succeed(Opt.none<string>()),
+          onSome: (fn) => Effect.map(fn(request), Opt.some),
+        });
         const attempt: Attempt = {
-          key: scopeId === null ? key : `${scopeId}\n${key}`,
+          key: Opt.match(scopeId, {
+            onNone: () => key,
+            onSome: (sid) => `${sid}\n${key}`,
+          }),
           fingerprint: print,
           request,
         };

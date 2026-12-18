@@ -30,7 +30,7 @@ const Article = Resource("articles", {
 
 const codec = Query.Filter(Article);
 type Ast = typeof codec.Type;
-const decode = (record: Record<string, unknown>): Ast => Schema.decodeUnknownSync(codec)(record);
+const decode = (record: unknown): Ast => Schema.decodeUnknownSync(codec)(record);
 const encode = (ast: Ast): Record<string, string> => Schema.encodeSync(codec)(ast);
 
 const options = { arbitrary: { runs: 300, seed: 42 } } as const;

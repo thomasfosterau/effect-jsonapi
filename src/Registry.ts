@@ -33,6 +33,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
@@ -259,22 +260,22 @@ export const checkFamily = (api: ApiLike, family: Family): void => {
  * @category utils
  */
 export const checkRegistry = (api: ApiLike, families: ReadonlyArray<Family>): void => {
-  for (const family of families) checkFamily(api, family);
-  const seen = new Set<string>();
-  for (const family of families) {
-    if (seen.has(family.group)) {
+  Arr.forEach(families, (family) => checkFamily(api, family));
+  const seen = MutableHashSet.empty<string>();
+  Arr.forEach(families, (family) => {
+    if (MutableHashSet.has(seen, family.group)) {
       throw new DuplicateFamily({
         group: family.group,
         message: `Registry: two families name the group "${family.group}"`,
       });
     }
-    seen.add(family.group);
-  }
+    MutableHashSet.add(seen, family.group);
+  });
   const missing = Arr.sort(
-    R.keys(api.groups).filter((group) => !seen.has(group)),
+    R.keys(api.groups).filter((group) => !MutableHashSet.has(seen, group)),
     Order.String,
   );
-  if (missing.length > 0) {
+  if (Arr.isReadonlyArrayNonEmpty(missing)) {
     throw new MissingFamily({
       groups: missing,
       message: `Registry: no family registers the api's group(s) ${missing.map((group) => `"${group}"`).join(", ")}`,

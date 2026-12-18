@@ -773,7 +773,7 @@ const keyOf = (identifier: Identifier): string => `${identifier.type}:${identifi
 const loadIndex = (
   identifiers: ReadonlyArray<Identifier>,
   targets: Handlers.IncludeTargets,
-): Erased<Map<string, Value>> =>
+): Erased<MutableHashMap.MutableHashMap<string, Value>> =>
   Effect.map(
     Effect.forEach(
       Arr.dedupe(Arr.map(identifiers, (identifier) => identifier.type)),
@@ -796,11 +796,11 @@ const loadIndex = (
       { concurrency: "unbounded" },
     ),
     (batches) => {
-      const index = new Map<string, Value>();
-      for (const value of Arr.flatten(batches)) {
+      const index = MutableHashMap.empty<string, Value>();
+      Arr.forEach(Arr.flatten(batches), (value) => {
         const key = keyOf(value);
-        if (!index.has(key)) index.set(key, value);
-      }
+        if (!MutableHashMap.has(index, key)) MutableHashMap.set(index, key, value);
+      });
       return index;
     },
   );
@@ -813,7 +813,7 @@ const loadAll = (
 ): Erased<ReadonlyArray<Value>> =>
   Effect.map(loadIndex(identifiers, targets), (index) =>
     Arr.getSomes(
-      Arr.map(identifiers, (identifier) => Option.fromUndefinedOr(index.get(keyOf(identifier)))),
+      Arr.map(identifiers, (identifier) => MutableHashMap.get(index, keyOf(identifier))),
     ),
   );
 

@@ -30,7 +30,7 @@ export interface Projection {
   readonly excluded: ReadonlyArray<ExcludedField>;
 }
 
-const isJsonArray = (json: unknown): json is Schema.JsonArray => Arr.isArray(json);
+const isJsonArray = (json: Schema.Json): json is Schema.JsonArray => Arr.isArray(json);
 
 const keysOf = (object: R.ReadonlyRecord<string, Schema.Json>): ReadonlyArray<string> =>
   R.keys(object);

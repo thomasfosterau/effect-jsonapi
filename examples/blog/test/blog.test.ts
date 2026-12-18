@@ -597,7 +597,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             const articleId = Article.Id.make("1");
             const [firstComment, secondComment] = sampleComments;
             if (firstComment === undefined || secondComment === undefined) {
-              throw new Error("sample comments missing");
+              return yield* Effect.die("sample comments missing");
             }
 
             // Detach one comment
