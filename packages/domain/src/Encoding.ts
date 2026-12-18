@@ -459,8 +459,8 @@ const descriptorOf = (
   relationship.cardinality === "many"
     ? Relationship.many(target)
     : isOptional(field)
-      ? Relationship.optional(target, { filter: true })
-      : Relationship.one(target, { filter: true });
+      ? Relationship.optional(target, { filter: true, writable: true })
+      : Relationship.one(target, { filter: true, writable: true });
 
 /**
  * Derive the JSON:API resource that encodes `type`. Every field `type`
