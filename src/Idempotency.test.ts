@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpApiGroup } from "effect/http-api";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import * as ApiError from "./ApiError.js";
@@ -262,11 +262,12 @@ const server = (options: {
   readonly api: HttpApi.Constraint;
   readonly live: LiveGroup;
   readonly store: Idempotency.Store;
+  readonly idempotency?: Idempotency.LayerOptions;
 }) => {
   const appLayer = HttpApiBuilder.layer(erase(options.api)).pipe(
     Layer.provide(options.live),
     Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
-    Layer.provide(Idempotency.layer(options.store)),
+    Layer.provide(Idempotency.layer(options.store, options.idempotency)),
     Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
@@ -278,6 +279,7 @@ const server = (options: {
       readonly key?: string;
       readonly body?: unknown;
       readonly contentType?: string;
+      readonly headers?: Record<string, string>;
     }) => {
       const response = await handler(
         new Request(init.url ?? "http://localhost/articles", {
@@ -285,6 +287,7 @@ const server = (options: {
           headers: {
             "content-type": init.contentType ?? MEDIA_TYPE,
             ...definedMember("idempotency-key", init.key),
+            ...init.headers,
           },
           ...definedMember("body", init.body === undefined ? undefined : stringify(init.body)),
         }),
@@ -292,6 +295,7 @@ const server = (options: {
       return {
         status: response.status,
         replayed: response.headers.get(Idempotency.REPLAY_HEADER),
+        headers: response.headers,
         body: await response.text(),
       };
     },
@@ -582,6 +586,164 @@ describe("Idempotency.layer", () => {
       expect(yield* store.claim(attempt("k1", "fp"))).toEqual({ _tag: "Claimed" });
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Scoping: records are per-principal by default
+// ---------------------------------------------------------------------------
+
+describe("Idempotency scoping", () => {
+  it("replays the same key and body for the same caller, by default", async () => {
+    let calls = 0;
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.sync(() => {
+        calls += 1;
+        return { data: sample };
+      }),
+    );
+    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    onTestFinished(() => dispose());
+    const auth = { authorization: "Bearer alice" };
+    const first = await request({ key: "k1", body: createBody, headers: auth });
+    const second = await request({ key: "k1", body: createBody, headers: auth });
+    expect(calls).toBe(1);
+    expect(second.replayed).toBe("true");
+    expect(second.body).toBe(first.body);
+  });
+
+  it("does not serve one caller's recorded response to another caller sending the same key", async () => {
+    let calls = 0;
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.sync(() => {
+        calls += 1;
+        return { data: { ...sample, id: `article-${calls}` } };
+      }),
+    );
+    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    onTestFinished(() => dispose());
+    const first = await request({
+      key: "k1",
+      body: createBody,
+      headers: { authorization: "Bearer alice" },
+    });
+    const second = await request({
+      key: "k1",
+      body: createBody,
+      headers: { authorization: "Bearer bob" },
+    });
+    // Bob's write ran as a fresh one — his own resource, not Alice's replay.
+    expect(calls).toBe(2);
+    expect(first.status).toBe(201);
+    expect(first.replayed).toBeNull();
+    expect(second.status).toBe(201);
+    expect(second.replayed).toBeNull();
+    expect(second.body).not.toBe(first.body);
+  });
+
+  it("scopes by the Cookie header too, so cookie-authenticated callers are separated", async () => {
+    let calls = 0;
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.sync(() => {
+        calls += 1;
+        return { data: sample };
+      }),
+    );
+    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    onTestFinished(() => dispose());
+    await request({ key: "k1", body: createBody, headers: { cookie: "session=alice" } });
+    const other = await request({
+      key: "k1",
+      body: createBody,
+      headers: { cookie: "session=bob" },
+    });
+    expect(calls).toBe(2);
+    expect(other.replayed).toBeNull();
+  });
+
+  it('opts back into one global key space with scope: "global"', async () => {
+    let calls = 0;
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.sync(() => {
+        calls += 1;
+        return { data: sample };
+      }),
+    );
+    const { dispose, request } = server({
+      api,
+      live,
+      store: Idempotency.memoryStore(),
+      idempotency: { scope: "global" },
+    });
+    onTestFinished(() => dispose());
+    await request({ key: "k1", body: createBody, headers: { authorization: "Bearer alice" } });
+    const replay = await request({
+      key: "k1",
+      body: createBody,
+      headers: { authorization: "Bearer bob" },
+    });
+    expect(calls).toBe(1);
+    expect(replay.replayed).toBe("true");
+  });
+
+  it("accepts a custom scope function, folding its identifier into the stored key", async () => {
+    let calls = 0;
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.sync(() => {
+        calls += 1;
+        return { data: sample };
+      }),
+    );
+    const tenant = (request: HttpServerRequest.HttpServerRequest) =>
+      Effect.sync(() => request.headers["x-tenant"] ?? "anonymous");
+    const { dispose, request } = server({
+      api,
+      live,
+      store: Idempotency.memoryStore(),
+      idempotency: { scope: tenant },
+    });
+    onTestFinished(() => dispose());
+    await request({ key: "k1", body: createBody, headers: { "x-tenant": "acme" } });
+    const sameTenant = await request({
+      key: "k1",
+      body: createBody,
+      headers: { "x-tenant": "acme" },
+    });
+    const otherTenant = await request({
+      key: "k1",
+      body: createBody,
+      headers: { "x-tenant": "globex" },
+    });
+    expect(calls).toBe(2);
+    expect(sameTenant.replayed).toBe("true");
+    expect(otherTenant.replayed).toBeNull();
+  });
+
+  it("strips set-cookie and hop-by-hop headers before recording, so a replay never carries them", async () => {
+    const api = articlesApi(true);
+    const live = articlesLive(api, () =>
+      Effect.succeed(
+        HttpServerResponse.text(stringify({ data: sample }), {
+          status: 201,
+          contentType: MEDIA_TYPE,
+          headers: { "set-cookie": "session=secret", connection: "keep-alive" },
+        }),
+      ),
+    );
+    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    onTestFinished(() => dispose());
+    const first = await request({ key: "k1", body: createBody });
+    const replay = await request({ key: "k1", body: createBody });
+    expect(first.headers.get("set-cookie")).toBe("session=secret");
+    expect(replay.replayed).toBe("true");
+    expect(replay.headers.get("set-cookie")).toBeNull();
+    expect(replay.headers.get("connection")).toBeNull();
+    expect(replay.body).toBe(first.body);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -52,6 +52,7 @@
  * @since 0.15.0
  */
 import * as MutableHashMap from "effect/MutableHashMap";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -399,12 +400,13 @@ const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isA
 const canonicalValue = (value: Schema.Json): Schema.Json => {
   if (isJsonArray(value)) return value.map(canonicalValue);
   if (P.isObjectKeyword(value)) {
-    return R.fromEntries(
-      Arr.sort(R.keys<string, Schema.Json>(value), Order.String).map((key) => [
-        key,
-        canonicalValue(value[key]),
-      ]),
-    );
+    const keys = Arr.sort(R.keys<string, Schema.Json>(value), Order.String);
+    const out: Array<readonly [string, Schema.Json]> = [];
+    Arr.forEach(keys, (key) => {
+      const member = value[key];
+      if (member !== undefined) out.push([key, canonicalValue(member)]);
+    });
+    return R.fromEntries(out);
   }
   return value;
 };
@@ -617,15 +619,20 @@ export interface Recorded {
 /**
  * One attempt at an idempotent write, as handed to a {@link Store}.
  *
- * The whole `request` is here so a store can scope keys however the
- * application needs — per principal, per tenant — which this package cannot
- * know and therefore does not decide.
+ * The whole `request` is here so a store can inspect anything else about the
+ * caller. The {@link Scope} configured on {@link layer}, however, is already
+ * folded into `key` by the middleware: a store keyed by `attempt.key` alone
+ * is scoped per principal by default, with no extra work.
  *
  * @since 0.15.0
  * @category models
  */
 export interface Attempt {
-  /** The decoded `Idempotency-Key`. */
+  /**
+   * The decoded `Idempotency-Key`, folded with the configured {@link Scope}'s
+   * principal identifier (`"<scope>\\n<key>"`), or the bare key under
+   * `scope: "global"`.
+   */
   readonly key: string;
   /** The {@link fingerprint} of this request. */
   readonly fingerprint: string;
@@ -687,7 +694,9 @@ export interface Store {
 
 /**
  * An in-memory {@link Store}: a reference implementation of the contract, for
- * tests and single-process development.
+ * tests and single-process development. Entries are keyed by `attempt.key`,
+ * which {@link layer} has already folded the configured {@link Scope} into —
+ * so this store is per-principal by default, exactly like any other.
  *
  * Not for production — it is per-process (two servers do not share it) and
  * never evicts, so it has no retention policy to publish.
@@ -758,6 +767,80 @@ export const memoryStore = (): Store => {
 };
 
 // ---------------------------------------------------------------------------
+// Scoping
+// ---------------------------------------------------------------------------
+
+/**
+ * How an idempotency key is scoped to its caller: `"global"` for unscoped keys
+ * (one key space for every client), or a function yielding a principal
+ * identifier from the request — a user id read off a verified token, a tenant
+ * header — that {@link layer} folds into the stored key. A replay or a
+ * mismatch then only ever matches the same principal: a second caller sending
+ * the same key is never served the first caller's recorded response.
+ *
+ * The function cannot fail and needs no services (`Effect<string>`): read what
+ * the request already carries, or close over an ambient service. When it
+ * yields the same identifier for two requests, those requests share a key
+ * space.
+ *
+ * @since 0.32.0
+ * @category models
+ */
+export type Scope =
+  | "global"
+  | ((request: ServerRequest.HttpServerRequest) => Effect.Effect<string>);
+
+/**
+ * The options of {@link layer}.
+ *
+ * @since 0.32.0
+ * @category models
+ */
+export interface LayerOptions {
+  /**
+   * How keys are scoped. Defaults to a SHA-256 digest of the request's
+   * `Authorization` and `Cookie` headers — requests without either share one
+   * anonymous scope — so records are per-principal out of the box. `"global"`
+   * opts out, restoring one key space for every client; only choose it for
+   * writes no two callers can confuse.
+   */
+  readonly scope?: Scope;
+}
+
+// The default scope: the digest of the credential-bearing headers, so two
+// callers presenting different credentials never share a record even when
+// their keys collide.
+const defaultScope =
+  (
+    digest: typeof Digest.Digest.Service,
+  ): ((request: ServerRequest.HttpServerRequest) => Effect.Effect<string>) =>
+  (request) =>
+    digest.digestHex(
+      Digest.sha256,
+      new TextEncoder().encode(
+        `${request.headers["authorization"] ?? ""}\n${request.headers["cookie"] ?? ""}`,
+      ),
+    );
+
+// Headers a recorded response must not carry into a replay: hop-by-hop
+// headers (RFC 9110 §7.6.1) belong to one connection, and `set-cookie` is
+// per-recipient — replaying one client's cookie to another leaks a session.
+const UNRECORDED_HEADERS = MutableHashSet.fromIterable([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "set-cookie",
+]);
+
+const recordableHeaders = (headers: Record<string, string>): Record<string, string> =>
+  R.filter(headers, (_, name) => !MutableHashSet.has(UNRECORDED_HEADERS, name.toLowerCase()));
+
+// ---------------------------------------------------------------------------
 // The middleware
 // ---------------------------------------------------------------------------
 
@@ -811,8 +894,12 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
  *      A key is opt-in per request, exactly as the draft has it; an endpoint
  *      that insists on one declares `idempotency: "required"` and gets the
  *      package's standard 400.
- *   2. **A key** — fingerprints the request ({@link fingerprint}) and claims
- *      it in the store.
+ *   2. **A key** — fingerprints the request ({@link fingerprint}), folds the
+ *      configured {@link Scope} into the stored key, and claims it in the
+ *      store. Records are per-principal by default: the scope is a SHA-256
+ *      digest of the request's `Authorization` and `Cookie` headers unless
+ *      {@link LayerOptions.scope} says otherwise, so one caller's key never
+ *      matches another caller's record.
  *   3. **Claimed** — runs the endpoint. A *response* below 500 is recorded and
  *      returned — the success, and the rejections rendered before the handler
  *      runs (a malformed payload's 400, a negotiation 415), which is why a
@@ -824,7 +911,9 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
  *      with a response rather than fail, for the key to cover it.
  *   4. **Completed, same fingerprint** — the recorded response is replayed
  *      verbatim: the original status, headers and body, plus
- *      {@link REPLAY_HEADER}. A creation replays as its `201` with its
+ *      {@link REPLAY_HEADER}. Hop-by-hop headers and `set-cookie` are stripped
+ *      before recording, so a replay never carries one client's cookie to
+ *      another. A creation replays as its `201` with its
  *      `Location` and `self` intact, because the client's decoder is typed
  *      against the endpoint's declared status and a "distinguishable success"
  *      would break it.
@@ -862,11 +951,15 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
  * @since 0.15.0
  * @category layers
  */
-export const layer = (store: Store): Layer.Layer<Middleware> =>
+export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middleware> =>
   Layer.effect(
     Middleware,
-    Effect.map(Digest.Digest, (digest): typeof Middleware.Service =>
-      Effect.fnUntraced(function* (httpEffect) {
+    Effect.map(Digest.Digest, (digest): typeof Middleware.Service => {
+      const scopeFn: Opt.Option<
+        (request: ServerRequest.HttpServerRequest) => Effect.Effect<string>
+      > =
+        options?.scope === "global" ? Opt.none() : Opt.some(options?.scope ?? defaultScope(digest));
+      return Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
         if (raw === undefined || isSafe(request.method)) return yield* httpEffect;
@@ -878,7 +971,20 @@ export const layer = (store: Store): Layer.Layer<Middleware> =>
           url: request.url,
           body,
         });
-        const attempt: Attempt = { key, fingerprint: print, request };
+        // The scope folds into the stored key, so even a store keyed by
+        // `attempt.key` alone keeps one record per principal.
+        const scopeId: Opt.Option<string> = yield* Opt.match(scopeFn, {
+          onNone: () => Effect.succeed(Opt.none<string>()),
+          onSome: (fn) => Effect.map(fn(request), Opt.some),
+        });
+        const attempt: Attempt = {
+          key: Opt.match(scopeId, {
+            onNone: () => key,
+            onSome: (sid) => `${sid}\n${key}`,
+          }),
+          fingerprint: print,
+          request,
+        };
 
         const claim = yield* store.claim(attempt);
         // A key already seen: a different request under it is a mismatch;
@@ -898,7 +1004,7 @@ export const layer = (store: Store): Layer.Layer<Middleware> =>
               ? store.release(attempt)
               : store.complete(attempt, {
                   status: response.status,
-                  headers: { ...response.headers },
+                  headers: recordableHeaders({ ...response.headers }),
                   body: text.value,
                 });
           }),
@@ -907,6 +1013,6 @@ export const layer = (store: Store): Layer.Layer<Middleware> =>
           // claimed, or a write that never completed would block its retry.
           Effect.onError(() => store.release(attempt)),
         );
-      }),
-    ),
+      });
+    }),
   ).pipe(Layer.provide(Digest.layerWebCrypto));

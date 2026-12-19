@@ -246,7 +246,8 @@ const withSelfLink = Handlers.transform<SelfLinkLambda>((resource) => ({
 const linked = Handlers.data(article, { included: [related], onResource: withSelfLink });
 assertType<string>(linked.data.links.self);
 assertType<string>(linked.data.attributes.body);
-if (linked.included !== undefined) assertType<string>(linked.included[0].links.self);
+const firstIncluded = linked.included?.[0];
+if (firstIncluded !== undefined) assertType<string>(firstIncluded.links.self);
 // rejects: the lambda declares `self`, and nothing else
 assertType<string>(linked.data.links.related);
 

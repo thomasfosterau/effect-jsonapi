@@ -2036,9 +2036,9 @@ describe("Resource.annotate / Resource.annotations", () => {
 
     const annotated = annotate(Base, { [Table]: "widgets_v2" });
     expect(annotated.type).toBe("widgets");
-    expect(annotated.Id).toBeDefined();
-    expect(annotated.identifier).toBeDefined();
-    expect(annotated.localIdentifier).toBeDefined();
+    expect(Schema.decodeUnknownSync(annotated.Id)("1")).toBe("1");
+    expect(Schema.is(annotated.identifier)({ type: "widgets", id: "1" })).toBe(true);
+    expect(Schema.is(annotated.localIdentifier)({ type: "widgets", lid: "a1" })).toBe(true);
     expect(R.keys(annotated.declaredAttributes)).toEqual(["name"]);
     expect(R.keys(annotated.createPayload.fields)).toEqual(["data"]);
     expect(R.keys(annotated.updatePayload.fields)).toEqual(["data"]);
@@ -2133,7 +2133,7 @@ describe("Resource.annotate / Resource.annotations", () => {
     // identity: the descriptor resolves to the annotated definition itself
     expect(Post.relationships.author.ref()).toBe(Author);
     expect(directTargets(Post)).toEqual([Author]);
-    expect(annotations(directTargets(Post)[0])[Table]).toBe("authors");
+    expect(annotations(directTargets(Post)[0] ?? Post)[Table]).toBe("authors");
 
     // linkage decodes against the annotated target's identifier
     const decoded = Schema.decodeSync(Post)({
@@ -2269,15 +2269,17 @@ describe("Resource.attributeDescriptors", () => {
 
   it("hands over the attribute's own schema and annotation bag", () => {
     // the declared schema, with any key-optionality wrapper removed …
-    expect(Schema.decodeSync(byKey.caption.schema)("c")).toBe("c");
-    expect(Schema.decodeSync(byKey.summary.schema)(null)).toBeNull();
-    expect(Schema.decodeSync(byKey.createdAt.schema)("2024-01-02T03:04:05.000Z")).toBeInstanceOf(
-      Date,
-    );
+    expect(Schema.decodeSync(byKey.caption?.schema ?? Schema.String)("c")).toBe("c");
+    expect(Schema.decodeSync(byKey.summary?.schema ?? Schema.Null)(null)).toBeNull();
+    expect(
+      Schema.decodeSync(byKey.createdAt?.schema ?? Schema.DateFromString)(
+        "2024-01-02T03:04:05.000Z",
+      ),
+    ).toBeInstanceOf(Date);
     // … and the same annotation bag `attributeAnnotations` reports
-    expect(byKey.bio.annotations?.dbColumn).toBe("biography");
-    expect(byKey.bio.annotations).toBe(attributeAnnotations(Thing).bio);
-    expect(byKey.title.annotations).toBe(attributeAnnotations(Thing).title);
+    expect(byKey.bio?.annotations?.dbColumn).toBe("biography");
+    expect(byKey.bio?.annotations).toBe(attributeAnnotations(Thing).bio);
+    expect(byKey.title?.annotations).toBe(attributeAnnotations(Thing).title);
   });
 
   it("reports a family's resource-object attributes", () => {

@@ -25,8 +25,8 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
 }) {}
 
 const Api = HttpApi.make("blog").add(
-  Group.resource(Article, { error: [ArticleNotFound] }).add(
-    Endpoint.action(Article, "publish", { error: [ArticleNotFound] }),
+  Group.resource(Article, { error: [ArticleNotFound, ApiError.DuplicateId] }).add(
+    Endpoint.action(Article, "publish", { error: [ArticleNotFound, ApiError.DuplicateId] }),
   ),
 );
 
@@ -36,7 +36,8 @@ const article = (id: string, title: string, published: boolean) =>
   Article.make({ id: Article.Id.make(id), attributes: { title, published } });
 
 const articles = ResourceService.memory(Article, {
-  notFound: (id) => new ArticleNotFound({ id }),
+  notFound: (id): ArticleNotFound | ApiError.DuplicateId => new ArticleNotFound({ id }),
+  conflict: (id) => new ApiError.DuplicateId({ id }),
   initial: [article("1", "Hello", false), article("2", "World", false)],
 });
 

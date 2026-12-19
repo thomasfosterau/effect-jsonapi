@@ -138,6 +138,31 @@ describe("registry ↔ contract", () => {
   it("answers none for an unregistered handler", () => {
     expect(Option.isNone(Registry.handlerFor(families, "people", "restore"))).toBe(true);
   });
+
+  it("checkRegistry passes when every group has exactly one family", () => {
+    expect(() => Registry.checkRegistry(Api, families)).not.toThrow();
+  });
+
+  it("checkRegistry refuses an api group no family registers, naming it", () => {
+    expect(() => Registry.checkRegistry(Api, [peopleFamily])).toThrow(Registry.MissingFamily);
+    try {
+      Registry.checkRegistry(Api, [peopleFamily]);
+      assert.fail("expected MissingFamily");
+    } catch (error) {
+      expect(error).toBeInstanceOf(Registry.MissingFamily);
+      expect((error as Registry.MissingFamily).groups).toEqual(["contests"]);
+    }
+  });
+
+  it("checkRegistry refuses two families naming the same group", () => {
+    expect(() => Registry.checkRegistry(Api, [peopleFamily, peopleFamily])).toThrow(
+      Registry.DuplicateFamily,
+    );
+  });
+
+  it("Registry.layer refuses a missing family at module init, not on the first request", () => {
+    expect(() => Registry.layer(Api, [peopleFamily])).toThrow(Registry.MissingFamily);
+  });
 });
 
 describe("the router, over HTTP", () => {

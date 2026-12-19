@@ -35,8 +35,8 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 }) {}
 class Locked extends ApiError.make<Locked>()("Locked", { status: 423, fields: {} }) {}
 
-const articles = Group.resource(Article, { error: [NotFound, Locked] });
-const tags = Group.resource(Tag, { error: [NotFound] });
+const articles = Group.resource(Article, { error: [NotFound, Locked, ApiError.DuplicateId] });
+const tags = Group.resource(Tag, { error: [NotFound, ApiError.DuplicateId] });
 const Api = HttpApi.make("atomic")
   .add(articles)
   .add(tags)
@@ -46,7 +46,7 @@ const Api = HttpApi.make("atomic")
       "quiet",
       Endpoint.operations([Article], {
         path: "/quiet",
-        error: [NotFound, Locked],
+        error: [NotFound, Locked, ApiError.DuplicateId],
         success: [HttpApiSchema.NoContent],
       }),
     ),
@@ -54,11 +54,12 @@ const Api = HttpApi.make("atomic")
 
 class Articles extends Context.Service<
   Articles,
-  ResourceService.Complete<typeof Article, NotFound>
+  ResourceService.Complete<typeof Article, NotFound | ApiError.DuplicateId>
 >()("test/Articles") {}
-class Tags extends Context.Service<Tags, ResourceService.Complete<typeof Tag, NotFound>>()(
-  "test/Tags",
-) {}
+class Tags extends Context.Service<
+  Tags,
+  ResourceService.Complete<typeof Tag, NotFound | ApiError.DuplicateId>
+>()("test/Tags") {}
 
 const tag = (id: string) => Tag.make({ id: Tag.Id.make(id), attributes: { name: id } });
 
@@ -75,7 +76,11 @@ interface Options {
 const serve = (options: Options = {}) => {
   const articleWrites = Effect.map(
     Effect.service(Articles),
-    (service): Partial<ResourceService.Service<typeof Article, NotFound | Locked>> => {
+    (
+      service,
+    ): Partial<
+      ResourceService.Service<typeof Article, NotFound | Locked | ApiError.DuplicateId>
+    > => {
       const { delete: remove, ...rest } = service;
       return options.withoutDelete === true ? rest : { ...rest, delete: options.remove ?? remove };
     },
@@ -102,14 +107,18 @@ const serve = (options: Options = {}) => {
     Layer.provide(
       Layer.effect(
         Articles,
-        ResourceService.memory(Article, { notFound: (id) => new NotFound({ id }) }),
+        ResourceService.memory(Article, {
+          notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
+          conflict: (id) => new ApiError.DuplicateId({ id }),
+        }),
       ),
     ),
     Layer.provide(
       Layer.effect(
         Tags,
         ResourceService.memory(Tag, {
-          notFound: (id) => new NotFound({ id }),
+          notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
+          conflict: (id) => new ApiError.DuplicateId({ id }),
           initial: [tag("t1"), tag("t2")],
         }),
       ),
@@ -259,5 +268,46 @@ describe("ResourceService.operationsLayer", () => {
     const api = serve({ withoutDelete: true });
     const { status } = await api.operations([{ op: "remove", ref: { type: "articles", id: "1" } }]);
     expect(status).toBe(500);
+  });
+
+  it("scopes a lid by resource type: the same lid may name an article and a tag", async () => {
+    const api = serve();
+    const { status, body } = await api.operations([
+      addArticle("shared", "Hello"),
+      { op: "add", data: { type: "tags", lid: "shared", attributes: { name: "fresh" } } },
+      { op: "update", data: { type: "articles", lid: "shared", attributes: { title: "Renamed" } } },
+      { op: "remove", ref: { type: "tags", lid: "shared" } },
+    ]);
+    expect(status).toBe(200);
+    const articleId = body["atomic:results"][0].data.id;
+    const tagId = body["atomic:results"][1].data.id;
+    // the update hit the article, not the tag: each lid resolved by (type, lid)
+    expect(articleId).not.toBe(tagId);
+    expect(body["atomic:results"][2].data).toMatchObject({
+      id: articleId,
+      attributes: { title: "Renamed" },
+    });
+    expect((await api.get(`/tags/${tagId}`)).status).toBe(404);
+    expect((await api.get(`/articles/${articleId}`)).body.data.attributes.title).toBe("Renamed");
+  });
+
+  it("answers 400 naming /atomic:operations/N/data/lid for a duplicate lid within one type", async () => {
+    const api = serve();
+    const { status, body } = await api.operations([addArticle("a", "One"), addArticle("a", "Two")]);
+    expect(status).toBe(400);
+    expect(body.errors[0]).toMatchObject({
+      status: "400",
+      source: { pointer: "/atomic:operations/1/data/lid" },
+    });
+  });
+
+  it("answers 400 for a lid ref whose type disagrees with the type it was created under", async () => {
+    const api = serve();
+    const { status, body } = await api.operations([
+      addArticle("a", "Hello"),
+      { op: "remove", ref: { type: "tags", lid: "a" } },
+    ]);
+    expect(status).toBe(400);
+    expect(body.errors[0].detail).toMatch(/lid "a"/);
   });
 });

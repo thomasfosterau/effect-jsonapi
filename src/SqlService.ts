@@ -10,6 +10,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
+import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -19,10 +20,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import type * as Filter from "./Filter.js";
 import * as Handlers from "./Handlers.js";
+import { identifiersOf } from "./internal/linkage.js";
 import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
 import { definedMember } from "./internal/members.js";
-import { capOf, MAX_SIZE } from "./internal/pagination.js";
+import { capOf, MAX_SIZE, windowOf } from "./internal/pagination.js";
 import { type ErasedService, forResource, pairBatch } from "./internal/erasedService.js";
 import type * as Pagination from "./Pagination.js";
 import * as Relationship from "./Relationship.js";
@@ -66,7 +68,7 @@ export interface ToManyStorage {
  * @category models
  */
 export interface PaginatedStorage<Target extends ResourceService.Definition> {
-  readonly target: Omit<Options<Target, never>, "notFound" | "invalidCursor">;
+  readonly target: Omit<Options<Target, never>, "notFound" | "invalidCursor" | "conflict">;
   readonly owner: ToOneStorage | ToManyStorage;
 }
 
@@ -103,6 +105,14 @@ export interface Options<Res extends ResourceService.Definition, E> {
   readonly table: string;
   /** The failure for an id the table does not hold, e.g. the group's 404. */
   readonly notFound: (id: string) => E;
+  /**
+   * The failure for a create carrying a client-generated id the table
+   * already holds — JSON:API 1.1 requires 409 Conflict there — e.g.
+   * `(id) => new ApiError.DuplicateId({ id })`. Checked inside the insert's
+   * transaction, so a duplicate never reaches the driver's unique
+   * constraint (which would be a defect, answered 500).
+   */
+  readonly conflict: (id: string) => E;
   /** The id column. Defaults to `id`. */
   readonly id?: string;
   /**
@@ -149,10 +159,12 @@ export interface Options<Res extends ResourceService.Definition, E> {
 // A row as a driver answers it.
 type Row = R.ReadonlyRecord<string, Schema.Json>;
 
-// One `ORDER BY` term: a column and its direction.
+// One `ORDER BY` term: a column and its direction. `text` marks a string
+// column, whose comparisons and ordering follow code-point order (F-ORD-2).
 interface OrderTerm {
   readonly column: string;
   readonly direction: "asc" | "desc";
+  readonly text?: boolean;
 }
 
 // The resolved pages of the `Pagination` strategies, recognised by shape:
@@ -165,17 +177,6 @@ const isCursorPage = (page: unknown): page is CursorPage =>
   Option.isOption(page.after) &&
   P.hasProperty(page, "before") &&
   Option.isOption(page.before);
-const isOffsetPage = (page: unknown): page is Pagination.OffsetPage =>
-  P.hasProperty(page, "offset") &&
-  P.isNumber(page.offset) &&
-  P.hasProperty(page, "limit") &&
-  Option.isOption(page.limit);
-const isNumberPage = (page: unknown): page is Pagination.NumberPage =>
-  P.hasProperty(page, "number") &&
-  P.isNumber(page.number) &&
-  P.hasProperty(page, "size") &&
-  Option.isOption(page.size);
-
 // An id cell as the id string it stores.
 const text = (cell: Schema.Json): string =>
   P.isString(cell) ? cell : P.isNumber(cell) ? cell.toString() : render(cell);
@@ -343,7 +344,7 @@ const unsupported = (message: string) => Effect.die(declarationError(`SqlService
  * import { Effect, Schema } from "effect"
  * import { SqliteClient } from "@effect/sql-sqlite-node"
  * import { SqlClient } from "effect/sql"
- * import { Resource } from "@thomasfosterau/effect-jsonapi"
+ * import { ApiError, Resource } from "@thomasfosterau/effect-jsonapi"
  * import * as SqlService from "@thomasfosterau/effect-jsonapi/SqlService"
  *
  * const Article = Resource.make("articles", { attributes: { title: Schema.String } })
@@ -355,9 +356,10 @@ const unsupported = (message: string) => Effect.die(declarationError(`SqlService
  *   const sql = yield* SqlClient.SqlClient
  *   yield* sql`CREATE TABLE articles (id TEXT PRIMARY KEY, title TEXT NOT NULL)`
  *   yield* sql`INSERT INTO articles (id, title) VALUES ('1', 'Hello')`
- *   const articles = yield* SqlService.make(Article, {
+ *   const articles = yield* SqlService.make<typeof Article, ArticleNotFound | ApiError.DuplicateId>(Article, {
  *     table: "articles",
- *     notFound: (id) => new ArticleNotFound({ id })
+ *     notFound: (id) => new ArticleNotFound({ id }),
+ *     conflict: (id) => new ApiError.DuplicateId({ id })
  *   })
  *   const page = yield* articles.list({ sort: [{ field: "title", direction: "asc" }] })
  *   strictEqual(page.total, 1)
@@ -409,10 +411,14 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       { concurrency: "unbounded" },
     );
 
-  // A row and its to-many rows, as the resource value they store.
+  // A row and its to-many rows, as the resource value they store. `members`
+  // holds each relationship's join rows grouped by their `from` id (built
+  // once per batch in `values`), so a row's linkage is a lookup.
   const toValue = (
     row: Row,
-    members: ReadonlyArray<readonly [Plan["toMany"][number], ReadonlyArray<Row>]>,
+    members: ReadonlyArray<
+      readonly [Plan["toMany"][number], MutableHashMap.MutableHashMap<string, Array<Row>>]
+    >,
   ) => {
     const id = text(row[plan.id] ?? null);
     return Effect.map(
@@ -446,22 +452,18 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
               },
             ] as const;
           }),
-          ...Arr.map(
-            members,
-            ([relationship, rows]) =>
-              [
-                relationship.name,
-                {
-                  data: Arr.map(
-                    Arr.filter(rows, (member) => text(member.from ?? null) === id),
-                    (member): Identifier => ({
-                      type: relationship.type,
-                      id: text(member.to ?? null),
-                    }),
-                  ),
-                },
-              ] as const,
-          ),
+          ...Arr.map(members, ([relationship, byFrom]) => {
+            const rows = Option.getOrElse(MutableHashMap.get(byFrom, id), () => []);
+            return [
+              relationship.name,
+              {
+                data: Arr.map(rows, (member): Identifier => ({
+                  type: relationship.type,
+                  id: text(member.to ?? null),
+                })),
+              },
+            ] as const;
+          }),
           ...Arr.map(
             plan.paginated,
             ({ name }) => [name, Handlers.paginatedRelationship(resource.type, id, name)] as const,
@@ -473,7 +475,27 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
 
   const values = (rows: ReadonlyArray<Row>) =>
     Effect.flatMap(linkages(Arr.map(rows, (row) => text(row[plan.id] ?? null))), (members) =>
-      Effect.forEach(rows, (row) => toValue(row, members), { concurrency: "unbounded" }),
+      Effect.forEach(
+        rows,
+        (row) =>
+          toValue(
+            row,
+            // Group each relationship's join rows by their `from` id once, in
+            // result order, so building each row's linkage is a lookup
+            // instead of a filter over every join row.
+            Arr.map(members, ([relationship, joinRows]) => {
+              const byFrom = MutableHashMap.empty<string, Array<Row>>();
+              Arr.forEach(joinRows, (member) => {
+                const from = text(member.from ?? null);
+                const bucket = MutableHashMap.get(byFrom, from);
+                if (Option.isNone(bucket)) MutableHashMap.set(byFrom, from, [member]);
+                else bucket.value.push(member);
+              });
+              return [relationship, byFrom] as const;
+            }),
+          ),
+        { concurrency: "unbounded" },
+      ),
     );
 
   const encodeAttribute = <V>(key: string, value: V) =>
@@ -570,6 +592,16 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       }),
     );
 
+  // Whether the table holds `id`: the pre-check a write runs before it
+  // touches the row, which a full `find` (row plus every join row, decoded)
+  // does not need to answer.
+  const exists = (id: string): Effect.Effect<void, E> =>
+    Effect.flatMap(
+      Effect.orDie(sql`SELECT 1 FROM ${table} WHERE ${sql(plan.id)} = ${id} LIMIT 1`),
+      (rows) =>
+        Arr.isReadonlyArrayNonEmpty(rows) ? Effect.void : Effect.fail(options.notFound(id)),
+    );
+
   const where = (filter: ResourceService.ListQuery["filter"]) =>
     P.isUndefined(filter) ? Effect.succeed(sql.literal("1=1")) : condition(sql, plan, filter);
 
@@ -581,64 +613,109 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
         (term) =>
           Option.match(columnOf(plan, term.field), {
             onNone: () => unsupported(`cannot sort by "${term.field}"`),
-            onSome: (column) => Effect.succeed({ column, direction: term.direction }),
+            onSome: (column) =>
+              Effect.succeed({
+                column,
+                direction: term.direction,
+                text: Arr.some(
+                  plan.attributes,
+                  (a) => a.column === column && a.codec.ast._tag === "String",
+                ),
+              }),
           }),
         { concurrency: "unbounded" },
       ),
       (terms): ReadonlyArray<OrderTerm> => [...terms, { column: plan.id, direction: "asc" }],
     );
 
-  // `ORDER BY` over `terms`, each reversed when `reverse` is set.
+  // A term's column as a comparable reference: string columns compare in
+  // code-point order (F-ORD-2), pinned explicitly where the dialect's default
+  // collation is locale-aware.
+  const columnRef = (term: OrderTerm) =>
+    term.text
+      ? sql.onDialectOrElse({
+          sqlite: () => sql`${sql(term.column)}`,
+          pg: () => sql`${sql(term.column)} COLLATE "C"`,
+          mysql: () => sql`${sql(term.column)} COLLATE utf8mb4_bin`,
+          orElse: () => sql`${sql(term.column)}`,
+        })
+      : sql`${sql(term.column)}`;
+
+  // `ORDER BY` over `terms`, each reversed when `reverse` is set, with NULL
+  // placement pinned to the sort profile (S-ORD-3: NULLs last ascending,
+  // first descending) so a keyset walk visits every row exactly once.
   const orderBy = (terms: ReadonlyArray<OrderTerm>, reverse = false) =>
     sql.csv(
       "ORDER BY",
-      Arr.map(
-        terms,
-        (term) =>
-          sql`${sql(term.column)} ${sql.literal((term.direction === "desc") === reverse ? "ASC" : "DESC")}`,
-      ),
+      Arr.map(terms, (term) => {
+        const asc = (term.direction === "asc") !== reverse;
+        const column = columnRef(term);
+        const direction = sql.literal(asc ? "ASC" : "DESC");
+        return sql.onDialectOrElse({
+          sqlite: () =>
+            sql`${column} ${direction} ${sql.literal(asc ? "NULLS LAST" : "NULLS FIRST")}`,
+          pg: () => sql`${column} ${direction} ${sql.literal(asc ? "NULLS LAST" : "NULLS FIRST")}`,
+          // MySQL has no NULLS FIRST/LAST: a leading CASE key pins placement.
+          orElse: () =>
+            sql`CASE WHEN ${sql(term.column)} IS NULL THEN ${sql.literal(asc ? "1" : "0")} ELSE ${sql.literal(asc ? "0" : "1")} END, ${column} ${direction}`,
+        });
+      }),
     );
 
-  // The rows strictly after (`forward`) or before the cursor row `at` in
-  // the order of `terms`: the keyset condition, one disjunct per term.
-  const keyset = (terms: ReadonlyArray<OrderTerm>, at: Row, forward: boolean) =>
-    sql.or(
-      Arr.map(terms, (term, index) =>
-        sql.and([
-          ...Arr.map(
-            terms.slice(0, index),
-            (equal) => sql`${sql(equal.column)} = ${at[equal.column] ?? null}`,
-          ),
-          sql`${sql(term.column)} ${sql.literal((term.direction === "asc") === forward ? ">" : "<")} ${at[term.column] ?? null}`,
-        ]),
-      ),
-    );
+  // The rows strictly after (`forward`) or before the cursor row `at` in the
+  // order of `terms`: one disjunct per term, NULL-aware so a NULL sort value
+  // neither drops rows nor ties wrongly, plus a redundant leading bound on
+  // the first term so the planner can use an index on `(columns…, id)`.
+  const keyset = (terms: ReadonlyArray<OrderTerm>, at: Row, forward: boolean) => {
+    // Whether the term emits ASC in this walk — NULLS LAST — or DESC.
+    const emittedAsc = (term: OrderTerm) => (term.direction === "asc") === forward;
+    const valueOf = (term: OrderTerm) => at[term.column] ?? null;
+    const disjuncts = Arr.map(terms, (term, index) => {
+      const value = valueOf(term);
+      const equalities = Arr.map(terms.slice(0, index), (equal) => {
+        const v = valueOf(equal);
+        return v === null ? sql`${sql(equal.column)} IS NULL` : sql`${sql(equal.column)} = ${v}`;
+      });
+      if (value === null) {
+        // NULLS LAST ascending: NULL is the last value, so no row is strictly
+        // beyond a NULL cursor value at this term — later terms carry the
+        // walk. NULLS FIRST descending: every non-NULL value is beyond it.
+        return emittedAsc(term)
+          ? null
+          : sql.and([...equalities, sql`${sql(term.column)} IS NOT NULL`]);
+      }
+      const operator = sql.literal(emittedAsc(term) ? ">" : "<");
+      // NULLS LAST ascending: NULL rows sort after a non-NULL cursor value,
+      // so they are part of the walk.
+      const comparison = emittedAsc(term)
+        ? sql`(${columnRef(term)} ${operator} ${value} OR ${sql(term.column)} IS NULL)`
+        : sql`${columnRef(term)} ${operator} ${value}`;
+      return sql.and([...equalities, comparison]);
+    }).filter(P.isNotNullish);
+    const first = Option.getOrUndefined(Arr.head(terms));
+    const leading =
+      first === undefined
+        ? sql.literal("1=1")
+        : valueOf(first) === null
+          ? emittedAsc(first)
+            ? sql`${sql(first.column)} IS NULL`
+            : sql.literal("1=1")
+          : emittedAsc(first)
+            ? sql`(${columnRef(first)} >= ${valueOf(first)} OR ${sql(first.column)} IS NULL)`
+            : sql`${columnRef(first)} <= ${valueOf(first)}`;
+    return sql.and([
+      leading,
+      Arr.isReadonlyArrayEmpty(disjuncts) ? sql.literal("1=0") : sql.or(disjuncts),
+    ]);
+  };
 
   // An offset or page-number window, from the strategy's resolved page or
-  // the bare page fields.
+  // the bare page fields (one shared helper, so the backends cannot drift).
   const window = (query: ResourceService.ListQuery) => {
-    const resolved = query.pagination;
-    const page = query.page ?? {};
-    if (P.isUndefined(resolved) && Arr.some(R.values(page), P.isString)) {
+    if (P.isUndefined(query.pagination) && Arr.some(R.values(query.page ?? {}), P.isString)) {
       return unsupported("pages by cursor only through a `Pagination.cursor` strategy");
     }
-    const at = (key: string) => Option.filter(Option.fromUndefinedOr(page[key]), P.isNumber);
-    const bounds = isOffsetPage(resolved)
-      ? { limit: resolved.limit, offset: Option.some(resolved.offset) }
-      : isNumberPage(resolved)
-        ? {
-            limit: resolved.size,
-            offset: Option.map(resolved.size, (size) => (resolved.number - 1) * size),
-          }
-        : Option.isSome(at("number")) || Option.isSome(at("size"))
-          ? {
-              limit: at("size"),
-              offset: Option.map(
-                at("size"),
-                (size) => (Option.getOrElse(at("number"), () => 1) - 1) * size,
-              ),
-            }
-          : { limit: at("limit"), offset: at("offset") };
+    const bounds = windowOf(query);
     const limit = Option.match(cap, {
       onNone: () => bounds.limit,
       onSome: (max) =>
@@ -651,7 +728,16 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
         onNone: () =>
           Option.match(bounds.offset, {
             onNone: () => sql.literal(""),
-            onSome: (skip) => sql`LIMIT -1 OFFSET ${skip}`,
+            // An offset with no limit: `LIMIT -1` is SQLite-only —
+            // PostgreSQL rejects a negative limit and MySQL needs an
+            // explicit one.
+            onSome: (skip) =>
+              sql.onDialectOrElse({
+                sqlite: () => sql`LIMIT -1 OFFSET ${skip}`,
+                pg: () => sql`OFFSET ${skip}`,
+                mysql: () => sql`LIMIT 18446744073709551615 OFFSET ${skip}`,
+                orElse: () => sql`OFFSET ${skip}`,
+              }),
           }),
         onSome: (take) => sql`LIMIT ${take} OFFSET ${Option.getOrElse(bounds.offset, () => 0)}`,
       }),
@@ -691,15 +777,21 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
             keyset(terms, row, !before),
           ),
       });
-      const fetched = yield* Effect.orDie(
-        sql<Row>`SELECT * FROM ${table} WHERE ${filter} AND ${bound} ${orderBy(terms, before)} LIMIT ${size + 1}`,
+      // The page and the COUNT are independent, so they run concurrently —
+      // the count is an O(table) scan that must not serialise behind the
+      // O(page) keyset query on pooled drivers.
+      const [fetched, [count]] = yield* Effect.orDie(
+        Effect.all(
+          [
+            sql<Row>`SELECT * FROM ${table} WHERE ${filter} AND ${bound} ${orderBy(terms, before)} LIMIT ${size + 1}`,
+            sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`,
+          ],
+          { concurrency: 2 },
+        ),
       );
       const more = fetched.length > size;
       const rows = before ? Arr.reverse(fetched.slice(0, size)) : fetched.slice(0, size);
       const ids = Arr.map(rows, (row) => text(row[plan.id] ?? null));
-      const [count] = yield* Effect.orDie(
-        sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`,
-      );
       const cursored = Option.isSome(page.after) || Option.isSome(page.before);
       const served = {
         first: Arr.head(ids),
@@ -722,11 +814,15 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       return yield* Effect.orDie(
         Effect.gen(function* () {
           const page = yield* window(query);
-          const rows =
-            yield* sql<Row>`SELECT * FROM ${table} WHERE ${filter} ${orderBy(terms)} ${page}`;
-          const [count] = yield* sql<{
-            readonly total: number;
-          }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`;
+          const [rows, [count]] = yield* Effect.all(
+            [
+              sql<Row>`SELECT * FROM ${table} WHERE ${filter} ${orderBy(terms)} ${page}`,
+              sql<{
+                readonly total: number;
+              }>`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`,
+            ],
+            { concurrency: 2 },
+          );
           return { items: yield* values(rows), total: count?.total ?? 0 };
         }),
       );
@@ -749,6 +845,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                 ...definedMember("maxPageSize", options.maxPageSize),
                 ...stored.target,
                 notFound: options.notFound,
+                conflict: options.conflict,
               };
               const members = serviceOf(
                 sql,
@@ -765,7 +862,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                 ? query.sort
                 : relationship.order;
               return Effect.andThen(
-                find(id),
+                exists(id),
                 members.listWithin(P.isUndefined(sort) ? query : { ...query, sort }, scope),
               );
             },
@@ -778,22 +875,37 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
     findMany: (ids) => Effect.orDie(Effect.flatMap(rowsById(ids), values)),
     list: (query) => listWithin(query, sql.literal("1=1")),
     create: (data) =>
-      Effect.orDie(
-        sql.withTransaction(
-          Effect.gen(function* () {
-            const columns = yield* columnsOf(data);
-            const row = P.isUndefined(data.id) ? columns : { ...columns, [plan.id]: data.id };
-            const [inserted] =
-              yield* sql<Row>`INSERT INTO ${table} ${sql.insert(row).returning(sql(plan.id))}`;
-            const id = text(inserted?.[plan.id] ?? data.id ?? null);
-            yield* writeMembers(id, data);
-            return id;
-          }),
+      Effect.flatMap(
+        // A database failure is a defect (answered 500). The duplicate-id
+        // check runs inside the transaction but reports through `null`, so
+        // the typed conflict failure (409) stays out of the SQL error
+        // channel.
+        Effect.orDie(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              // A client-generated id that already exists is the client's
+              // conflict (409), checked before the insert so the unique
+              // constraint — a defect, answered 500 — is never reached.
+              if (!P.isUndefined(data.id)) {
+                const existing =
+                  yield* sql<Row>`SELECT ${sql(plan.id)} FROM ${table} WHERE ${sql(plan.id)} = ${data.id} LIMIT 1`;
+                if (Arr.isReadonlyArrayNonEmpty(existing)) return null;
+              }
+              const columns = yield* columnsOf(data);
+              const row = P.isUndefined(data.id) ? columns : { ...columns, [plan.id]: data.id };
+              const [inserted] =
+                yield* sql<Row>`INSERT INTO ${table} ${sql.insert(row).returning(sql(plan.id))}`;
+              const id = text(inserted?.[plan.id] ?? data.id ?? null);
+              yield* writeMembers(id, data);
+              return id;
+            }),
+          ),
         ),
-      ).pipe(Effect.flatMap(find)),
+        (id) => (id === null ? Effect.fail(options.conflict(data.id ?? "")) : find(id)),
+      ),
     update: (id, data) =>
       Effect.andThen(
-        find(id),
+        exists(id),
         Effect.orDie(
           sql.withTransaction(
             Effect.gen(function* () {
@@ -808,7 +920,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       ).pipe(Effect.andThen(find(id))),
     delete: (id) =>
       Effect.andThen(
-        find(id),
+        exists(id),
         Effect.orDie(
           sql.withTransaction(
             Effect.andThen(
@@ -826,7 +938,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
     related,
     setRelationship: (id, name, data) =>
       Effect.andThen(
-        find(id),
+        exists(id),
         Effect.orDie(
           Option.match(
             Arr.findFirst(plan.toMany, (relationship) => relationship.name === name),
@@ -881,7 +993,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       ),
     removeFromRelationship: (id, name, data) =>
       Effect.andThen(
-        find(id),
+        exists(id),
         Effect.orDie(
           Option.match(
             Arr.findFirst(plan.toMany, (relationship) => relationship.name === name),
@@ -903,9 +1015,6 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
   };
   return { plan, service, listWithin };
 };
-
-const identifiersOf = (linkage: Handlers.LinkageValue): ReadonlyArray<Identifier> =>
-  P.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;
 
 // A decoded filter that is the `Filter` grammar's tree, which a field map's
 // struct never is: its members are field names, and none is `_tag`.

@@ -53,3 +53,47 @@ export const inline = ResourceService.operationsLayer(Api, "operations", [
 ]);
 export const builds: [Layer.Error<typeof inline>] extends [never] ? true : false = true;
 export const needsNothing: [Layer.Services<typeof inline>] extends [never] ? true : false = true;
+
+// ---------------------------------------------------------------------------
+// The `transaction` option: a transaction that adds an error and a
+// requirement is inferred, without naming the layer's type arguments
+// ---------------------------------------------------------------------------
+
+class TransientFailure extends ApiError.make<TransientFailure>()("TransientFailure", {
+  status: 503,
+  fields: {},
+}) {}
+class Transaction extends Context.Service<Transaction, { readonly db: string }>()("Transaction") {}
+
+// effect-domain's `Transaction.atomically`-shaped generic function: TS cannot
+// infer TE/TR from `<A, E, R>(effect: Effect<A, E, R>) => Effect<A, E | TE, R | TR>`
+// given as a generic parameter, but it assigns to the option's erased signature.
+declare const atomically: <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E | TransientFailure, R | Transaction>;
+
+const txArticles = Group.resource(Article, { error: [NotFound, TransientFailure] });
+const txApi = HttpApi.make("blog")
+  .add(txArticles)
+  .add(Group.operations([txArticles]));
+
+const txWrites = [ResourceService.writes(Article, Effect.service(Articles))] as const;
+export const withTransaction = ResourceService.operationsLayer(txApi, "operations", txWrites, {
+  transaction: atomically,
+});
+// the transaction's requirement is inferred into the layer's requirements
+export const addsRequirement: [Transaction] extends [Layer.Services<typeof withTransaction>]
+  ? true
+  : false = true;
+
+class UndeclaredTx extends ApiError.make<UndeclaredTx>()("UndeclaredTx", {
+  status: 500,
+  fields: {},
+}) {}
+declare const bad: <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E | UndeclaredTx, R>;
+const a = txApi;
+const ws = txWrites;
+// rejects: a transaction failure the operations endpoint does not declare
+export const badTx = ResourceService.operationsLayer(a, "operations", ws, { transaction: bad });

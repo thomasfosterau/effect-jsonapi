@@ -181,7 +181,8 @@ const colon = Filter.dialect({
     });
     const [first, ...rest] = issues;
     if (first !== undefined) return Result.fail([first, ...rest]);
-    return Result.succeed(nodes.length === 1 ? nodes[0] : Filter.and(...nodes));
+    const node = nodes.length === 1 ? nodes[0] : undefined;
+    return Result.succeed(node ?? Filter.and(...nodes));
   },
   encode: (root) => {
     const parts = (node: Filter.WireNode): ReadonlyArray<string> =>

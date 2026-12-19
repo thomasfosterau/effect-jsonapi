@@ -48,10 +48,18 @@ export default defineConfig({
           output: [],
         },
       },
+      // Not a gate: benchmarks record a baseline for docs/performance.md.
+      bench: {
+        command: "vp test bench --run",
+        cache: false,
+      },
     },
   },
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+    benchmark: {
+      include: ["test/**/*.bench.ts"],
+    },
   },
 });

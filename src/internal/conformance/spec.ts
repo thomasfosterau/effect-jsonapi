@@ -1131,6 +1131,7 @@ const errorStatusMatches: RuleImpl = {
       const findings: Array<Finding> = [];
       Arr.forEach(observations, (observation) => {
         const error = errorObjectsOf(observation.body)[0];
+        if (error === undefined) return;
         const status = error["status"];
         if (P.isString(status) && status !== String(observation.status)) {
           findings.push(
@@ -1280,6 +1281,7 @@ const sparseFieldsets = (where: Slot): RuleImpl => {
                   const fields = Option.getOrUndefined(MutableHashMap.get(byType, type));
                   if (fields === undefined || fields.length < 2) return;
                   const requested = fields[0];
+                  if (requested === undefined) return;
                   const url = withQuery(base, [[`fields[${type}]`, requested]]);
                   const observation = yield* ctx.request({ url, headers: jsonApiAccept });
                   tally.probes += 1;

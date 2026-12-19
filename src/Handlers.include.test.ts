@@ -6,6 +6,8 @@ import { describe, expect, expectTypeOf } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { TestClock } from "effect/testing";
 import * as Schema from "effect/Schema";
 import * as Handlers from "./Handlers.js";
 import * as Relationship from "./Relationship.js";
@@ -187,15 +189,19 @@ describe("Handlers.resolveIncluded — single level", () => {
     }),
   );
 
-  it.live("emits in walk order, not in the order the batches complete", () =>
+  it.effect("emits in walk order, not in the order the batches complete", () =>
     Effect.gen(function* () {
       // people is the slowest loader, but `author` is the first path.
       const db = store(graph, { delay: { people: 20, tags: 5 } });
-      const included = yield* resolveSome(
-        article1,
-        ["author", "tags", "comments"],
-        db.targets("people", "tags", "comments"),
+      const fiber = yield* Effect.forkChild(
+        resolveSome(
+          article1,
+          ["author", "tags", "comments"],
+          db.targets("people", "tags", "comments"),
+        ),
       );
+      yield* TestClock.adjust(Duration.millis(20));
+      const included = yield* Fiber.join(fiber);
       expect(ids(included)).toEqual(["people:9", "tags:1", "tags:2", "comments:5", "comments:12"]);
     }),
   );
@@ -291,12 +297,12 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
       );
 
       expect(db.calls.length).toBe(2);
-      expect(db.calls[0].type).toBe("people");
+      expect(db.calls[0]?.type).toBe("people");
       // 50 articles, 25 distinct authors: the level is deduplicated before loading
-      expect(db.calls[0].ids.length).toBe(25);
-      expect(Arr.dedupe(db.calls[0].ids).length).toBe(25);
-      expect(db.calls[1].type).toBe("companies");
-      expect(db.calls[1].ids.length).toBe(5);
+      expect(db.calls[0]?.ids.length).toBe(25);
+      expect(Arr.dedupe(db.calls[0]?.ids ?? []).length).toBe(25);
+      expect(db.calls[1]?.type).toBe("companies");
+      expect(db.calls[1]?.ids.length).toBe(5);
 
       expect(included).toHaveLength(30);
     }),
@@ -315,7 +321,7 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
     }),
   );
 
-  it.live("bounds a level's fan-out with `concurrency`", () =>
+  it.effect("bounds a level's fan-out with `concurrency`", () =>
     Effect.gen(function* () {
       const inFlight = { now: 0, peak: 0 };
       const watched =
@@ -345,11 +351,16 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
       };
       const paths = ["author", "tags", "comments"];
 
-      yield* resolveSome(primary, paths, targets, { concurrency: 1 });
+      let fiber = yield* Effect.forkChild(resolveSome(primary, paths, targets, { concurrency: 1 }));
+      // one advance covers the sequentially scheduled sleeps too
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* Fiber.join(fiber);
       expect(inFlight.peak).toBe(1);
 
       inFlight.peak = 0;
-      yield* resolveSome(primary, paths, targets);
+      fiber = yield* Effect.forkChild(resolveSome(primary, paths, targets));
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* Fiber.join(fiber);
       // the default is unbounded: the level's three types load together
       expect(inFlight.peak).toBe(3);
     }),
@@ -440,6 +451,7 @@ describe("Handlers.resolveIncluded — cycles", () => {
     { type: "comments", id: "201", relationships: { article: one("articles", "100") } },
   ];
   const primary = cyclic[0];
+  if (primary === undefined) throw new Error("no cyclic fixture");
 
   it.effect("terminates on a genuinely cyclic graph without duplicating anything", () =>
     Effect.gen(function* () {
@@ -467,7 +479,10 @@ describe("Handlers.resolveIncluded — cycles", () => {
       ];
       const db = store(selfReferential);
       const included = yield* resolveSome(
-        selfReferential[1],
+        selfReferential[1] ??
+          (() => {
+            throw new Error("no self-referential fixture");
+          })(),
         ["comments.article.comments.article.comments"],
         db.targets("comments", "articles"),
         { depth: 12 },

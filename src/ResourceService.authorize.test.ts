@@ -32,17 +32,23 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 class Forbidden extends ApiError.make<Forbidden>()("Forbidden", { status: 403 }) {}
 
 const Api = HttpApi.make("blog")
-  .add(Group.make(Article, Endpoint.get(Article, { error: [NotFound], include: true })))
+  .add(
+    Group.make(
+      Article,
+      Endpoint.get(Article, { error: [NotFound, ApiError.DuplicateId], include: true }),
+    ),
+  )
   .add(
     Group.make(
       Person,
-      Endpoint.get(Person, { error: [NotFound, Forbidden] }),
-      Endpoint.list(Person, { error: [NotFound, Forbidden] }),
-      Endpoint.update(Person, { error: [NotFound, Forbidden] }),
+      Endpoint.get(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
+      Endpoint.list(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
+      Endpoint.update(Person, { error: [NotFound, Forbidden, ApiError.DuplicateId] }),
     ),
   );
 
-const notFound = (id: string) => new NotFound({ id });
+const notFound = (id: string): NotFound | ApiError.DuplicateId => new NotFound({ id });
+const conflict = (id: string) => new ApiError.DuplicateId({ id });
 const person = (id: string, isPrivate: boolean) =>
   Person.make({
     id: Person.Id.make(id),
@@ -74,19 +80,21 @@ const visible = (value: PersonValue) =>
 
 const serve = (
   wrap: (
-    service: ResourceService.Complete<typeof Person, NotFound>,
-  ) => ResourceService.Service<typeof Person, NotFound | Forbidden>,
+    service: ResourceService.Complete<typeof Person, NotFound | ApiError.DuplicateId>,
+  ) => ResourceService.Service<typeof Person, NotFound | Forbidden | ApiError.DuplicateId>,
 ) => {
   const app = Layer.unwrap(
     Effect.gen(function* () {
-      const peopleLive = wrap(yield* ResourceService.memory(Person, { notFound, initial: people }));
+      const peopleLive = wrap(
+        yield* ResourceService.memory(Person, { notFound, conflict, initial: people }),
+      );
       return HttpApiBuilder.layer(Api).pipe(
         Layer.provide(
           ResourceService.layer(
             Api,
             "articles",
             Article,
-            ResourceService.memory(Article, { notFound, initial: articles }),
+            ResourceService.memory(Article, { notFound, conflict, initial: articles }),
             { include: { people: ResourceService.includeTarget(peopleLive) } },
           ),
         ),
@@ -109,7 +117,7 @@ const serve = (
 
 const policy = ResourceService.authorize(
   Person,
-  ResourceService.memory(Person, { notFound, initial: people }),
+  ResourceService.memory(Person, { notFound, conflict, initial: people }),
   {
     read: { visible, hidden: notFound },
     write: (request) =>
@@ -125,7 +133,7 @@ const policy = ResourceService.authorize(
 describe("ResourceService.includeTarget", () => {
   it.effect("loads through a replaced `find`, not the built-in `findMany` beside it", () =>
     Effect.gen(function* () {
-      const raw = yield* ResourceService.memory(Person, { notFound, initial: people });
+      const raw = yield* ResourceService.memory(Person, { notFound, conflict, initial: people });
       const wrapped = {
         ...raw,
         find: (id: ResourceService.IdOf<typeof Person>, query: ResourceService.ReadQuery) =>
@@ -209,7 +217,11 @@ describe("ResourceService.authorize", () => {
 
   it.effect("filters a related page and checks its owner", () =>
     Effect.gen(function* () {
-      const related = yield* ResourceService.memory(Person, { notFound, initial: people });
+      const related = yield* ResourceService.memory(Person, {
+        notFound,
+        conflict,
+        initial: people,
+      });
       const owner = {
         ...related,
         related: () => Effect.succeed({ items: people, total: 2 }),

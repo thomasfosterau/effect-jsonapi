@@ -10,6 +10,8 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
    - **Build** (`contents: read` only): skips the rest when npm already has the version (`vp pm view`). Otherwise it runs `vp run release:pack`, which builds and packs the tarball into `pack/`, and uploads it as an artifact. Packing is what rewrites `catalog:peers` into the published peer range.
    - **Publish** (the protected `release` environment, `id-token: write`): installs nothing from the workspace. It runs `vp pm publish pack/*.tgz --access public --no-git-checks -- --ignore-scripts` under npm trusted publishing, then creates the `<name>@<version>` tag and GitHub release with that version's `CHANGELOG.md` section. A failed publish stops before tagging.
 
+   Each step decides from its own state — npm for publishing, the tag for releasing — so re-running the workflow (or the next push to `trunk`) completes a release whose publish succeeded but whose tag step failed; no manual `gh release create` is needed.
+
    The build runs every build-time dependency as code, so it never holds the npm credential. There is no publish script, and the release path calls neither `npm` nor `pnpm` directly.
 
 `vp run release:dry-run` builds and shows what would be published, without publishing or tagging.

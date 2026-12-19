@@ -37,16 +37,21 @@ const Article = Resource("articles", {
 // ---------------------------------------------------------------------------
 
 describe("lidMap", () => {
-  it("assigns and resolves lids", () => {
+  it("assigns and resolves lids, scoped by type", () => {
     const lids = lidMap();
-    expect(lids.id("a1")).toStrictEqual(Option.none());
-    lids.assign("a1", "42");
-    expect(lids.id("a1")).toStrictEqual(Option.some("42"));
+    expect(lids.id("articles", "a1")).toStrictEqual(Option.none());
+    lids.assign("articles", "a1", "42");
+    expect(lids.id("articles", "a1")).toStrictEqual(Option.some("42"));
+    // the same lid string under another type is a different pair
+    expect(lids.id("people", "a1")).toStrictEqual(Option.none());
+    lids.assign("people", "a1", "7");
+    expect(lids.id("people", "a1")).toStrictEqual(Option.some("7"));
+    expect(lids.id("articles", "a1")).toStrictEqual(Option.some("42"));
   });
 
   it("resolves lid-based refs to typed identifiers", () => {
     const lids = lidMap();
-    lids.assign("a1", "42");
+    lids.assign("articles", "a1", "42");
     expect(lids.identifier(Article, { type: "articles", lid: "a1" })).toEqual({
       type: "articles",
       id: "42",
@@ -78,7 +83,7 @@ describe("lidMap", () => {
 
   it("resolves relationship linkage with mixed id- and lid-based refs", () => {
     const lids = lidMap();
-    lids.assign("c1", "100");
+    lids.assign("comments", "c1", "100");
 
     const linkage = lids.resolveLinkage(Article, {
       author: { data: { type: "people", id: "9" } },
@@ -138,7 +143,11 @@ describe("lidMap", () => {
 
   it("works with refs made by Resource.lidRef", () => {
     const lids = lidMap();
-    lids.assign("c1", "100");
+    lids.assign("comments", "c1", "100");
     expect(lids.identifier(Comment, Comment.lidRef("c1"))).toEqual({ type: "comments", id: "100" });
+    // a ref whose type disagrees with the type the lid was assigned for does not resolve
+    expect(() => lids.identifier(Article, { type: "articles", lid: "c1" })).toThrow(
+      UnknownLidError,
+    );
   });
 });

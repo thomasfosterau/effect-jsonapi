@@ -143,8 +143,8 @@ describe("Filter", () => {
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
           decode: SchemaGetter.transform((s: string) => {
-            const [x, y] = s.split(":").map(Number);
-            return { x: x, y: y };
+            const parts = s.split(":").map(Number);
+            return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
           encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
         }),

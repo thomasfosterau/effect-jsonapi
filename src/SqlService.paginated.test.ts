@@ -53,21 +53,22 @@ const database = Layer.effectDiscard(
   }),
 ).pipe(Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })));
 
-const articles = SqlService.make<typeof Article, NotFound | CursorPagination.InvalidCursor>(
-  Article,
-  {
-    table: "articles",
-    notFound: (id) => new NotFound({ id }),
-    invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
-    relationships: {
-      comments: { target: { table: "comments" }, owner: { column: "article_id" } },
-      readers: {
-        target: { table: "people" },
-        owner: { table: "article_readers", from: "article_id", to: "person_id" },
-      },
+const articles = SqlService.make<
+  typeof Article,
+  NotFound | CursorPagination.InvalidCursor | ApiError.DuplicateId
+>(Article, {
+  table: "articles",
+  notFound: (id): NotFound | ApiError.DuplicateId => new NotFound({ id }),
+  conflict: (id) => new ApiError.DuplicateId({ id }),
+  invalidCursor: (parameter) => new CursorPagination.InvalidCursor({ parameter }),
+  relationships: {
+    comments: { target: { table: "comments" }, owner: { column: "article_id" } },
+    readers: {
+      target: { table: "people" },
+      owner: { table: "article_readers", from: "article_id", to: "person_id" },
     },
   },
-);
+});
 
 const ids = (page: ResourceService.Page<{ readonly id: string }>) =>
   page.items.map((item) => item.id);

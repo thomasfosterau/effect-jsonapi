@@ -51,19 +51,25 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
 }) {}
 
 const Api = HttpApi.make("deep").add(
-  Group.make(Article, Endpoint.get(Article, { include: surface, error: [NotFound] })),
+  Group.make(
+    Article,
+    Endpoint.get(Article, { include: surface, error: [NotFound, ApiError.DuplicateId] }),
+  ),
 );
 
-const notFound = (id: string) => new NotFound({ id });
+const notFound = (id: string): NotFound | ApiError.DuplicateId => new NotFound({ id });
+const conflict = (id: string) => new ApiError.DuplicateId({ id });
 
 const articleLive = (resolve?: { readonly depth: number }) =>
   Effect.gen(function* () {
     const countries = yield* ResourceService.memory(Country, {
       notFound,
+      conflict,
       initial: [Country.make({ id: Country.Id.make("au"), attributes: { name: "Australia" } })],
     });
     const companies = yield* ResourceService.memory(Company, {
       notFound,
+      conflict,
       initial: [
         Company.make({
           id: Company.Id.make("c1"),
@@ -74,6 +80,7 @@ const articleLive = (resolve?: { readonly depth: number }) =>
     });
     const people = yield* ResourceService.memory(Person, {
       notFound,
+      conflict,
       initial: [
         Person.make({
           id: Person.Id.make("p1"),
@@ -84,6 +91,7 @@ const articleLive = (resolve?: { readonly depth: number }) =>
     });
     const comments = yield* ResourceService.memory(Comment, {
       notFound,
+      conflict,
       initial: [
         Comment.make({
           id: Comment.Id.make("m1"),
@@ -98,6 +106,7 @@ const articleLive = (resolve?: { readonly depth: number }) =>
       Article,
       ResourceService.memory(Article, {
         notFound,
+        conflict,
         initial: [
           Article.make({
             id: Article.Id.make("1"),

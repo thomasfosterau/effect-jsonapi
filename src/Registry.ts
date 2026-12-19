@@ -33,6 +33,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
@@ -168,6 +169,36 @@ export class FamilyMismatch extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
+/**
+ * An `HttpApi` group that no family registers: the api declares a group the
+ * router would never serve, so every request through it fails at build time.
+ *
+ * @since 0.32.0
+ * @category errors
+ */
+export class MissingFamily extends Schema.TaggedError<
+  MissingFamily,
+  { readonly brand: unique symbol }
+>()("MissingFamily", {
+  groups: Schema.Array(Schema.String),
+  message: Schema.String,
+}) {}
+
+/**
+ * Two families name the same group: which one's handlers serve it is
+ * whichever the merged layers happen to resolve to first.
+ *
+ * @since 0.32.0
+ * @category errors
+ */
+export class DuplicateFamily extends Schema.TaggedError<
+  DuplicateFamily,
+  { readonly brand: unique symbol }
+>()("DuplicateFamily", {
+  group: Schema.String,
+  message: Schema.String,
+}) {}
+
 // ---------------------------------------------------------------------------
 // The registry
 // ---------------------------------------------------------------------------
@@ -214,6 +245,40 @@ export const checkFamily = (api: ApiLike, family: Family): void => {
     throw new FamilyMismatch({
       group: family.group,
       message: `API family "${family.group}" handlers [${handlerNames.join(", ")}] do not match its endpoints [${endpointNames.join(", ")}]`,
+    });
+  }
+};
+
+/**
+ * The registry-level drift check, run by {@link layer} before the router is
+ * built: every family against the api ({@link checkFamily}), no group named
+ * by two families, and every group the api declares registered by some
+ * family — so a missing family fails module init, not the first request.
+ * Exported so a unit suite can run it without building the router.
+ *
+ * @since 0.32.0
+ * @category utils
+ */
+export const checkRegistry = (api: ApiLike, families: ReadonlyArray<Family>): void => {
+  Arr.forEach(families, (family) => checkFamily(api, family));
+  const seen = MutableHashSet.empty<string>();
+  Arr.forEach(families, (family) => {
+    if (MutableHashSet.has(seen, family.group)) {
+      throw new DuplicateFamily({
+        group: family.group,
+        message: `Registry: two families name the group "${family.group}"`,
+      });
+    }
+    MutableHashSet.add(seen, family.group);
+  });
+  const missing = Arr.sort(
+    R.keys(api.groups).filter((group) => !MutableHashSet.has(seen, group)),
+    Order.String,
+  );
+  if (Arr.isReadonlyArrayNonEmpty(missing)) {
+    throw new MissingFamily({
+      groups: missing,
+      message: `Registry: no family registers the api's group(s) ${missing.map((group) => `"${group}"`).join(", ")}`,
     });
   }
 };
@@ -367,6 +432,7 @@ export const layer = <ApiId extends string, Groups extends HttpApiGroup.Constrai
   options?: Options<R>,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<"Requires", R>> => {
   const erased = erase(api);
+  checkRegistry(erased, families);
   const [first, ...rest] = families.map((family) => layerFamily(erased, family, options));
   if (first === undefined)
     throw declarationError("Registry.layer: at least one family is required");

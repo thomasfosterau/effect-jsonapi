@@ -103,7 +103,8 @@ export const withCreatedLocation = (
 // `toString` member there and `String` would throw on it. A member the object
 // lacks reads as `undefined` at runtime (the index signature does not say so),
 // which `Formatter.format` shows as such.
-const part = (value: Schema.Json): string => (P.isString(value) ? value : Formatter.format(value));
+const part = (value: Schema.Json | undefined): string =>
+  P.isString(value) ? value : Formatter.format(value);
 
 // The body text as a JSON value, for the fieldset and linkage checks. Stricter than
 // `parseJson` (a non-finite number is not JSON), which costs nothing here: the
