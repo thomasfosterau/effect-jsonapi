@@ -1006,7 +1006,10 @@ const missingChecked = <NE>(
             ),
             (index) =>
               Option.match(
-                Arr.findFirst(pointed, ([identifier]) => !MutableHashMap.has(index, keyOf(identifier))),
+                Arr.findFirst(
+                  pointed,
+                  ([identifier]) => !MutableHashMap.has(index, keyOf(identifier)),
+                ),
                 {
                   onNone: () => Effect.void,
                   onSome: ([identifier, pointer]) => Effect.fail(missing(identifier, pointer)),

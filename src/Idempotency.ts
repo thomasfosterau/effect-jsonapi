@@ -957,7 +957,8 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
     Effect.map(Digest.Digest, (digest): typeof Middleware.Service => {
       const scopeFn: Opt.Option<
         (request: ServerRequest.HttpServerRequest) => Effect.Effect<string>
-      > = options?.scope === "global" ? Opt.none() : Opt.some(options?.scope ?? defaultScope(digest));
+      > =
+        options?.scope === "global" ? Opt.none() : Opt.some(options?.scope ?? defaultScope(digest));
       return Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
