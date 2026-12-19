@@ -471,7 +471,7 @@ export type AuthorizeServices<O> = Effect.Services<PolicyEffects<O>>;
  * ```ts
  * import { deepStrictEqual } from "node:assert"
  * import { Effect, Option, Schema } from "effect"
- * import { Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
+ * import { ApiError, Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
  *
  * const Article = Resource.make("articles", {
  *   attributes: { title: Schema.String, published: Schema.Boolean }
@@ -1329,7 +1329,7 @@ const endpointHandler = (
  *   fields: { id: Schema.String }
  * }) {}
  *
- * const Api = HttpApi.make("blog").add(Group.resource(Article, { error: [ArticleNotFound] }))
+ * const Api = HttpApi.make("blog").add(Group.resource(Article, { error: [ArticleNotFound, ApiError.DuplicateId] }))
  *
  * const articles = ResourceService.memory(Article, {
  *   notFound: (id) => new ArticleNotFound({ id }),
@@ -2174,13 +2174,13 @@ const operationsHandler = (
  *   fields: { id: Schema.String }
  * }) {}
  *
- * const articles = Group.resource(Article, { error: [ArticleNotFound] })
+ * const articles = Group.resource(Article, { error: [ArticleNotFound, ApiError.DuplicateId] })
  * const Api = HttpApi.make("blog").add(articles).add(Group.operations([articles]))
  *
  * // One service, built once: the REST writes and the atomic operations both call it.
  * class Articles extends Context.Service<
  *   Articles,
- *   ResourceService.Complete<typeof Article, ArticleNotFound>
+ *   ResourceService.Complete<typeof Article, ArticleNotFound | ApiError.DuplicateId>
  * >()("Articles") {}
  * const ArticlesLive = Layer.effect(
  *   Articles,
