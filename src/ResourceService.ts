@@ -480,7 +480,7 @@ export type AuthorizeServices<O> = Effect.Services<PolicyEffects<O>>;
  *
  * const articles = ResourceService.authorize(
  *   Article,
- *   ResourceService.memory(Article, {
+ *   ResourceService.memory<typeof Article, NotFound | ApiError.DuplicateId>(Article, {
  *     notFound: (id) => new NotFound({ id }),
  *     conflict: (id) => new ApiError.DuplicateId({ id }),
  *     initial: [
@@ -1331,7 +1331,7 @@ const endpointHandler = (
  *
  * const Api = HttpApi.make("blog").add(Group.resource(Article, { error: [ArticleNotFound, ApiError.DuplicateId] }))
  *
- * const articles = ResourceService.memory(Article, {
+ * const articles = ResourceService.memory<typeof Article, ArticleNotFound | ApiError.DuplicateId>(Article, {
  *   notFound: (id) => new ArticleNotFound({ id }),
  *   conflict: (id) => new ApiError.DuplicateId({ id }),
  *   initial: [Article.make({ id: Article.Id.make("1"), attributes: { title: "Hello" } })]
@@ -2184,7 +2184,7 @@ const operationsHandler = (
  * >()("Articles") {}
  * const ArticlesLive = Layer.effect(
  *   Articles,
- *   ResourceService.memory(Article, {
+ *   ResourceService.memory<typeof Article, ArticleNotFound | ApiError.DuplicateId>(Article, {
  *     notFound: (id) => new ArticleNotFound({ id }),
  *     conflict: (id) => new ApiError.DuplicateId({ id })
  *   })

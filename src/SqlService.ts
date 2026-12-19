@@ -356,7 +356,7 @@ const unsupported = (message: string) => Effect.die(declarationError(`SqlService
  *   const sql = yield* SqlClient.SqlClient
  *   yield* sql`CREATE TABLE articles (id TEXT PRIMARY KEY, title TEXT NOT NULL)`
  *   yield* sql`INSERT INTO articles (id, title) VALUES ('1', 'Hello')`
- *   const articles = yield* SqlService.make(Article, {
+ *   const articles = yield* SqlService.make<typeof Article, ArticleNotFound | ApiError.DuplicateId>(Article, {
  *     table: "articles",
  *     notFound: (id) => new ArticleNotFound({ id }),
  *     conflict: (id) => new ApiError.DuplicateId({ id })
