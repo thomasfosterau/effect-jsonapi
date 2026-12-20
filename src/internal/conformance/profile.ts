@@ -18,6 +18,10 @@
  *     required `prev` / `next`, the page size honoured, and the `page[size]`
  *     errors, on every collection declaring the profile's parameters
  *     (`./cursorPagination.ts`).
+ *   - **Conditional requests**: an unchanged read revalidates to a bodyless
+ *     304 with its validator and `Vary`, and a declared update or delete
+ *     rejects a non-current strong `If-Match` with 412. Rules skip when no
+ *     endpoint declares the relevant header or no usable validator is emitted.
  *   - **Library conventions** that the spec leaves optional but this package
  *     takes a position on: advertising `jsonapi`, and accepting the
  *     repeated-key spelling of every comma-separated query family.
@@ -49,6 +53,7 @@ import {
   isJsonObject,
   eachSuccessfulRead,
   jsonApiAccept,
+  joinNotes,
   noProbeReason,
   type Observation,
   parseMediaType,
@@ -58,6 +63,7 @@ import {
   settle,
   skip,
   sourceParametersOf,
+  statusOf,
   topLevel,
   withQuery,
 } from "./core.js";
@@ -65,9 +71,14 @@ import {
   accepted,
   buildUpdate,
   decided,
+  idempotencyHeaders,
   onAccepted,
+  onOwnId,
+  overTargets,
   overTargetsAll,
   ownId,
+  pathFor,
+  readEndpointFor,
   sendUpdate,
   type Targets,
   targets,
@@ -565,6 +576,236 @@ const advertisesIdempotencyProfile: RuleImpl = {
 };
 
 // ---------------------------------------------------------------------------
+// Conditional requests
+// ---------------------------------------------------------------------------
+
+const conditionalRule = (id: string, anchor: string, requirement: string): Rule => ({
+  id,
+  tier: "profile",
+  section: "Library convention — conditional requests",
+  reference: `https://www.rfc-editor.org/rfc/rfc9110.html#${anchor}`,
+  level: "MUST",
+  requirement,
+});
+
+const conditionalReadable = (ctx: Context) =>
+  probeable({ ...ctx, endpoints: Arr.filter(ctx.endpoints, (endpoint) => endpoint.revalidation) }, [
+    "collection",
+    "resource",
+    "related",
+    "relationship",
+  ]);
+
+const varyTokens = (header: string | undefined): ReadonlyArray<string> =>
+  (header ?? "")
+    .split(",")
+    .map((token) => token.trim().toLowerCase())
+    .filter((token) => token !== "");
+
+const revalidatedRead: RuleImpl = {
+  rule: conditionalRule(
+    "profile/conditional/unchanged-read-304",
+    "name-if-none-match",
+    "When a read endpoint declares a validator, re-sending its current `ETag` in `If-None-Match` while the representation is unchanged MUST answer 304 Not Modified with no body, the same `ETag`, and the original `Vary` fields.",
+  ),
+  run: (ctx) =>
+    Effect.gen(function* () {
+      const { resolved, unresolved } = conditionalReadable(ctx);
+      if (Arr.isReadonlyArrayEmpty(resolved)) {
+        return skip(
+          revalidatedRead.rule,
+          noProbeReason(
+            "read endpoint declaring conditional revalidation (`conditional: true` or an `If-None-Match` header)",
+            unresolved,
+          ),
+        );
+      }
+      const findings: Array<Finding> = [];
+      const reasons = [...unresolved];
+      let probes = 0;
+      let evaluated = 0;
+      yield* Effect.forEach(
+        resolved,
+        ({ path }) =>
+          Effect.gen(function* () {
+            const baseline = yield* ctx.request({ url: path, headers: jsonApiAccept });
+            probes += 1;
+            const etag = baseline.headers["etag"];
+            if (baseline.status !== 200 || etag === undefined) {
+              reasons.push(
+                `${path} declared revalidation but its baseline answered ${statusOf(baseline)} with ${etag === undefined ? "no `ETag`" : "no cacheable 200 response"}; enable the api's conditional-request validator policy`,
+              );
+              return;
+            }
+            evaluated += 1;
+            const revalidated = yield* ctx.request({
+              url: path,
+              headers: { ...jsonApiAccept, "if-none-match": etag },
+            });
+            probes += 1;
+            if (revalidated.status !== 304) {
+              findings.push(
+                finding(revalidatedRead.rule, {
+                  detail: `${path} did not answer an unchanged revalidation with 304`,
+                  expected: "304 Not Modified",
+                  observed: describe(revalidated),
+                  probe: revalidated.probe,
+                }),
+              );
+              return;
+            }
+            if (revalidated.text !== "") {
+              findings.push(
+                finding(revalidatedRead.rule, {
+                  detail: `${path} answered 304 with a body`,
+                  expected: "an empty 304 response",
+                  observed: revalidated.text.slice(0, 160),
+                  probe: revalidated.probe,
+                }),
+              );
+            }
+            if (revalidated.headers["etag"] !== etag) {
+              findings.push(
+                finding(revalidatedRead.rule, {
+                  detail: `${path} changed or omitted \`ETag\` on its 304`,
+                  expected: `ETag: ${etag}`,
+                  observed: `ETag: ${revalidated.headers["etag"] ?? "(none)"}`,
+                  probe: revalidated.probe,
+                }),
+              );
+            }
+            const missing = varyTokens(baseline.headers["vary"]).filter(
+              (token) => !varyTokens(revalidated.headers["vary"]).includes(token),
+            );
+            if (missing.length > 0) {
+              findings.push(
+                finding(revalidatedRead.rule, {
+                  detail: `${path} dropped fields from \`Vary\` on its 304`,
+                  expected: `Vary to keep ${missing.join(", ")}`,
+                  observed: `Vary: ${revalidated.headers["vary"] ?? "(none)"}`,
+                  probe: revalidated.probe,
+                }),
+              );
+            }
+          }),
+        { concurrency: 1, discard: true },
+      );
+      if (evaluated === 0) return skip(revalidatedRead.rule, reasons.join("; "));
+      return settle(revalidatedRead.rule, probes, findings, joinNotes(reasons));
+    }),
+};
+
+const declaresIfMatch = (endpoint: Discovered): boolean => endpoint.ifMatch !== "absent";
+
+const conditionalWriteTargets = (ctx: Context): Targets => {
+  const updates = targets(ctx, "update", declaresIfMatch);
+  const deletes = targets(ctx, "delete", declaresIfMatch);
+  return {
+    targets: [...updates.targets, ...deletes.targets],
+    missing: [...updates.missing, ...deletes.missing],
+    candidates: updates.candidates + deletes.candidates,
+  };
+};
+
+const staleTag = (current: string): string =>
+  current === '"conformance-stale"' ? '"conformance-stale-2"' : '"conformance-stale"';
+
+const staleWrite: RuleImpl = {
+  creates: true,
+  rule: conditionalRule(
+    "profile/conditional/stale-write-412",
+    "name-if-match",
+    "When an update or delete endpoint declares `If-Match`, a write carrying a strong validator other than the current resource version MUST answer 412 Precondition Failed.",
+  ),
+  run: (ctx) =>
+    overTargets(
+      ctx,
+      staleWrite.rule,
+      conditionalWriteTargets(ctx),
+      "update or delete endpoint declaring the `If-Match` header",
+      (target) =>
+        withCreated(
+          ctx,
+          staleWrite.rule,
+          target,
+          viaCreateEndpoint(ctx, target),
+          onOwnId(target, (created, id) =>
+            Result.match(readEndpointFor(ctx, target), {
+              onFailure: (reason) => Effect.succeed(undecided(reason)),
+              onSuccess: (get) =>
+                Effect.flatMap(
+                  ctx.request({ url: pathFor(get, id), headers: jsonApiAccept }),
+                  (current) => {
+                    const etag = current.headers["etag"]?.trim();
+                    if (current.status !== 200) {
+                      return Effect.succeed(
+                        undecided(
+                          `reading ${created.payload.type}:${id} through ${get.path} answered ${statusOf(current)} (${describe(current)})`,
+                        ),
+                      );
+                    }
+                    if (etag === undefined || !etag.startsWith('"') || !etag.endsWith('"')) {
+                      return Effect.succeed(
+                        undecided(
+                          `${get.path} returned no strong resource-version ETag for ${created.payload.type}:${id}; enable the api's "version" validator policy and declare the read conditional`,
+                        ),
+                      );
+                    }
+                    const stale = staleTag(etag);
+                    const judge = (observation: Observation): Verdict => {
+                      if (
+                        target.endpoint.role === "delete" &&
+                        (observation.status === 200 || observation.status === 204)
+                      ) {
+                        created.entry.disposal = "deleted";
+                      }
+                      return decided(
+                        3,
+                        observation.status === 412
+                          ? []
+                          : [
+                              finding(staleWrite.rule, {
+                                detail: `${target.endpoint.method} ${target.endpoint.path} did not reject the non-current validator ${stale}`,
+                                expected: "412 Precondition Failed",
+                                observed: describe(observation),
+                                probe: observation.probe,
+                              }),
+                            ],
+                      );
+                    };
+                    if (target.endpoint.role === "delete") {
+                      return Effect.map(
+                        idempotencyHeaders(target.endpoint).pipe(
+                          Effect.flatMap((key) =>
+                            ctx.request({
+                              method: target.endpoint.method,
+                              url: pathFor(target.endpoint, id),
+                              headers: { ...jsonApiAccept, ...key, "if-match": stale },
+                            }),
+                          ),
+                        ),
+                        judge,
+                      );
+                    }
+                    return Result.match(buildUpdate(target), {
+                      onFailure: (reason) => Effect.succeed(undecided(reason)),
+                      onSuccess: (patch) =>
+                        Effect.map(
+                          sendUpdate(ctx, target, created.payload.type, id, patch, undefined, [], {
+                            "if-match": stale,
+                          }),
+                          judge,
+                        ),
+                    });
+                  },
+                ),
+            }),
+          ),
+        ),
+    ),
+};
+
+// ---------------------------------------------------------------------------
 // Library conventions
 // ---------------------------------------------------------------------------
 
@@ -744,7 +985,9 @@ export const rules: ReadonlyArray<RuleImpl> = [
   rejections,
   spellingEquivalence,
   evaluation,
+  revalidatedRead,
   advertisesIdempotencyProfile,
+  staleWrite,
   jsonApiMember,
   repeatedKeySpelling,
   ...cursorPaginationRules,

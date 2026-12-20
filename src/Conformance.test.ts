@@ -10385,6 +10385,240 @@ describe("Conformance: a target that redirects some read endpoints off its origi
 });
 
 // ---------------------------------------------------------------------------
+// Conditional requests
+// ---------------------------------------------------------------------------
+
+describe("Conformance: conditional requests", () => {
+  const READ_RULE = "profile/conditional/unchanged-read-304";
+  const WRITE_RULE = "profile/conditional/stale-write-412";
+
+  const conditionalReadApi = HttpApi.make("conditional-read").add(
+    Group.make(Article, Endpoint.get(Article, { conditional: true })),
+  );
+  const plainReadApi = HttpApi.make("plain-read").add(Group.make(Article, Endpoint.get(Article)));
+  const conditionalUpdateApi = HttpApi.make("conditional-update").add(
+    Group.make(
+      Article,
+      Endpoint.get(Article, { conditional: true }),
+      Endpoint.create(Article),
+      Endpoint.update(Article, { preconditions: "required" }),
+    ),
+  );
+  const conditionalDeleteApi = HttpApi.make("conditional-delete").add(
+    Group.make(
+      Article,
+      Endpoint.get(Article, { conditional: true }),
+      Endpoint.create(Article),
+      Endpoint.delete(Article, { preconditions: "optional" }),
+    ),
+  );
+  const plainWriteApi = HttpApi.make("plain-write").add(
+    Group.make(Article, Endpoint.get(Article), Endpoint.create(Article), Endpoint.update(Article)),
+  );
+
+  const articleData = (id: string) => ({
+    type: "articles",
+    id,
+    attributes: { title: "JSON:API paints my bikeshed!", body: "The shortest article. Ever." },
+  });
+
+  const readServer =
+    (revalidate: boolean, validators = true, seen?: Array<string | null>) =>
+    (request: CannedRequest): Canned => {
+      const match = request.headers.get("if-none-match");
+      seen?.push(match);
+      if (revalidate && match === '"1"') {
+        return { status: 304, headers: { etag: '"1"', vary: "Accept" } };
+      }
+      return {
+        body: { data: articleData("1") },
+        headers: validators ? { etag: '"1"', vary: "Accept" } : {},
+      };
+    };
+
+  it("declares profile-tier rules citing RFC 9110", () => {
+    expect(Conformance.rules.find((rule) => rule.id === READ_RULE)).toMatchObject({
+      tier: "profile",
+      level: "MUST",
+      reference: "https://www.rfc-editor.org/rfc/rfc9110.html#name-if-none-match",
+    });
+    expect(Conformance.rules.find((rule) => rule.id === WRITE_RULE)).toMatchObject({
+      tier: "profile",
+      level: "MUST",
+      reference: "https://www.rfc-editor.org/rfc/rfc9110.html#name-if-match",
+    });
+  });
+
+  it.effect("passes an unchanged read that answers a bodyless 304 with its validators", () =>
+    Effect.gen(function* () {
+      const seen: Array<string | null> = [];
+      const report = yield* verifyOver(conditionalReadApi)(readServer(true, true, seen), {
+        only: [READ_RULE],
+      });
+      expect(outcomeFor(report, READ_RULE)).toMatchObject({ _tag: "Passed", probes: 2 });
+      expect(seen).toEqual([null, '"1"']);
+    }),
+  );
+
+  it.effect("fails an unchanged read that answers 200 instead of 304", () =>
+    Effect.gen(function* () {
+      const report = yield* verifyOver(conditionalReadApi)(readServer(false), {
+        only: [READ_RULE],
+      });
+      expect(outcomeFor(report, READ_RULE)).toMatchObject({
+        _tag: "Failed",
+        findings: [{ expected: "304 Not Modified" }],
+      });
+    }),
+  );
+
+  it.effect("skips revalidation when no read endpoint declares a validator", () =>
+    Effect.gen(function* () {
+      const seen: Array<string | null> = [];
+      const report = yield* verifyOver(plainReadApi)(readServer(true, true, seen), {
+        only: [READ_RULE],
+      });
+      expect(outcomeFor(report, READ_RULE)).toMatchObject({
+        _tag: "Skipped",
+        reason: expect.stringContaining("no read endpoint declaring conditional revalidation"),
+      });
+      expect(seen).toEqual([]);
+    }),
+  );
+
+  it.effect("skips a declared read whose server emits no validator", () =>
+    Effect.gen(function* () {
+      const report = yield* verifyOver(conditionalReadApi)(readServer(true, false), {
+        only: [READ_RULE],
+      });
+      expect(outcomeFor(report, READ_RULE)).toMatchObject({
+        _tag: "Skipped",
+        reason: expect.stringContaining("no `ETag`"),
+      });
+    }),
+  );
+
+  const fixture: Conformance.WriteFixture = {
+    create: () => ({ type: "articles", attributes: { title: "probe", body: "" } }),
+    update: () => ({ attributes: { title: "updated" } }),
+    cleanup: () => Effect.void,
+  };
+
+  const writeServer = (status = 412, strong = true, seen?: Array<string>) => {
+    let next = 100;
+    return (request: CannedRequest): Canned => {
+      const line = `${request.method} ${request.path}`;
+      if (request.method === "POST") {
+        const id = `${next++}`;
+        seen?.push(line);
+        return { status: 201, body: { data: articleData(id) } };
+      }
+      if (request.method === "GET") {
+        seen?.push(line);
+        const id = request.path.split("/")[2] ?? "100";
+        return {
+          body: { data: articleData(id) },
+          headers: strong ? { etag: '"1"' } : { etag: 'W/"1"' },
+        };
+      }
+      if (request.method === "PATCH" || request.method === "DELETE") {
+        seen?.push(`${line} if-match=${request.headers.get("if-match")}`);
+        if (status === 412) {
+          return {
+            status,
+            body: { errors: [{ status: "412", source: { header: "if-match" } }] },
+          };
+        }
+        return request.method === "DELETE"
+          ? { status }
+          : { status, body: { data: articleData(request.path.split("/")[2] ?? "100") } };
+      }
+      return conformantServe(request);
+    };
+  };
+
+  const runWrite = <ApiId extends string, Groups extends HttpApiGroup.Constraint>(
+    api: HttpApi.HttpApi<ApiId, Groups>,
+    serve: (request: CannedRequest) => Canned,
+    options: Conformance.Options = {},
+  ) =>
+    verifyOver(api)(serve, {
+      only: [WRITE_RULE],
+      mutating: true,
+      writes: { articles: fixture },
+      ...options,
+    });
+
+  it.effect("passes an update that rejects a non-current strong validator", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const report = yield* runWrite(conditionalUpdateApi, writeServer(412, true, seen));
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({ _tag: "Passed", probes: 3 });
+      expect(seen).toEqual([
+        "POST /articles",
+        "GET /articles/100",
+        'PATCH /articles/100 if-match="conformance-stale"',
+      ]);
+    }),
+  );
+
+  it.effect("passes a delete that rejects a non-current strong validator", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const report = yield* runWrite(conditionalDeleteApi, writeServer(412, true, seen));
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({ _tag: "Passed", probes: 3 });
+      expect(seen.at(-1)).toBe('DELETE /articles/100 if-match="conformance-stale"');
+    }),
+  );
+
+  it.effect("fails a write that accepts a non-current validator", () =>
+    Effect.gen(function* () {
+      const report = yield* runWrite(conditionalUpdateApi, writeServer(200));
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({
+        _tag: "Failed",
+        findings: [{ expected: "412 Precondition Failed" }],
+      });
+    }),
+  );
+
+  it.effect("skips stale writes when no write endpoint declares If-Match", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const report = yield* runWrite(plainWriteApi, writeServer(412, true, seen));
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({
+        _tag: "Skipped",
+        reason: "no update or delete endpoint declaring the `If-Match` header in this api",
+      });
+      expect(seen).toEqual([]);
+    }),
+  );
+
+  it.effect("skips stale writes without a strong resource validator", () =>
+    Effect.gen(function* () {
+      const report = yield* runWrite(conditionalUpdateApi, writeServer(412, false));
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({
+        _tag: "Skipped",
+        reason: expect.stringContaining("no strong resource-version ETag"),
+      });
+    }),
+  );
+
+  it.effect("never writes a stale probe without mutating: true", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const report = yield* runWrite(conditionalUpdateApi, writeServer(412, true, seen), {
+        mutating: false,
+      });
+      expect(outcomeFor(report, WRITE_RULE)).toMatchObject({
+        _tag: "Skipped",
+        reason: expect.stringContaining("mutating: true"),
+      });
+      expect(seen).toEqual([]);
+    }),
+  );
+});
+
+// ---------------------------------------------------------------------------
 // The Idempotency-Key profile
 // ---------------------------------------------------------------------------
 

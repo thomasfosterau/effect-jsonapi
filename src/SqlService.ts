@@ -31,6 +31,8 @@ import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
 import type * as Sort from "./Sort.js";
 import type * as ResourceService from "./ResourceService.js";
+import { PreconditionFailed } from "./ApiError.js";
+import * as Version from "./internal/version.js";
 
 /**
  * Where a to-one relationship is stored: a column of the resource's table
@@ -116,6 +118,14 @@ export interface Options<Res extends ResourceService.Definition, E> {
   /** The id column. Defaults to `id`. */
   readonly id?: string;
   /**
+   * The column storing the resource version used by `If-Match`. An attribute
+   * version defaults to that attribute's column; set this for a meta or
+   * function version, whose stored value must be the version string itself.
+   *
+   * @since 0.33.0
+   */
+  readonly versionColumn?: string;
+  /**
    * Column names by attribute. An attribute not named here is stored under
    * its `sqlColumn` annotation, or else its own key.
    */
@@ -180,6 +190,14 @@ const isCursorPage = (page: unknown): page is CursorPage =>
 // An id cell as the id string it stores.
 const text = (cell: Schema.Json): string =>
   P.isString(cell) ? cell : P.isNumber(cell) ? cell.toString() : render(cell);
+
+const preservePrecondition = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, PreconditionFailed, R> =>
+  Effect.catch(effect, (error) =>
+    error instanceof PreconditionFailed ? Effect.fail(error) : Effect.die(error),
+  );
+
 type Identifier = Handlers.ResourceIdentifierValue;
 
 interface Stored extends Handlers.ResourceValue {
@@ -393,6 +411,44 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
   const cap = capOf(options.maxPageSize ?? MAX_SIZE);
   const table = sql(plan.table);
   const idColumn = sql(plan.id);
+  const attributeVersionColumn = Option.flatMap(Version.declaration(resource), (declaration) =>
+    "attribute" in declaration
+      ? Option.map(
+          Arr.findFirst(plan.attributes, (attribute) => attribute.key === declaration.attribute),
+          (attribute) => attribute.column,
+        )
+      : Option.none<string>(),
+  );
+  const versionColumn = Option.orElse(
+    Option.fromUndefinedOr(options.versionColumn),
+    () => attributeVersionColumn,
+  );
+
+  const preconditionFragment = (
+    options?: ResourceService.WriteOptions,
+  ): Effect.Effect<Statement.Fragment> =>
+    Option.match(options?.ifMatch ?? Option.none(), {
+      onNone: () => Effect.succeed(sql.literal("1=1")),
+      onSome: (precondition) => {
+        if (precondition === "*") return Effect.succeed(sql.literal("1=1"));
+        const values: Array<string> = [];
+        for (const tag of precondition) {
+          if (tag._tag === "Weak") continue;
+          try {
+            values.push(decodeURIComponent(tag.value));
+          } catch {
+            return Effect.succeed(sql.literal("1=0"));
+          }
+        }
+        if (Arr.isReadonlyArrayEmpty(values)) return Effect.succeed(sql.literal("1=0"));
+        if (Option.isNone(versionColumn)) {
+          return unsupported(
+            `make: ${resource.type} needs a versionColumn for its meta or function version`,
+          );
+        }
+        return Effect.succeed(sql`${sql.in(versionColumn.value, values)}`);
+      },
+    });
 
   // The to-many linkage of each of `ids`, one query per relationship.
   const linkages = (ids: ReadonlyArray<string>) =>
@@ -903,36 +959,53 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
         ),
         (id) => (id === null ? Effect.fail(options.conflict(data.id ?? "")) : find(id)),
       ),
-    update: (id, data) =>
+    update: (id, data, writeOptions) =>
       Effect.andThen(
         exists(id),
-        Effect.orDie(
-          sql.withTransaction(
-            Effect.gen(function* () {
-              const columns = yield* columnsOf(data);
-              if (!R.isEmptyRecord(columns)) {
-                yield* sql`UPDATE ${table} SET ${sql.update(columns)} WHERE ${idColumn} = ${id}`;
-              }
-              yield* writeMembers(id, data);
-            }),
-          ),
+        Effect.flatMap(preconditionFragment(writeOptions), (fragment) =>
+          sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const columns = yield* columnsOf(data);
+                const conditional = Option.isSome(writeOptions?.ifMatch ?? Option.none());
+                if (!R.isEmptyRecord(columns) || conditional) {
+                  const assignments = R.isEmptyRecord(columns) ? { [plan.id]: id } : columns;
+                  const returning = conditional ? sql` RETURNING ${sql(plan.id)}` : sql.literal("");
+                  const updated =
+                    yield* sql<Row>`UPDATE ${table} SET ${sql.update(assignments)} WHERE ${idColumn} = ${id} AND ${fragment}${returning}`;
+                  if (conditional && Arr.isReadonlyArrayEmpty(updated)) {
+                    return yield* Effect.fail(new PreconditionFailed());
+                  }
+                }
+                yield* writeMembers(id, data);
+              }),
+            )
+            .pipe(preservePrecondition),
         ),
       ).pipe(Effect.andThen(find(id))),
-    delete: (id) =>
+    delete: (id, writeOptions) =>
       Effect.andThen(
         exists(id),
-        Effect.orDie(
-          sql.withTransaction(
-            Effect.andThen(
-              Effect.forEach(
-                plan.toMany,
-                (relationship) =>
-                  sql`DELETE FROM ${sql(relationship.table)} WHERE ${sql(relationship.from)} = ${id}`,
-                { concurrency: 1 },
-              ),
-              sql`DELETE FROM ${table} WHERE ${idColumn} = ${id}`,
-            ),
-          ),
+        Effect.flatMap(preconditionFragment(writeOptions), (fragment) =>
+          sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* Effect.forEach(
+                  plan.toMany,
+                  (relationship) =>
+                    sql`DELETE FROM ${sql(relationship.table)} WHERE ${sql(relationship.from)} = ${id}`,
+                  { concurrency: 1 },
+                );
+                const conditional = Option.isSome(writeOptions?.ifMatch ?? Option.none());
+                const returning = conditional ? sql` RETURNING ${sql(plan.id)}` : sql.literal("");
+                const deleted =
+                  yield* sql<Row>`DELETE FROM ${table} WHERE ${idColumn} = ${id} AND ${fragment}${returning}`;
+                if (conditional && Arr.isReadonlyArrayEmpty(deleted)) {
+                  return yield* Effect.fail(new PreconditionFailed());
+                }
+              }),
+            )
+            .pipe(preservePrecondition),
         ),
       ),
     related,

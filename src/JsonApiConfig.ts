@@ -98,6 +98,28 @@ export type UnknownQueryParameters = "reject" | "ignore";
 export type UnknownFieldsetMembers = "reject" | "ignore";
 
 /**
+ * The validator strategy conditional requests use.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export type Validators = "weak-body" | "version" | false;
+
+/**
+ * Conditional-request policy. `"weak-body"` hashes projected GET/HEAD response
+ * bodies; `"version"` enables strong resource-version validators and write
+ * preconditions on endpoints that declare them. `false` disables both.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export interface ConditionalRequests {
+  readonly validators: Validators;
+  /** The `Cache-Control` value sent with validated responses, when given. */
+  readonly cacheControl?: string;
+}
+
+/**
  * The api-wide policies. Each member is optional in {@link layer}'s options
  * and falls back to {@link defaults}.
  *
@@ -158,6 +180,13 @@ export interface Policy {
    * `"project"`.
    */
   readonly sparseFieldsets: SparseFieldsets;
+  /**
+   * Conditional-request handling. Defaults to `{ validators: false }`, so no
+   * validator is emitted and no precondition is enforced unless enabled.
+   *
+   * @since 0.33.0
+   */
+  readonly conditionalRequests: ConditionalRequests;
 }
 
 /**
@@ -188,6 +217,7 @@ export const defaults: Policy = {
   checkLinkage: true,
   varyAccept: true,
   sparseFieldsets: "project",
+  conditionalRequests: { validators: false },
 };
 
 /**

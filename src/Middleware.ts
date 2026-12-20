@@ -86,6 +86,7 @@
  */
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
 import * as Layer from "effect/Layer";
@@ -98,6 +99,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { Headers, HttpEffect, HttpRouter, HttpServerRespondable } from "effect/http";
+import { toString as formatEtag, type Etag } from "effect/http/Etag";
 import { HttpServerRequest, ParsedSearchParams } from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -107,6 +109,8 @@ import {
   Conflict,
   Forbidden,
   NotAcceptable,
+  PreconditionFailed,
+  PreconditionRequired,
   toDocument,
   UnsupportedMediaType,
   type WireDocument,
@@ -155,6 +159,7 @@ import { errorResponse, SERVER_ERROR } from "./ServerErrors.js";
 import { someMember } from "./internal/members.js";
 import {
   type AcceptWithoutJsonApi,
+  type ConditionalRequests,
   defaults,
   JsonApiConfig,
   type Options,
@@ -164,6 +169,17 @@ import {
   type UnknownQueryParameters,
 } from "./JsonApiConfig.js";
 import { render } from "./internal/json.js";
+import { bodyText } from "./internal/responseBody.js";
+import {
+  Annotation as ConditionalAnnotation,
+  ifMatch as parseIfMatch,
+  ifNoneMatch,
+  matches as matchesIfMatch,
+  type Declaration as ConditionalDeclaration,
+} from "./internal/conditional.js";
+import * as Version from "./internal/version.js";
+import { directTargets, type Any as AnyResource } from "./Resource.js";
+import { declaredKeys, orderPairs, serialise } from "./internal/canonical.js";
 
 // ---------------------------------------------------------------------------
 // Tracing
@@ -847,6 +863,13 @@ export interface SchemaErrorsOptions extends QueryParameterOptions, VaryOptions 
    * @since 0.25.0
    */
   readonly unknownFieldsetMembers?: UnknownFieldsetMembers;
+  /**
+   * Conditional-request handling, falling back to
+   * `JsonApiConfig.conditionalRequests`. Defaults to disabled.
+   *
+   * @since 0.33.0
+   */
+  readonly conditionalRequests?: ConditionalRequests;
 }
 
 /**
@@ -1676,6 +1699,180 @@ const checkEncoded = (
   });
 };
 
+const preconditionResponse = (error: PreconditionFailed | PreconditionRequired) =>
+  HttpServerResponse.jsonUnsafe(toDocument(error), {
+    status:
+      error instanceof PreconditionFailed ? PreconditionFailed.status : PreconditionRequired.status,
+    contentType: MEDIA_TYPE,
+  });
+
+// A write precondition is decided before the handler, so a malformed or
+// missing required validator can never reach a store. The store checks the
+// parsed header again against the current version atomically.
+const writePreconditionRefusal = (
+  request: typeof HttpServerRequest.Service,
+  declaration: Option.Option<ConditionalDeclaration>,
+  policy: ConditionalRequests,
+): Option.Option<HttpServerResponse.HttpServerResponse> => {
+  if (policy.validators !== "version" || Option.isNone(declaration)) return Option.none();
+  const preconditions = declaration.value.preconditions;
+  if (preconditions === false) return Option.none();
+  const header = Headers.get(request.headers, "if-match");
+  if (Option.isNone(header)) {
+    return preconditions === "required"
+      ? Option.some(preconditionResponse(new PreconditionRequired()))
+      : Option.none();
+  }
+  return Option.isNone(parseIfMatch(header.value))
+    ? Option.some(preconditionResponse(new PreconditionFailed()))
+    : Option.none();
+};
+
+const resourceGraph = (root: AnyResource): ReadonlyArray<AnyResource> => {
+  const seen = new Set<object>();
+  const resources: Array<AnyResource> = [];
+  const visit = (resource: AnyResource): void => {
+    if (seen.has(resource)) return;
+    seen.add(resource);
+    resources.push(resource);
+    Arr.forEach(directTargets(resource), visit);
+  };
+  visit(root);
+  return resources;
+};
+
+const canonicalQuery = (
+  endpoint: HttpApiEndpoint.Top,
+  params: typeof ParsedSearchParams.Service,
+): string =>
+  endpoint.query === undefined
+    ? ""
+    : serialise(orderPairs(params, declaredKeys(endpoint.query.ast)));
+
+const digestValidator = (digest: typeof Digest.Digest.Service, text: string): Effect.Effect<Etag> =>
+  Effect.map(digest.digestHex(Digest.sha256, new TextEncoder().encode(text)), (value): Etag => ({
+    _tag: "Weak",
+    value,
+  }));
+
+const versionValidator = (
+  response: HttpServerResponse.HttpServerResponse,
+  declaration: ConditionalDeclaration,
+  query: string,
+  digest: typeof Digest.Digest.Service,
+): Effect.Effect<Option.Option<Etag>> => {
+  const document = encodedDocument(response, () => true);
+  if (Option.isNone(document)) return Effect.succeedNone;
+  const data = document.value["data"];
+  if (!P.isObject(data) || Array.isArray(data)) return Effect.succeedNone;
+  const primary = Version.fromWire(declaration.resource, data);
+  if (Option.isNone(primary)) return Effect.succeedNone;
+  const included = document.value["included"];
+  if (included === undefined) return Effect.succeed(Option.some(primary.value));
+  if (!Array.isArray(included)) return Effect.succeedNone;
+  if (included.length === 0) return Effect.succeed(Option.some(primary.value));
+  const graph = resourceGraph(declaration.resource);
+  const versions = Option.all(
+    included.map((member) => {
+      if (!P.hasProperty(member, "type") || !P.isString(member.type)) return Option.none<Etag>();
+      const resource = graph.find((candidate) => candidate.type === member.type);
+      return resource === undefined ? Option.none<Etag>() : Version.fromWire(resource, member);
+    }),
+  );
+  if (Option.isNone(versions)) return Effect.succeedNone;
+  const primaryVersion = Version.wire(declaration.resource, data);
+  if (Option.isNone(primaryVersion)) return Effect.succeedNone;
+  return Effect.map(
+    digestValidator(
+      digest,
+      render([primaryVersion.value, query, versions.value.map((tag) => tag.value)]),
+    ),
+    Option.some,
+  );
+};
+
+const currentValidator = (
+  response: HttpServerResponse.HttpServerResponse,
+  mode: "weak-body" | "version",
+  declaration: Option.Option<ConditionalDeclaration>,
+  query: string,
+  digest: typeof Digest.Digest.Service,
+): Effect.Effect<Option.Option<Etag>> => {
+  if (mode === "version") {
+    return Option.isNone(declaration)
+      ? Effect.succeedNone
+      : versionValidator(response, declaration.value, query, digest);
+  }
+  return Option.match(bodyText(response), {
+    onNone: () => Effect.succeedNone,
+    onSome: (text) => Effect.map(digestValidator(digest, text), Option.some),
+  });
+};
+
+const notModified = (
+  response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.empty({
+    status: 304,
+    headers: Headers.removeMany(response.headers, ["content-type", "content-length"]),
+    cookies: response.cookies,
+  });
+
+// Evaluate If-Match first (RFC 9110 §13.2.2), then If-None-Match. The response
+// has already been projected, so a weak-body tag covers the exact bytes sent.
+const conditionalResponse = (
+  response: HttpServerResponse.HttpServerResponse,
+  request: typeof HttpServerRequest.Service,
+  endpoint: HttpApiEndpoint.Top,
+  params: typeof ParsedSearchParams.Service,
+  declaration: Option.Option<ConditionalDeclaration>,
+  policy: ConditionalRequests,
+  digest: typeof Digest.Digest.Service,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  const read = request.method === "GET" || request.method === "HEAD";
+  const mode =
+    policy.validators === "weak-body"
+      ? "weak-body"
+      : policy.validators === "version" && Option.exists(declaration, (own) => own.conditional)
+        ? "version"
+        : false;
+  if (!read || mode === false || response.status < 200 || response.status >= 300) {
+    return Effect.succeed(response);
+  }
+  return Effect.flatMap(
+    currentValidator(response, mode, declaration, canonicalQuery(endpoint, params), digest),
+    (current) => {
+      const validated = Option.match(current, {
+        onNone: () => response,
+        onSome: (tag) => HttpServerResponse.setHeader(response, "etag", formatEtag(tag)),
+      });
+      const cached =
+        policy.cacheControl === undefined
+          ? validated
+          : HttpServerResponse.setHeader(validated, "cache-control", policy.cacheControl);
+      const match = Headers.get(request.headers, "if-match");
+      if (Option.isSome(match) && Option.exists(declaration, (own) => own.conditional)) {
+        const precondition = parseIfMatch(match.value);
+        const accepted =
+          Option.isSome(precondition) &&
+          (precondition.value === "*" ||
+            Option.exists(current, (tag) => matchesIfMatch(precondition.value, tag)));
+        if (!accepted) {
+          return Effect.succeed(preconditionResponse(new PreconditionFailed()));
+        }
+      }
+      const noneMatch = Headers.get(request.headers, "if-none-match");
+      if (Option.isSome(noneMatch)) {
+        const matched =
+          noneMatch.value.trim() === "*" ||
+          Option.exists(current, (tag) => ifNoneMatch(noneMatch.value, tag));
+        if (matched) return Effect.succeed(notModified(cached));
+      }
+      return Effect.succeed(cached);
+    },
+  );
+};
+
 /**
  * Creates the live {@link SchemaErrors} implementation, optionally accepting
  * extra query parameters the check would reject — all-lowercase names, an
@@ -1754,25 +1951,29 @@ export const layerSchemaErrors = (options?: SchemaErrorsOptions): Layer.Layer<Sc
   );
   return Layer.effect(
     SchemaErrors,
-    Effect.zipWith(
-      Effect.service(JsonApiConfig),
-      Effect.service(SchemaErrorTransform),
-      (config, transform) =>
-        schemaErrorsMiddleware(
-          {
-            allowedQueryParameters: Option.getOrElse(explicit, () => allowedBaseNames(config)),
-            unknownQueryParameters:
-              options?.unknownQueryParameters ?? config.unknownQueryParameters,
-            checkLinkage: options?.checkLinkage ?? config.checkLinkage,
-            varyAccept: options?.varyAccept ?? config.varyAccept,
-            sparseFieldsets: options?.sparseFieldsets ?? config.sparseFieldsets,
-            unknownFieldsetMembers:
-              options?.unknownFieldsetMembers ?? config.unknownFieldsetMembers,
-          },
-          transform,
-        ),
+    Effect.flatMap(Effect.service(Digest.Digest), (digest) =>
+      Effect.zipWith(
+        Effect.service(JsonApiConfig),
+        Effect.service(SchemaErrorTransform),
+        (config, transform) =>
+          schemaErrorsMiddleware(
+            {
+              allowedQueryParameters: Option.getOrElse(explicit, () => allowedBaseNames(config)),
+              unknownQueryParameters:
+                options?.unknownQueryParameters ?? config.unknownQueryParameters,
+              checkLinkage: options?.checkLinkage ?? config.checkLinkage,
+              varyAccept: options?.varyAccept ?? config.varyAccept,
+              sparseFieldsets: options?.sparseFieldsets ?? config.sparseFieldsets,
+              unknownFieldsetMembers:
+                options?.unknownFieldsetMembers ?? config.unknownFieldsetMembers,
+              conditionalRequests: options?.conditionalRequests ?? config.conditionalRequests,
+            },
+            transform,
+            digest,
+          ),
+      ),
     ),
-  ).pipe(Layer.provide(schemaErrorTransformLayer));
+  ).pipe(Layer.provide(schemaErrorTransformLayer), Layer.provide(Digest.layerWebCrypto));
 };
 
 // The policies `layerSchemaErrors` resolved from its options and
@@ -1784,6 +1985,7 @@ interface SchemaErrorsPolicy {
   readonly varyAccept: boolean;
   readonly sparseFieldsets: SparseFieldsets;
   readonly unknownFieldsetMembers: UnknownFieldsetMembers;
+  readonly conditionalRequests: ConditionalRequests;
 }
 
 // The request's query parameters with every sparse fieldset the endpoint can
@@ -1855,6 +2057,7 @@ const schemaErrorTransformLayer = HttpApiMiddleware.layerSchemaErrorTransform(
 const schemaErrorsMiddleware = (
   layer: SchemaErrorsPolicy,
   transform: typeof SchemaErrorTransform.Service,
+  digest: typeof Digest.Digest.Service,
 ): typeof SchemaErrors.Service => {
   const served = servedPolicy(layer);
   // Untraced: the middleware's span surface is `Span.schemaError` alone.
@@ -1866,6 +2069,7 @@ const schemaErrorsMiddleware = (
       varyAccept,
       sparseFieldsets,
       unknownFieldsetMembers,
+      conditionalRequests,
     } = served(group, endpoint);
     yield* registerVaryAccept(varyAccept);
     const declared = declaredFor(endpoint);
@@ -1890,12 +2094,26 @@ const schemaErrorsMiddleware = (
     }
     const mismatched = yield* mismatchedId(endpoint);
     if (Option.isSome(mismatched)) return yield* idConflictResponse(mismatched.value);
+    const request = yield* HttpServerRequest;
+    const conditional = Context.getOption(endpoint.annotations, ConditionalAnnotation);
+    const refused = writePreconditionRefusal(request, conditional, conditionalRequests);
+    if (Option.isSome(refused)) return yield* Effect.succeed(refused.value);
     const fields = requestedFieldsets(searchPairs(params));
     // The fieldset and linkage checks read the encoded success only: a
     // defect they die with passes `catch`, which sees failures alone.
     return yield* transform(
       Effect.flatMap(httpEffect, (response) =>
-        checkEncoded(response, fields, sparseFieldsets, checkLinkage),
+        Effect.flatMap(checkEncoded(response, fields, sparseFieldsets, checkLinkage), (checked) =>
+          conditionalResponse(
+            checked,
+            request,
+            endpoint,
+            params,
+            conditional,
+            conditionalRequests,
+            digest,
+          ),
+        ),
       ),
       { endpoint, group },
     );

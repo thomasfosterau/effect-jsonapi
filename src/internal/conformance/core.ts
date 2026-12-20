@@ -35,6 +35,7 @@ import {
 } from "effect/http";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HEADER as IDEMPOTENCY_HEADER } from "../../Idempotency.js";
+import { Annotation as ConditionalAnnotation } from "../conditional.js";
 import { declaredNames } from "../declaredQuery.js";
 import {
   idKey,
@@ -372,7 +373,14 @@ export interface Discovered {
    * accepts one (`idempotency: true`), `"absent"` when it declares none.
    */
   readonly idempotencyKey: IdempotencyKey;
+  /** Whether the endpoint declares `If-None-Match` revalidation. */
+  readonly revalidation: boolean;
+  /** How the endpoint declares its `If-Match` precondition. */
+  readonly ifMatch: IfMatchDeclaration;
 }
+
+/** How an endpoint declares `If-Match`. @internal */
+export type IfMatchDeclaration = "absent" | "optional" | "required";
 
 /**
  * How an endpoint's headers schema declares `Idempotency-Key`. See
@@ -432,7 +440,7 @@ const idempotencyKeyOf = (schema: Option.Option<{ readonly ast: SchemaAST.AST }>
     onSome: ({ ast }): IdempotencyKey => {
       if (!Option.exists(declaredNames(ast), (names) => names.some(isIdempotencyHeader)))
         return "absent";
-      return requiresIdempotencyKey(ast) ? "required" : "optional";
+      return requiresHeader(ast, isIdempotencyHeader) ? "required" : "optional";
     },
   });
 
@@ -441,15 +449,54 @@ const idempotencyKeyOf = (schema: Option.Option<{ readonly ast: SchemaAST.AST }>
  * `Idempotency-Key` header: a struct's own property for it is not optional, a
  * union's every member requires it, a suspended schema's target does.
  */
-const requiresIdempotencyKey = (ast: SchemaAST.AST): boolean => {
+const requiresHeader = (ast: SchemaAST.AST, isHeader: (name: PropertyKey) => boolean): boolean => {
   const encoded = SchemaAST.toEncoded(ast);
   if (SchemaAST.isObjects(encoded))
     return encoded.propertySignatures.some(
-      (signature) => isIdempotencyHeader(signature.name) && !SchemaAST.isOptional(signature.type),
+      (signature) => isHeader(signature.name) && !SchemaAST.isOptional(signature.type),
     );
-  if (SchemaAST.isUnion(encoded)) return encoded.types.every(requiresIdempotencyKey);
-  if (SchemaAST.isSuspend(encoded)) return requiresIdempotencyKey(encoded.thunk());
+  if (SchemaAST.isUnion(encoded))
+    return encoded.types.every((member) => requiresHeader(member, isHeader));
+  if (SchemaAST.isSuspend(encoded)) return requiresHeader(encoded.thunk(), isHeader);
   return false;
+};
+
+const headerNamed =
+  (expected: string) =>
+  (name: PropertyKey): boolean =>
+    String(name).toLowerCase() === expected;
+
+const declaresHeader = (
+  schema: Option.Option<{ readonly ast: SchemaAST.AST }>,
+  name: string,
+): boolean =>
+  Option.exists(schema, ({ ast }) =>
+    Option.exists(declaredNames(ast), (names) => names.some(headerNamed(name))),
+  );
+
+const conditionalOf = (
+  endpoint: HttpApiEndpoint.Top,
+): Pick<Discovered, "revalidation" | "ifMatch"> => {
+  const declaration = EffectContext.getOption(endpoint.annotations, ConditionalAnnotation);
+  const headers = Option.fromUndefinedOr(endpoint.headers);
+  const announced = Option.getOrElse(
+    Option.map(declaration, (own) => own.preconditions),
+    () => false as const,
+  );
+  const isIfMatch = headerNamed("if-match");
+  return {
+    revalidation:
+      Option.exists(declaration, (own) => own.conditional) ||
+      declaresHeader(headers, "if-none-match"),
+    ifMatch:
+      announced !== false
+        ? announced
+        : declaresHeader(headers, "if-match")
+          ? Option.exists(headers, ({ ast }) => requiresHeader(ast, isIfMatch))
+            ? "required"
+            : "optional"
+          : "absent",
+  };
 };
 
 const roleOf = (method: string, segments: ReadonlyArray<string>): Role => {
@@ -634,6 +681,7 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
               .filter((segment) => segment.startsWith(":"))
               .map((segment) => segment.slice(1)),
             ...query,
+            ...conditionalOf(endpoint),
             idempotencyKey: idempotencyKeyOf(Option.fromUndefinedOr(endpoint.headers)),
           };
         }),

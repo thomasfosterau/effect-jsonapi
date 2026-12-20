@@ -158,6 +158,42 @@ describe("discover (the Idempotency-Key header)", () => {
   });
 });
 
+describe("discover (conditional request headers)", () => {
+  it("reads endpoint declarations and hand-built header schemas", () => {
+    const Article = Resource.make("articles", { attributes: { title: Schema.String } });
+    const endpoints = discover(
+      HttpApi.make("conditional").add(
+        Group.make(
+          Article,
+          Endpoint.get(Article, { conditional: true }),
+          Endpoint.list(Article),
+          Endpoint.update(Article, { preconditions: "required" }),
+          Endpoint.delete(Article, { preconditions: "optional" }),
+        ),
+        HttpApiGroup.make("hand-built").add(
+          HttpApiEndpoint.get("hand-built", "/hand-built/:id", {
+            params: { id: Schema.String },
+            headers: Schema.Struct({
+              "if-none-match": Schema.optionalKey(Schema.String),
+              "if-match": Schema.String,
+            }),
+            success: Schema.Unknown,
+          }),
+        ),
+      ),
+    );
+    expect(
+      endpoints.map(({ name, revalidation, ifMatch }) => ({ name, revalidation, ifMatch })),
+    ).toEqual([
+      { name: "get", revalidation: true, ifMatch: "optional" },
+      { name: "list", revalidation: false, ifMatch: "absent" },
+      { name: "update", revalidation: false, ifMatch: "required" },
+      { name: "delete", revalidation: false, ifMatch: "optional" },
+      { name: "hand-built", revalidation: true, ifMatch: "required" },
+    ]);
+  });
+});
+
 /** Runs `effect` to its value; a failure or defect fails the test. */
 const valueOf = async <A>(effect: Effect.Effect<A>): Promise<A> => {
   const exit = await Effect.runPromiseExit(effect);

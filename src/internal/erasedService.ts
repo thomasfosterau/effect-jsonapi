@@ -14,7 +14,9 @@ import type {
   Page,
   ReadQuery,
   WriteData,
+  WriteOptions,
 } from "../ResourceService.js";
+import type { PreconditionFailed } from "../ApiError.js";
 
 type Of<A, E, R> = Effect.Effect<A, E, R>;
 
@@ -29,8 +31,12 @@ export interface ErasedService<E = unknown, R = unknown> {
   findMany?(ids: ReadonlyArray<string>): Of<ReadonlyArray<ResourceValue>, E, R>;
   list?(query: ListQuery): Of<Page<ResourceValue>, E, R>;
   create?(data: WriteData): Of<ResourceValue, E, R>;
-  update?(id: string, data: WriteData): Of<ResourceValue, E, R>;
-  delete?(id: string): Of<void, E, R>;
+  update?(
+    id: string,
+    data: WriteData,
+    options?: WriteOptions,
+  ): Of<ResourceValue, E | PreconditionFailed, R>;
+  delete?(id: string, options?: WriteOptions): Of<void, E | PreconditionFailed, R>;
   related?(id: string, relationship: string, query: ListQuery): Of<Page<ResourceValue>, E, R>;
   setRelationship?(id: string, relationship: string, data: LinkageValue): Of<void, E, R>;
   addToRelationship?(

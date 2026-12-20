@@ -42,6 +42,13 @@ import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
 import * as Relationship from "./Relationship.js";
 import type * as Resource from "./Resource.js";
+import * as Conditional from "./internal/conditional.js";
+import * as Version from "./internal/version.js";
+import {
+  JsonApiConfig,
+  type ConditionalRequests,
+  resolve as resolvePolicy,
+} from "./JsonApiConfig.js";
 
 // ---------------------------------------------------------------------------
 // The contract
@@ -73,6 +80,66 @@ export interface WriteData {
   readonly id?: string;
   readonly attributes?: R.ReadonlyRecord<string, unknown>;
   readonly relationships?: R.ReadonlyRecord<string, { readonly data: Handlers.LinkageValue }>;
+}
+
+/**
+ * A parsed `If-Match` header: any current version, or a list of validators.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export type IfMatch = Conditional.IfMatch;
+
+/**
+ * The conditional options passed to an update or delete service member.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export interface WriteOptions {
+  /** The parsed header, or `Option.none()` when the request supplied none. */
+  readonly ifMatch: Option.Option<IfMatch>;
+}
+
+/**
+ * An update service member, with its conditional call signatures.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export interface Update<Res extends Definition, E, R> {
+  (id: IdOf<Res>, data: UpdateData<Res>): Effect.Effect<ValueOf<Res>, E, R>;
+  (
+    id: IdOf<Res>,
+    data: UpdateData<Res>,
+    options: { readonly ifMatch: Option.Option<never> },
+  ): Effect.Effect<ValueOf<Res>, E, R>;
+  (
+    id: IdOf<Res>,
+    data: UpdateData<Res>,
+    options: WriteOptions & { readonly ifMatch: Option.Some<IfMatch> },
+  ): Effect.Effect<ValueOf<Res>, E | ApiError.PreconditionFailed, R>;
+  (
+    id: IdOf<Res>,
+    data: UpdateData<Res>,
+    options: WriteOptions,
+  ): Effect.Effect<ValueOf<Res>, E | ApiError.PreconditionFailed, R>;
+}
+
+/**
+ * A delete service member, with its conditional call signatures.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export interface Delete<Res extends Definition, E, R> {
+  (id: IdOf<Res>): Effect.Effect<void, E, R>;
+  (id: IdOf<Res>, options: { readonly ifMatch: Option.Option<never> }): Effect.Effect<void, E, R>;
+  (
+    id: IdOf<Res>,
+    options: WriteOptions & { readonly ifMatch: Option.Some<IfMatch> },
+  ): Effect.Effect<void, E | ApiError.PreconditionFailed, R>;
+  (id: IdOf<Res>, options: WriteOptions): Effect.Effect<void, E | ApiError.PreconditionFailed, R>;
 }
 
 /**
@@ -201,9 +268,9 @@ export interface Service<Res extends Definition, E = never, R = never> {
   /** `POST /<type>`: the stored resource, answered 201. */
   readonly create?: (data: CreateData<Res>) => Effect.Effect<ValueOf<Res>, E, R>;
   /** `PATCH /<type>/:id`: the stored resource, answered 200. */
-  readonly update?: (id: IdOf<Res>, data: UpdateData<Res>) => Effect.Effect<ValueOf<Res>, E, R>;
+  readonly update?: Update<Res, E, R>;
   /** `DELETE /<type>/:id`, answered 204. */
-  readonly delete?: (id: IdOf<Res>) => Effect.Effect<void, E, R>;
+  readonly delete?: Delete<Res, E, R>;
   /**
    * One page of a to-many relationship whose linkage the resource does not
    * carry inline (`Relationship.paginated`), for its related and
@@ -550,8 +617,8 @@ export function authorize(
 interface Members extends Loaders {
   readonly list?: (query: ListQuery) => Erased<Page<Value>>;
   readonly create?: (data: WriteData) => Erased<Value>;
-  readonly update?: (id: string, data: WriteData) => Erased<Value>;
-  readonly delete?: (id: string) => Erased<void>;
+  readonly update?: (id: string, data: WriteData, options?: WriteOptions) => Erased<Value>;
+  readonly delete?: (id: string, options?: WriteOptions) => Erased<void>;
   readonly related?: (id: string, relationship: string, query: ListQuery) => Erased<Page<Value>>;
   readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue>;
   readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
@@ -666,15 +733,19 @@ const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>):
       "update",
       around(
         Option.fromUndefinedOr(service.update),
-        (update) => (id: string, data: WriteData) =>
-          Effect.flatMap(guarded({ _tag: "update", id, data }, update(id, data)), shown(id)),
+        (update) => (id: string, data: WriteData, options?: WriteOptions) =>
+          Effect.flatMap(
+            guarded({ _tag: "update", id, data }, update(id, data, options)),
+            shown(id),
+          ),
       ),
     ),
     ...member(
       "delete",
       around(
         Option.fromUndefinedOr(service.delete),
-        (remove) => (id: string) => guarded({ _tag: "delete", id }, remove(id)),
+        (remove) => (id: string, options?: WriteOptions) =>
+          guarded({ _tag: "delete", id }, remove(id, options)),
       ),
     ),
     ...member(
@@ -740,6 +811,7 @@ interface Request extends ErasedRequest {
   readonly params: { readonly id: string };
   readonly query: ListQuery;
   readonly payload: { readonly data: WriteData & Handlers.LinkageValue };
+  readonly headers: { readonly "if-match"?: string };
 }
 
 type Handler = (request: Request) => Erased;
@@ -955,6 +1027,7 @@ interface Wiring {
   readonly service: ErasedService;
   readonly targets: Handlers.IncludeTargets;
   readonly options: LayerOptions<Handlers.IncludeTargets, unknown>;
+  readonly conditionalRequests: ConditionalRequests;
   // The path of each relationship's related endpoint the group declares.
   readonly related: R.ReadonlyRecord<string, string>;
   // The include walk's options, its depth reaching the endpoint's deepest
@@ -1029,6 +1102,29 @@ const payloadIdentifiers = (data: WriteData, pointer: string): ReadonlyArray<Poi
     pointedLinkage(relationship.data, `${pointer}/relationships/${name}/data`),
   );
 
+const writeOptions = (
+  wiring: Wiring,
+  header: Option.Option<string>,
+): Result.Result<WriteOptions, ApiError.PreconditionFailed | ApiError.PreconditionRequired> => {
+  const declaration = Context.getOption(wiring.endpoint.annotations, Conditional.Annotation);
+  if (
+    wiring.conditionalRequests.validators !== "version" ||
+    Option.isNone(declaration) ||
+    declaration.value.preconditions === false
+  ) {
+    return Result.succeed({ ifMatch: Option.none() });
+  }
+  if (Option.isNone(header)) {
+    return declaration.value.preconditions === "required"
+      ? Result.fail(new ApiError.PreconditionRequired())
+      : Result.succeed({ ifMatch: Option.none() });
+  }
+  return Option.match(Conditional.ifMatch(header.value), {
+    onNone: () => Result.fail(new ApiError.PreconditionFailed()),
+    onSome: (ifMatch) => Result.succeed({ ifMatch: Option.some(ifMatch) }),
+  });
+};
+
 // The handlers of the resource operations.
 const resourceHandler = (
   tag: "get" | "list" | "create" | "update" | "delete",
@@ -1074,15 +1170,23 @@ const resourceHandler = (
           return Handlers.data({ ...value, links: { self } }, { ...version, self });
         },
       ),
-    update: ({ params, payload }) =>
-      Effect.map(
+    update: ({ params, payload, headers }) => {
+      const options = writeOptions(wiring, Option.fromUndefinedOr(headers?.["if-match"]));
+      if (Result.isFailure(options)) return Effect.fail(options.failure);
+      return Effect.map(
         Effect.andThen(
           checked(wiring, payloadIdentifiers(payload.data, "/data")),
-          call("update")(params.id, payload.data),
+          call("update")(params.id, payload.data, options.success),
         ),
         (value) => Handlers.data(value, { ...version, self: pathFor(endpoint, value.id) }),
-      ),
-    delete: ({ params }) => call("delete")(params.id),
+      );
+    },
+    delete: ({ params, headers }) => {
+      const options = writeOptions(wiring, Option.fromUndefinedOr(headers?.["if-match"]));
+      return Result.isFailure(options)
+        ? Effect.fail(options.failure)
+        : call("delete")(params.id, options.success);
+    },
   };
   return handlers[tag];
 };
@@ -1393,11 +1497,17 @@ export function layer(
   return Layer.unwrap(
     Effect.gen(function* () {
       const resolved = Effect.isEffect(service) ? yield* service : service;
+      const config = yield* Effect.service(JsonApiConfig);
+      const found = R.get(api.groups, group);
       const endpoints = R.values(
         Option.getOrElse(
-          Option.map(R.get(api.groups, group), (found) => found.endpoints),
+          Option.map(found, (group) => group.endpoints),
           () => ({}),
         ),
+      );
+      const annotations = Option.getOrElse(
+        Option.map(found, (group) => group.annotations),
+        () => Context.empty(),
       );
       const related = R.fromEntries(
         Arr.filterMap(endpoints, (endpoint) =>
@@ -1432,6 +1542,8 @@ export function layer(
                 service: resolved,
                 targets,
                 options: options ?? {},
+                conditionalRequests: resolvePolicy(config, { annotations }, endpoint)
+                  .conditionalRequests,
                 related,
               }),
             { concurrency: "unbounded" },
@@ -1560,6 +1672,29 @@ const isScalar = P.or(P.isString, P.or(P.isNumber, P.isBoolean));
 
 const unsupported = (message: string) =>
   Effect.die(declarationError(`ResourceService.memory ${message}`));
+
+const permitted = (resource: Definition, value: Value, options?: WriteOptions): boolean =>
+  Option.match(options?.ifMatch ?? Option.none(), {
+    onNone: () => true,
+    onSome: (precondition) => Version.matchesValue(resource, value, precondition),
+  });
+
+const currentForWrite = <E>(
+  resource: Definition,
+  values: ReadonlyArray<Stored>,
+  id: string,
+  notFound: (id: string) => E,
+  options?: WriteOptions,
+): Result.Result<Stored, E | ApiError.PreconditionFailed> => {
+  const current = Arr.findFirst(values, (value) => value.id === id);
+  if (Option.isNone(current)) return Result.fail(notFound(id));
+  return permitted(resource, current.value, options)
+    ? Result.succeed(current.value)
+    : Result.fail(new ApiError.PreconditionFailed());
+};
+
+const fromResult = <A, E>(result: Result.Result<A, E>): Effect.Effect<A, E> =>
+  Result.match(result, { onFailure: Effect.fail, onSuccess: Effect.succeed });
 
 /**
  * An in-memory {@link Service}, for tests, examples and prototypes. `list`
@@ -1704,6 +1839,11 @@ export const memory = <Res extends Definition, E>(
       Effect.flatMap(read(id), (value) =>
         write({ ...value, relationships: { ...value.relationships, [name]: { data } } }),
       );
+    const currentForUpdate = (
+      values: ReadonlyArray<Stored>,
+      id: string,
+      writeOptions?: WriteOptions,
+    ) => currentForWrite(resource, values, id, options.notFound, writeOptions);
 
     const service: Required<ErasedService<E, never>> = {
       find: read,
@@ -1750,22 +1890,57 @@ export const memory = <Res extends Definition, E>(
               return Effect.as(write(stored), stored);
             }),
         ),
-      update: (id, data) =>
-        Effect.flatMap(read(id), (value) => {
-          const updated: Stored = {
-            ...value,
-            attributes: {
-              ...value.attributes,
-              ...R.filter(data.attributes ?? {}, P.isNotUndefined),
+      update: (id, data, writeOptions) =>
+        Effect.flatMap(
+          Ref.modify(
+            store,
+            (
+              values,
+            ): readonly [
+              Result.Result<Stored, E | ApiError.PreconditionFailed>,
+              ReadonlyArray<Stored>,
+            ] => {
+              const current = currentForUpdate(values, id, writeOptions);
+              if (Result.isFailure(current)) {
+                return [Result.fail(current.failure), values] as const;
+              }
+              const updated: Stored = {
+                ...current.success,
+                attributes: {
+                  ...current.success.attributes,
+                  ...R.filter(data.attributes ?? {}, P.isNotUndefined),
+                },
+                relationships: { ...current.success.relationships, ...data.relationships },
+              };
+              return [
+                Result.succeed(updated),
+                Arr.map(values, (value) => (value.id === id ? updated : value)),
+              ] as const;
             },
-            relationships: { ...value.relationships, ...data.relationships },
-          };
-          return Effect.as(write(updated), updated);
-        }),
-      delete: (id) =>
-        Effect.andThen(
-          read(id),
-          Ref.update(store, (values) => Arr.filter(values, (value) => value.id !== id)),
+          ),
+          (result) => fromResult(result),
+        ),
+      delete: (id, writeOptions) =>
+        Effect.flatMap(
+          Ref.modify(
+            store,
+            (
+              values,
+            ): readonly [
+              Result.Result<void, E | ApiError.PreconditionFailed>,
+              ReadonlyArray<Stored>,
+            ] => {
+              const current = currentForUpdate(values, id, writeOptions);
+              if (Result.isFailure(current)) {
+                return [Result.fail(current.failure), values] as const;
+              }
+              return [
+                Result.succeed(undefined),
+                Arr.filter(values, (value) => value.id !== id),
+              ] as const;
+            },
+          ),
+          (result) => fromResult(result),
         ),
       related: () => Effect.succeed({ items: [], total: 0 }),
       setRelationship: setLinkage,
