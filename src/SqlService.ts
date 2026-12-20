@@ -444,8 +444,16 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
           );
         }
         return Effect.map(
-          Effect.forEach(strong, (value) =>
-            Effect.option(Effect.try(() => decodeURIComponent(value))),
+          Effect.forEach(
+            strong,
+            (value) =>
+              Effect.option(
+                Effect.try({
+                  try: () => decodeURIComponent(value),
+                  catch: () => new PreconditionFailed(),
+                }),
+              ),
+            { concurrency: 1 },
           ),
           (decoded) =>
             Option.match(Option.all(decoded), {
