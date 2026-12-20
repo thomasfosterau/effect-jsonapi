@@ -12,7 +12,7 @@ Read [README.md](README.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) fir
 - `vp run docgen` executes examples; `vp check` and `vp run check` passing doesn't mean they run.
 - `typecheck:dist`, `test/entry-points.test.ts` and `docgen` read `dist/`: build first.
 - A new query family goes in both the flat and the nested struct in `Query.schema` ([docs/architecture.md](docs/architecture.md)).
-- Publish only through the Release workflow (there is no publish script). Its build job packs (`vp run release:pack`) without the npm credential; its publish job installs nothing from the workspace. Release-path registry calls go through `vp pm`, never `npm` / `pnpm` directly.
+- Publish only through the Release workflow (read-only build/pack, isolated OIDC tarball publishing, then a separate tag job). Release-path registry calls go through `vp pm`, never `npm` / `pnpm` directly.
 
 ## Git hooks
 

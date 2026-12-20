@@ -151,6 +151,29 @@ export default defineConfig({
       ],
     },
     overrides: [
+      {
+        files: ["scripts/verify-release-artifact.ts"],
+        rules: {
+          "effect/avoid-direct-json": "off",
+          "effect/avoid-native-fetch": "off",
+          "effect/avoid-native-object-helpers": "off",
+          "effect/avoid-node-imports": "off",
+          "effect/avoid-process-env": "off",
+          "effect/avoid-sync-fs": "off",
+          "effect/avoid-try-catch": "off",
+          "effect/avoid-untagged-errors": "off",
+          "effect/casting-awareness": "off",
+          "effect/imperative-loops": "off",
+          "effect/no-length-comparison": "off",
+          "effect/prefer-arr-match": "off",
+          "effect/prefer-option-over-null": "off",
+          "effect/use-command-executor-service": "off",
+          "effect/use-console-service": "off",
+          "effect/use-filesystem-service": "off",
+          "effect/use-path-service": "off",
+          "typescript/no-unsafe-type-assertion": "off",
+        },
+      },
       // Each test here runs the conformance kit as a whole program against a
       // fresh in-process server, so its `Effect.provide` is that program's
       // entry point.
@@ -367,11 +390,13 @@ export default defineConfig({
         command: "changeset version && vp fmt && vp install --lockfile-only",
         cache: false,
       },
-      // Builds and packs the package into pack/ for the release workflow's
-      // publish job, which publishes the tarball without installing anything.
       "release:pack": {
         command: "vp pm pack --pack-destination pack",
         dependsOn: ["build"],
+        cache: false,
+      },
+      "release:tag": {
+        command: "changeset git-tag",
         cache: false,
       },
       // What `release` would publish, without publishing or tagging.
