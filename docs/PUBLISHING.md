@@ -21,6 +21,25 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 4. **`trunk` ruleset**: require pull requests and the `ci (node lts)` / `ci (node latest)` checks.
 5. **Settings → Code security**: private vulnerability reporting, and secret scanning with push protection.
 
-A trusted publisher can only be attached to a package that exists. To publish a version by hand (a first publish), from a clean `trunk` as the owner: `vp install --frozen-lockfile`, `vp run release:dry-run`, `vp run release:pack`, `vp pm publish pack/*.tgz --access public`, then `gh release create <name>@<version>`.
+## First publish / new package
+
+npm can attach a Trusted Publisher only to a package that already exists. Check out the Version Packages PR head and confirm which package versions are absent from npm. Use the repository-pinned pnpm through `vp` for installation, building and packing; use the npm CLI only for login, tarball publication and logout. Publish **only the unpublished package(s)**. Do not use the release task for this manual step: it can publish other unpublished packages and create local tags.
+
+```sh
+vp install --frozen-lockfile
+vp run -r build
+PACK_DIR="$PWD/.first-publish"
+mkdir -p "$PACK_DIR"
+(cd <package-directory> && vp pm pack --pack-destination "$PACK_DIR")
+npm login
+npm publish "$PACK_DIR/<tarball>" --access public
+npm logout
+```
+
+Run from the repository root. Replace `<package-directory>` with only the unpublished package's directory (`.` for a root package) and `<tarball>` with the filename printed by `vp pm pack`. Repeat only the pack, login, publish and logout steps for each additional unpublished package; never republish a version already on npm.
+
+Do not push local tags, including with `git push origin --tags`. After the Version Packages PR merges, the release workflow skips versions already on npm and creates the tags and GitHub releases.
+
+After the first publish creates the npm package, configure its Trusted Publisher on npmjs.com for GitHub Actions: repository `thomasfosterau/effect-jsonapi`, workflow `release.yml`, environment `release`. Under **Allowed actions**, enable **Allow `npm publish` / Direct publishing**. npm defaults new Trusted Publishers to staged publishing only; without this setting, the release workflow fails with `403 OIDC permission denied for this action`. Configure the Trusted Publisher within 2 days of running the release workflow so it does not expire; a new unused binding expires after 2 days.
 
 Provenance is attached only once the repository is public; forcing it from a private repository makes npm reject the publish.
