@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Resource from "../Resource.js";
@@ -16,9 +17,9 @@ describe("conditional request entity tags", () => {
   });
 
   it("rejects malformed lists and trailing commas", () => {
-    for (const header of ["", '"one",', 'W"one"', '"one" "two"', '"unterminated']) {
+    Arr.forEach(["", '"one",', 'W"one"', '"one" "two"', '"unterminated'], (header) => {
       expect(Option.isNone(Conditional.entityTags(header))).toBe(true);
-    }
+    });
   });
 
   it("uses weak comparison for If-None-Match and strong comparison for If-Match", () => {

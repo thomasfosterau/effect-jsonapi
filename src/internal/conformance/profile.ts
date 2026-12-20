@@ -596,8 +596,8 @@ const conditionalReadable = (ctx: Context) =>
     "relationship",
   ]);
 
-const varyTokens = (header: string | undefined): ReadonlyArray<string> =>
-  (header ?? "")
+const varyTokens = (header: Option.Option<string>): ReadonlyArray<string> =>
+  Option.getOrElse(header, () => "")
     .split(",")
     .map((token) => token.trim().toLowerCase())
     .filter((token) => token !== "");
@@ -674,10 +674,11 @@ const revalidatedRead: RuleImpl = {
                 }),
               );
             }
-            const missing = varyTokens(baseline.headers["vary"]).filter(
-              (token) => !varyTokens(revalidated.headers["vary"]).includes(token),
+            const missing = varyTokens(Option.fromUndefinedOr(baseline.headers["vary"])).filter(
+              (token) =>
+                !varyTokens(Option.fromUndefinedOr(revalidated.headers["vary"])).includes(token),
             );
-            if (missing.length > 0) {
+            if (Arr.isReadonlyArrayNonEmpty(missing)) {
               findings.push(
                 finding(revalidatedRead.rule, {
                   detail: `${path} dropped fields from \`Vary\` on its 304`,

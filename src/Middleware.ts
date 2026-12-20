@@ -91,6 +91,7 @@ import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -1729,11 +1730,11 @@ const writePreconditionRefusal = (
 };
 
 const resourceGraph = (root: AnyResource): ReadonlyArray<AnyResource> => {
-  const seen = new Set<object>();
+  const seen = MutableHashSet.empty<AnyResource>();
   const resources: Array<AnyResource> = [];
   const visit = (resource: AnyResource): void => {
-    if (seen.has(resource)) return;
-    seen.add(resource);
+    if (MutableHashSet.has(seen, resource)) return;
+    MutableHashSet.add(seen, resource);
     resources.push(resource);
     Arr.forEach(directTargets(resource), visit);
   };
@@ -1770,7 +1771,7 @@ const versionValidator = (
   const included = document.value["included"];
   if (included === undefined) return Effect.succeed(Option.some(primary.value));
   if (!Array.isArray(included)) return Effect.succeedNone;
-  if (included.length === 0) return Effect.succeed(Option.some(primary.value));
+  if (Arr.isReadonlyArrayEmpty(included)) return Effect.succeed(Option.some(primary.value));
   const graph = resourceGraph(declaration.resource);
   const versions = Option.all(
     included.map((member) => {
@@ -1818,6 +1819,50 @@ const notModified = (
     cookies: response.cookies,
   });
 
+const cacheValidated = (
+  response: HttpServerResponse.HttpServerResponse,
+  current: Option.Option<Etag>,
+  policy: ConditionalRequests,
+): HttpServerResponse.HttpServerResponse => {
+  const validated = Option.match(current, {
+    onNone: () => response,
+    onSome: (tag) => HttpServerResponse.setHeader(response, "etag", formatEtag(tag)),
+  });
+  return policy.cacheControl === undefined
+    ? validated
+    : HttpServerResponse.setHeader(validated, "cache-control", policy.cacheControl);
+};
+
+const readPreconditionRefusal = (
+  request: typeof HttpServerRequest.Service,
+  declaration: Option.Option<ConditionalDeclaration>,
+  current: Option.Option<Etag>,
+): Option.Option<HttpServerResponse.HttpServerResponse> => {
+  const match = Headers.get(request.headers, "if-match");
+  if (Option.isNone(match) || !Option.exists(declaration, (own) => own.conditional)) {
+    return Option.none();
+  }
+  const precondition = parseIfMatch(match.value);
+  const accepted =
+    Option.isSome(precondition) &&
+    (precondition.value === "*" ||
+      Option.exists(current, (tag) => matchesIfMatch(precondition.value, tag)));
+  return accepted ? Option.none() : Option.some(preconditionResponse(new PreconditionFailed()));
+};
+
+const readNotModified = (
+  request: typeof HttpServerRequest.Service,
+  current: Option.Option<Etag>,
+  response: HttpServerResponse.HttpServerResponse,
+): Option.Option<HttpServerResponse.HttpServerResponse> => {
+  const noneMatch = Headers.get(request.headers, "if-none-match");
+  if (Option.isNone(noneMatch)) return Option.none();
+  const matched =
+    noneMatch.value.trim() === "*" ||
+    Option.exists(current, (tag) => ifNoneMatch(noneMatch.value, tag));
+  return matched ? Option.some(notModified(response)) : Option.none();
+};
+
 // Evaluate If-Match first (RFC 9110 §13.2.2), then If-None-Match. The response
 // has already been projected, so a weak-body tag covers the exact bytes sent.
 const conditionalResponse = (
@@ -1842,33 +1887,11 @@ const conditionalResponse = (
   return Effect.flatMap(
     currentValidator(response, mode, declaration, canonicalQuery(endpoint, params), digest),
     (current) => {
-      const validated = Option.match(current, {
-        onNone: () => response,
-        onSome: (tag) => HttpServerResponse.setHeader(response, "etag", formatEtag(tag)),
-      });
-      const cached =
-        policy.cacheControl === undefined
-          ? validated
-          : HttpServerResponse.setHeader(validated, "cache-control", policy.cacheControl);
-      const match = Headers.get(request.headers, "if-match");
-      if (Option.isSome(match) && Option.exists(declaration, (own) => own.conditional)) {
-        const precondition = parseIfMatch(match.value);
-        const accepted =
-          Option.isSome(precondition) &&
-          (precondition.value === "*" ||
-            Option.exists(current, (tag) => matchesIfMatch(precondition.value, tag)));
-        if (!accepted) {
-          return Effect.succeed(preconditionResponse(new PreconditionFailed()));
-        }
-      }
-      const noneMatch = Headers.get(request.headers, "if-none-match");
-      if (Option.isSome(noneMatch)) {
-        const matched =
-          noneMatch.value.trim() === "*" ||
-          Option.exists(current, (tag) => ifNoneMatch(noneMatch.value, tag));
-        if (matched) return Effect.succeed(notModified(cached));
-      }
-      return Effect.succeed(cached);
+      const cached = cacheValidated(response, current, policy);
+      const refused = readPreconditionRefusal(request, declaration, current);
+      if (Option.isSome(refused)) return Effect.succeed(refused.value);
+      const revalidated = readNotModified(request, current, cached);
+      return Effect.succeed(Option.getOrElse(revalidated, () => cached));
     },
   );
 };

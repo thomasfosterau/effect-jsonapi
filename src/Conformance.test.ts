@@ -10423,10 +10423,10 @@ describe("Conformance: conditional requests", () => {
   });
 
   const readServer =
-    (revalidate: boolean, validators = true, seen?: Array<string | null>) =>
+    (revalidate: boolean, validators = true, seen?: Array<Option.Option<string>>) =>
     (request: CannedRequest): Canned => {
       const match = request.headers.get("if-none-match");
-      seen?.push(match);
+      seen?.push(Option.fromNullOr(match));
       if (revalidate && match === '"1"') {
         return { status: 304, headers: { etag: '"1"', vary: "Accept" } };
       }
@@ -10451,12 +10451,12 @@ describe("Conformance: conditional requests", () => {
 
   it.effect("passes an unchanged read that answers a bodyless 304 with its validators", () =>
     Effect.gen(function* () {
-      const seen: Array<string | null> = [];
+      const seen: Array<Option.Option<string>> = [];
       const report = yield* verifyOver(conditionalReadApi)(readServer(true, true, seen), {
         only: [READ_RULE],
       });
       expect(outcomeFor(report, READ_RULE)).toMatchObject({ _tag: "Passed", probes: 2 });
-      expect(seen).toEqual([null, '"1"']);
+      expect(seen).toEqual([Option.none(), Option.some('"1"')]);
     }),
   );
 
@@ -10474,7 +10474,7 @@ describe("Conformance: conditional requests", () => {
 
   it.effect("skips revalidation when no read endpoint declares a validator", () =>
     Effect.gen(function* () {
-      const seen: Array<string | null> = [];
+      const seen: Array<Option.Option<string>> = [];
       const report = yield* verifyOver(plainReadApi)(readServer(true, true, seen), {
         only: [READ_RULE],
       });

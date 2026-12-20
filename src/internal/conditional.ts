@@ -4,8 +4,10 @@
  *
  * @internal
  */
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { Etag } from "effect/http/Etag";
 import { HttpApiSchema } from "effect/http-api";
@@ -28,13 +30,12 @@ export class Annotation extends Context.Service<Annotation, Declaration>()(
 export const NotModified: Schema.Void = HttpApiSchema.Empty(304);
 
 export const ifMatchField = Schema.optionalKey(Schema.String);
+export type ifMatchField = typeof ifMatchField.Type;
 export const ifNoneMatchField = Schema.optionalKey(Schema.String);
+export type ifNoneMatchField = typeof ifNoneMatchField.Type;
 
-const whitespace = (header: string, at: number): number => {
-  let index = at;
-  while (header[index] === " " || header[index] === "\t") index++;
-  return index;
-};
+const whitespace = (header: string, at: number): number =>
+  at + (/^[ \t]*/.exec(header.slice(at))?.[0] ?? "").length;
 
 const validTagValue = (value: string): boolean =>
   value.split("").every((character) => {
@@ -62,22 +63,25 @@ const entityTag = (header: string, at: number): Option.Option<ParsedTag> => {
   });
 };
 
+const entityTagList = (
+  header: string,
+  index: number,
+  tags: ReadonlyArray<Etag>,
+): Option.Option<ReadonlyArray<Etag>> => {
+  const parsed = entityTag(header, index);
+  if (Option.isNone(parsed)) return Option.none();
+  const nextTags = Arr.append(tags, parsed.value.tag);
+  const next = whitespace(header, parsed.value.next);
+  if (next === header.length) return Option.some(nextTags);
+  if (header[next] !== ",") return Option.none();
+  const following = whitespace(header, next + 1);
+  return following === header.length ? Option.none() : entityTagList(header, following, nextTags);
+};
+
 /** Parses an entity-tag list, preserving weak tags and rejecting bad grammar. */
 export const entityTags = (header: string): Option.Option<ReadonlyArray<Etag>> => {
-  const tags: Array<Etag> = [];
-  let index = whitespace(header, 0);
-  if (index === header.length) return Option.none();
-  while (index < header.length) {
-    const parsed = entityTag(header, index);
-    if (Option.isNone(parsed)) return Option.none();
-    tags.push(parsed.value.tag);
-    index = whitespace(header, parsed.value.next);
-    if (index === header.length) return Option.some(tags);
-    if (header[index] !== ",") return Option.none();
-    index = whitespace(header, index + 1);
-    if (index === header.length) return Option.none();
-  }
-  return Option.some(tags);
+  const start = whitespace(header, 0);
+  return start === header.length ? Option.none() : entityTagList(header, start, []);
 };
 
 export const ifMatch = (header: string): Option.Option<IfMatch> => {
@@ -96,5 +100,5 @@ export const ifNoneMatch = (header: string, current: Etag): boolean => {
 
 export const matches = (precondition: IfMatch, current: Etag): boolean =>
   precondition === "*" ||
-  (current._tag === "Strong" &&
-    precondition.some((tag) => tag._tag === "Strong" && tag.value === current.value));
+  (P.isTagged(current, "Strong") &&
+    precondition.some((tag) => P.isTagged(tag, "Strong") && tag.value === current.value));

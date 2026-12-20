@@ -23,7 +23,7 @@ const closed = (schema: Schema.Constraint): Schema.Codec<unknown, unknown> =>
 export const declaration = (resource: Any): Option.Option<VersionDeclaration> =>
   Option.map(versionDefinition(resource), (definition) => definition.declaration);
 
-const scalar = (value: unknown): Option.Option<string> => {
+const scalar = <A>(value: A): Option.Option<string> => {
   if (P.isString(value)) return Option.some(value);
   if (P.isNumber(value) || P.isBoolean(value) || P.isBigInt(value)) {
     return Option.some(String(value));
@@ -31,18 +31,14 @@ const scalar = (value: unknown): Option.Option<string> => {
   return Option.none();
 };
 
-const member = (
-  input: unknown,
-  key: "attributes" | "meta",
-  name: string,
-): Option.Option<unknown> => {
+const member = <A>(input: A, key: "attributes" | "meta", name: string): Option.Option<unknown> => {
   if (!P.hasProperty(input, key)) return Option.none();
   const record = input[key];
   return P.hasProperty(record, name) ? Option.some(record[name]) : Option.none();
 };
 
 /** The encoded version a decoded resource value carries, when it has one. */
-const value = (resource: Any, input: unknown): Option.Option<string> => {
+const value = <A>(resource: Any, input: A): Option.Option<string> => {
   const entry = versionDefinition(resource);
   if (Option.isNone(entry)) return Option.none();
   const { declaration, attributes, meta } = entry.value;
@@ -68,7 +64,7 @@ const value = (resource: Any, input: unknown): Option.Option<string> => {
 };
 
 /** The version an encoded resource object carries. */
-export const wire = (resource: Any, input: unknown): Option.Option<string> =>
+export const wire = <A>(resource: Any, input: A): Option.Option<string> =>
   Option.flatMap(Schema.decodeUnknownOption(closed(resource))(input), (decoded) =>
     value(resource, decoded),
   );
@@ -78,13 +74,13 @@ const etag = (version: string): Etag => ({
   value: encodeURIComponent(version),
 });
 
-export const fromValue = (resource: Any, input: unknown): Option.Option<Etag> =>
+export const fromValue = <A>(resource: Any, input: A): Option.Option<Etag> =>
   Option.map(value(resource, input), etag);
 
-export const fromWire = (resource: Any, input: unknown): Option.Option<Etag> =>
+export const fromWire = <A>(resource: Any, input: A): Option.Option<Etag> =>
   Option.map(wire(resource, input), etag);
 
-export const matchesValue = (resource: Any, input: unknown, precondition: IfMatch): boolean =>
+export const matchesValue = <A>(resource: Any, input: A, precondition: IfMatch): boolean =>
   precondition === "*"
     ? true
     : Option.match(fromValue(resource, input), {

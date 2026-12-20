@@ -84,8 +84,11 @@ type VersionDeclaration =
   | { readonly meta: string }
   | ((value: never) => string);
 
-const versionMember = (version: VersionDeclaration | undefined) =>
-  version === undefined ? {} : { version };
+const versionMember = (version: Option.Option<VersionDeclaration>) =>
+  Option.match(version, {
+    onNone: () => ({}),
+    onSome: (declaration) => ({ version: declaration }),
+  });
 
 // The relationship descriptor types (`Descriptor`, `Relationships`,
 // `RelationshipSchemas`) are part of the public API under the `Relationship`
@@ -4029,7 +4032,7 @@ function makeNamed(
     attributes: options.attributes,
     relationships,
     meta,
-    ...versionMember(options.version),
+    ...versionMember(Option.fromUndefinedOr(options.version)),
     annotations: Option.fromUndefinedOr(options.annotations),
     maxUndeclaredMemberErrors,
     clientId,
@@ -4168,7 +4171,7 @@ export function annotate(resource: Any, annotationsToAdd: Schema.Annotations.Ann
         ...annotationsToAdd,
       },
       maxUndeclaredMemberErrors: definition.maxUndeclaredMemberErrors,
-      ...versionMember(Option.getOrUndefined(versionDeclaration(resource))),
+      ...versionMember(versionDeclaration(resource)),
       clientId: definition.clientId,
     },
     Option.some(definition.memberNames),
@@ -4294,7 +4297,9 @@ const extendedUndeclaredPolicy = (
 };
 
 const extendedVersionMember = (base: Any, options?: { readonly version?: VersionDeclaration }) =>
-  versionMember(options?.version ?? Option.getOrUndefined(versionDeclaration(base)));
+  versionMember(
+    Option.orElse(Option.fromUndefinedOr(options?.version), () => versionDeclaration(base)),
+  );
 
 /**
  * Defines a new resource that **extends** (subtypes) an existing one: the new

@@ -1,11 +1,11 @@
-import { it } from "@effect/vitest";
+import { layer } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { describe, expect } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import * as ApiError from "./ApiError.js";
 import * as Relationship from "./Relationship.js";
 import * as Resource from "./Resource.js";
@@ -54,7 +54,7 @@ const data = (rev: string) => ({
   attributes: { title: "new", rev },
 });
 
-describe("SqlService conditional writes", () => {
+layer(database, { buildPerTest: true })("SqlService conditional writes", (it) => {
   it.effect("checks the version in UPDATE and DELETE, leaving stale writes untouched", () =>
     Effect.gen(function* () {
       const articles = yield* service;
@@ -83,7 +83,7 @@ describe("SqlService conditional writes", () => {
       yield* articles.delete(id, match("2"));
       expect(yield* Effect.flip(articles.find(id, {}))).toBeInstanceOf(ApiError.NotFound);
       expect(yield* sql`SELECT tag_id FROM article_tags WHERE article_id = '1'`).toEqual([]);
-    }).pipe(Effect.provide(database)),
+    }),
   );
 
   it.effect("checks a precondition even when the update has no attribute assignments", () =>
@@ -101,7 +101,7 @@ describe("SqlService conditional writes", () => {
         title: "old",
         rev: "1",
       });
-    }).pipe(Effect.provide(database)),
+    }),
   );
 
   it.effect("rejects a weak validator without requiring a meta version column", () =>
@@ -124,6 +124,6 @@ describe("SqlService conditional writes", () => {
         ),
       );
       expect(result).toBeInstanceOf(ApiError.PreconditionFailed);
-    }).pipe(Effect.provide(database)),
+    }),
   );
 });

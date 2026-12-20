@@ -673,10 +673,7 @@ const wrapEndpoint =
     return Effect.map(endpoint({ ...request, responseMode: "decoded-and-response" }), (result) => {
       const [value, response] = result as [unknown, HttpClientResponse.HttpClientResponse];
       const etag = response.headers["etag"];
-      if (
-        etag !== undefined &&
-        ((typeof value === "object" && value !== null) || typeof value === "function")
-      ) {
+      if (etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
         documentValidators.set(value, etag);
       }
       return mode === "decoded-and-response" ? result : value;
@@ -684,14 +681,19 @@ const wrapEndpoint =
   };
 
 const wrapValidators = <A>(client: A): A => {
-  const wrap = (value: unknown): unknown => {
-    if (P.isFunction(value)) return wrapEndpoint(value as EndpointFunction);
+  const wrap = <Value>(value: Value): Value => {
+    if (P.isFunction(value)) return wrapEndpoint(value as EndpointFunction) as Value;
     if (P.isObject(value)) {
-      return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, wrap(member)]));
+      return R.fromEntries(
+        R.toEntries(value as R.ReadonlyRecord<string, unknown>).map(([key, member]) => [
+          key,
+          wrap(member),
+        ]),
+      ) as Value;
     }
     return value;
   };
-  return wrap(client) as A;
+  return wrap(client);
 };
 
 const withValidators = <A, E, R>(
@@ -699,6 +701,11 @@ const withValidators = <A, E, R>(
   options?: WithOptions,
 ): Effect.Effect<A, E, R> =>
   options?.conditional === true ? Effect.map(effect, wrapValidators) : effect;
+
+class MissingDocumentValidator extends Schema.TaggedError<
+  MissingDocumentValidator,
+  { readonly brand: unique symbol }
+>()("Client.MissingDocumentValidator", { message: Schema.String }) {}
 
 /**
  * The `If-Match` header for a document returned by a client built with
@@ -716,12 +723,13 @@ const withValidators = <A, E, R>(
  * @since 0.33.0
  * @category utils
  */
-export const ifMatch = (document: object | void): { readonly "if-match": string } => {
-  const etag = documentValidators.get(document as object);
+export const ifMatch = <Document extends object>(document: Document | void) => {
+  const etag = P.isObjectKeyword(document) ? documentValidators.get(document) : undefined;
   if (etag === undefined) {
-    throw new Error(
-      "Client.ifMatch: no ETag is associated with this document; fetch it with a client built using conditional: true",
-    );
+    throw new MissingDocumentValidator({
+      message:
+        "Client.ifMatch: no ETag is associated with this document; fetch it with a client built using conditional: true",
+    });
   }
   return { "if-match": etag };
 };

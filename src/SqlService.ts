@@ -194,8 +194,11 @@ const text = (cell: Schema.Json): string =>
 const preservePrecondition = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, PreconditionFailed, R> =>
-  Effect.catch(effect, (error) =>
-    error instanceof PreconditionFailed ? Effect.fail(error) : Effect.die(error),
+  Effect.catchIf(
+    effect,
+    (error) => error instanceof PreconditionFailed,
+    (error) => Effect.fail(error as PreconditionFailed),
+    (error) => Effect.die(error),
   );
 
 type Identifier = Handlers.ResourceIdentifierValue;
@@ -431,22 +434,25 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       onNone: () => Effect.succeed(sql.literal("1=1")),
       onSome: (precondition) => {
         if (precondition === "*") return Effect.succeed(sql.literal("1=1"));
-        const values: Array<string> = [];
-        for (const tag of precondition) {
-          if (tag._tag === "Weak") continue;
-          try {
-            values.push(decodeURIComponent(tag.value));
-          } catch {
-            return Effect.succeed(sql.literal("1=0"));
-          }
-        }
-        if (Arr.isReadonlyArrayEmpty(values)) return Effect.succeed(sql.literal("1=0"));
+        const strong = Arr.filterMap(precondition, (tag) =>
+          P.isTagged(tag, "Weak") ? Result.fail("weak") : Result.succeed(tag.value),
+        );
+        if (Arr.isReadonlyArrayEmpty(strong)) return Effect.succeed(sql.literal("1=0"));
         if (Option.isNone(versionColumn)) {
           return unsupported(
             `make: ${resource.type} needs a versionColumn for its meta or function version`,
           );
         }
-        return Effect.succeed(sql`${sql.in(versionColumn.value, values)}`);
+        return Effect.map(
+          Effect.forEach(strong, (value) =>
+            Effect.option(Effect.try(() => decodeURIComponent(value))),
+          ),
+          (decoded) =>
+            Option.match(Option.all(decoded), {
+              onNone: () => sql.literal("1=0"),
+              onSome: (values) => sql`${sql.in(versionColumn.value, values)}`,
+            }),
+        );
       },
     });
 
@@ -974,10 +980,10 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                   const updated =
                     yield* sql<Row>`UPDATE ${table} SET ${sql.update(assignments)} WHERE ${idColumn} = ${id} AND ${fragment}${returning}`;
                   if (conditional && Arr.isReadonlyArrayEmpty(updated)) {
-                    return yield* Effect.fail(new PreconditionFailed());
+                    return yield* new PreconditionFailed();
                   }
                 }
-                yield* writeMembers(id, data);
+                return yield* writeMembers(id, data);
               }),
             )
             .pipe(preservePrecondition),
@@ -1001,8 +1007,9 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
                 const deleted =
                   yield* sql<Row>`DELETE FROM ${table} WHERE ${idColumn} = ${id} AND ${fragment}${returning}`;
                 if (conditional && Arr.isReadonlyArrayEmpty(deleted)) {
-                  return yield* Effect.fail(new PreconditionFailed());
+                  return yield* new PreconditionFailed();
                 }
+                return yield* Effect.void;
               }),
             )
             .pipe(preservePrecondition),
