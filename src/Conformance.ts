@@ -21,10 +21,10 @@
  * against a deployed server.
  *
  * **Two tiers, separately runnable.** The `spec` tier is JSON:API v1.1 alone.
- * The `profile` tier is this package's own profiles — the filter grammar and
- * the Idempotency-Key profile — and the conventions the library takes a
- * position on where the spec declines to, so a consumer can run the first
- * without adopting the second ({@link Options.tiers}).
+ * The `profile` tier is this package's own profiles — the filter grammar, the
+ * Idempotency-Key profile and conditional requests — and the conventions the
+ * library takes a position on where the spec declines to, so a consumer can
+ * run the first without adopting the second ({@link Options.tiers}).
  *
  * **The report states what it did not check.** Every rule that could not run
  * reports why, and {@link gaps} declares the areas the kit does not cover at
@@ -126,9 +126,9 @@ import * as WriteFixtures from "./internal/conformance/write.js";
 
 /**
  * Which body of requirements a rule comes from: `"spec"` is JSON:API v1.1
- * itself, `"profile"` is this package's own profiles (the filter grammar and the
- * Idempotency-Key profile) and the conventions it adds where the spec declines
- * to have an opinion.
+ * itself, `"profile"` is this package's own profiles (the filter grammar, the
+ * Idempotency-Key profile and conditional requests) and the conventions it adds
+ * where the spec declines to have an opinion.
  *
  * The two are separately runnable so a consumer can hold themselves to the spec
  * without adopting the profile.
@@ -800,7 +800,7 @@ export const gaps: ReadonlyArray<Gap> = [
   {
     area: "Concerns outside JSON:API",
     reason:
-      "Authentication, authorisation, caching and conditional requests, rate limiting and CORS. JSON:API takes no position on any of them, so neither does this kit.",
+      "Authentication, authorisation, caching policy beyond the `profile/conditional` rules, rate limiting and CORS. JSON:API takes no position on any of them, so neither does this kit. The conditional rules check unchanged-read 304 responses and stale-write 412 responses only; they do not check 428, header precedence, cache invalidation or Cache-Control.",
     tracking: [],
   },
 ];

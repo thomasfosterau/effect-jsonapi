@@ -79,6 +79,16 @@ import { declarationError } from "./internal/errors.js";
 import { isMemberName } from "./internal/memberName.js";
 import type { MemberNames as MemberNameFormat, WireName } from "./internal/memberNames.js";
 import { resolveWireNames, wireName } from "./internal/memberNames.js";
+type VersionDeclaration =
+  | { readonly attribute: string }
+  | { readonly meta: string }
+  | ((value: never) => string);
+
+const versionMember = (version: Option.Option<VersionDeclaration>) =>
+  Option.match(version, {
+    onNone: () => ({}),
+    onSome: (declaration) => ({ version: declaration }),
+  });
 
 // The relationship descriptor types (`Descriptor`, `Relationships`,
 // `RelationshipSchemas`) are part of the public API under the `Relationship`
@@ -3479,6 +3489,7 @@ interface Definition {
   readonly attributes: Schema.Struct.Fields;
   readonly relationships: Relationships;
   readonly meta: Schema.Top;
+  readonly version?: VersionDeclaration;
   readonly annotations: Option.Option<Schema.Annotations.Annotations>;
   readonly maxUndeclaredMemberErrors: number;
   readonly clientId: false | ClientIdPresence;
@@ -3486,6 +3497,25 @@ interface Definition {
 }
 
 const definitions = new WeakMap<object, Definition>();
+
+/** @internal */
+export const versionDefinition = (
+  resource: Any,
+): Option.Option<{
+  readonly declaration: VersionDeclaration;
+  readonly attributes: Schema.Struct.Fields;
+  readonly meta: Schema.Top;
+}> =>
+  Option.flatMap(Option.fromUndefinedOr(definitions.get(resource)), (definition) =>
+    Option.map(Option.fromUndefinedOr(definition.version), (declaration) => ({
+      declaration,
+      attributes: definition.attributes,
+      meta: definition.meta,
+    })),
+  );
+
+const versionDeclaration = (resource: Any): Option.Option<VersionDeclaration> =>
+  Option.map(versionDefinition(resource), (definition) => definition.declaration);
 
 const wireNamesCache = new WeakMap<object, R.ReadonlyRecord<string, string>>();
 
@@ -3706,6 +3736,25 @@ export function make<
      */
     readonly memberNames?: Names;
     /**
+     * The resource state a strong entity tag is derived from. Conditional
+     * reads and write preconditions use it only when the api enables the
+     * `"version"` validator policy. {@link extend} inherits the declaration.
+     *
+     * @since 0.33.0
+     */
+    readonly version?: Version<
+      Resource<
+        Type,
+        NamedMembers<Attributes, Names>,
+        NamedMembers<Rels, Names>,
+        Meta,
+        IdSchema,
+        ClientId
+      >["Type"],
+      Attributes,
+      Meta
+    >;
+    /**
      * Accept a client-generated `data.id` on create (JSON:API 1.1
      * §Client-Generated IDs): `"optional"` or `"required"`, decoded with the
      * resource's `Id` schema. It sets the resource's own `createPayload`, so
@@ -3745,6 +3794,7 @@ interface ErasedDeclaration {
   readonly annotations?: Schema.Annotations.Annotations;
   readonly maxUndeclaredMemberErrors?: number;
   readonly undeclaredMembers?: UndeclaredMembers;
+  readonly version?: VersionDeclaration;
   readonly clientId?: false | ClientIdPresence;
 }
 
@@ -3768,6 +3818,7 @@ function makeNamed<
     readonly annotations?: Schema.Annotations.Annotations;
     readonly maxUndeclaredMemberErrors?: number;
     readonly undeclaredMembers?: UndeclaredMembers;
+    readonly version?: VersionDeclaration;
     readonly clientId?: ClientId;
   },
   memberNames: Option.Option<MemberNames>,
@@ -3981,6 +4032,7 @@ function makeNamed(
     attributes: options.attributes,
     relationships,
     meta,
+    ...versionMember(Option.fromUndefinedOr(options.version)),
     annotations: Option.fromUndefinedOr(options.annotations),
     maxUndeclaredMemberErrors,
     clientId,
@@ -4119,6 +4171,7 @@ export function annotate(resource: Any, annotationsToAdd: Schema.Annotations.Ann
         ...annotationsToAdd,
       },
       maxUndeclaredMemberErrors: definition.maxUndeclaredMemberErrors,
+      ...versionMember(versionDeclaration(resource)),
       clientId: definition.clientId,
     },
     Option.some(definition.memberNames),
@@ -4207,6 +4260,18 @@ type InheritedId<BaseId extends Schema.Top, Type extends string> = BaseId extend
  */
 export type UndeclaredMembers = "reject" | "ignore";
 
+/**
+ * The resource state a strong entity tag is derived from: an attribute, a
+ * meta member, or a function of the decoded resource value.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export type Version<Value, Attributes extends Schema.Struct.Fields, Meta extends Schema.Top> =
+  | { readonly attribute: Extract<keyof Attributes, string> }
+  | { readonly meta: Extract<keyof Meta["Type"], string> }
+  | ((value: Value) => string);
+
 // The undeclared-member policy an `extend` passes on to `make`: the
 // child's own, else the base's. Validated here, so a bad cap names the call
 // that passed it.
@@ -4230,6 +4295,11 @@ const extendedUndeclaredPolicy = (
     maxUndeclaredMemberErrors: validateMaxUndeclaredMemberErrors(where, cap),
   };
 };
+
+const extendedVersionMember = (base: Any, options?: { readonly version?: VersionDeclaration }) =>
+  versionMember(
+    Option.orElse(Option.fromUndefinedOr(options?.version), () => versionDeclaration(base)),
+  );
 
 /**
  * Defines a new resource that **extends** (subtypes) an existing one: the new
@@ -4371,6 +4441,24 @@ export function extend<
      */
     readonly memberNames?: Names;
     /**
+     * The resource state a strong entity tag is derived from, exactly as
+     * {@link make}'s `version` option. Defaults to the base's declaration.
+     *
+     * @since 0.33.0
+     */
+    readonly version?: Version<
+      Resource<
+        Type,
+        ExtendedAttributes<BaseAttributes, NamedMembers<ExtraAttributes, Names>>,
+        ExtendedRelationships<BaseRels, NamedMembers<ExtraRels, Names>>,
+        Meta,
+        ExtendedId<BaseId, Type, InheritId, IdSchema>,
+        ClientId
+      >["Type"],
+      ExtendedAttributes<BaseAttributes, NamedMembers<ExtraAttributes, Names>>,
+      Meta
+    >;
+    /**
      * This resource's `clientId` policy, exactly as {@link make}'s option.
      * Not inherited: defaults to `false` whatever the base's.
      *
@@ -4429,6 +4517,7 @@ export function extend(
     annotations: { ...Schema.resolveAnnotations(base), ...options?.annotations },
     // Validated here, so a bad value names the call that passed it.
     ...extendedUndeclaredPolicy(`Resource.extend("${type}")`, base, options),
+    ...extendedVersionMember(base, options),
     // Not inherited: the child's own policy, `false` by default.
     clientId: options?.clientId ?? false,
   };

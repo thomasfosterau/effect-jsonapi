@@ -901,7 +901,8 @@ export const viaClientId = (ctx: Context, target: WriteTarget, id: string): Via 
  * created, through the target's update endpoint, with a fresh
  * `Idempotency-Key` when that endpoint requires one. `as` replaces the
  * resource object's `type` or `id` (not the URL's): the conflict probes send a
- * resource object that does not match the endpoint. `query` is added to the URL.
+ * resource object that does not match the endpoint. `query` is added to the
+ * URL and `additionalHeaders` to the request, after its idempotency key.
  *
  * @internal
  */
@@ -913,13 +914,14 @@ export const sendUpdate = (
   patch: Patch,
   as?: { readonly type?: string; readonly id?: string },
   query: ReadonlyArray<readonly [string, string]> = [],
+  additionalHeaders: Readonly<Record<string, string>> = {},
 ): Effect.Effect<Observation> =>
   idempotencyHeaders(target.endpoint).pipe(
     Effect.flatMap((key) =>
       ctx.request({
         method: target.endpoint.method,
         url: withQuery(pathFor(target.endpoint, id), query),
-        headers: { ...writeHeaders, ...key },
+        headers: { ...writeHeaders, ...key, ...additionalHeaders },
         body: { data: { ...patch, type: as?.type ?? type, id: as?.id ?? id } },
       }),
     ),

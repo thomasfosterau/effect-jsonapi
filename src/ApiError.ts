@@ -755,6 +755,22 @@ export class Gone extends make<Gone>()("Gone", {
 }) {}
 
 /**
+ * 412 Precondition Failed: an `If-Match` validator does not match the
+ * resource's current version.
+ *
+ * @since 0.33.0
+ * @category errors
+ */
+export class PreconditionFailed extends make<PreconditionFailed>()("PreconditionFailed", {
+  status: 412,
+  code: "precondition_failed",
+  title: "Precondition Failed",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => e.detail ?? "The If-Match precondition failed",
+  source: { header: "if-match" },
+}) {}
+
+/**
  * 415 Unsupported Media Type: JSON:API §5 content negotiation — the request
  * `Content-Type` is the JSON:API media type with media type parameters.
  *
@@ -781,6 +797,22 @@ export class UnprocessableEntity extends make<UnprocessableEntity>()("Unprocessa
   title: "Unprocessable Entity",
   fields: { detail: Schema.optionalKey(Schema.String) },
   detail: (e) => Option.fromUndefinedOr(e.detail),
+}) {}
+
+/**
+ * 428 Precondition Required: an endpoint requires an `If-Match` header but
+ * the request did not carry one.
+ *
+ * @since 0.33.0
+ * @category errors
+ */
+export class PreconditionRequired extends make<PreconditionRequired>()("PreconditionRequired", {
+  status: 428,
+  code: "precondition_required",
+  title: "Precondition Required",
+  fields: { detail: Schema.optionalKey(Schema.String) },
+  detail: (e) => e.detail ?? "This endpoint requires an If-Match header",
+  source: { header: "if-match" },
 }) {}
 
 /**

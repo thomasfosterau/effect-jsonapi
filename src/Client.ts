@@ -109,9 +109,17 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Headers, HttpClient, HttpClientError, HttpClientRequest, UrlParams } from "effect/http";
+import {
+  Headers,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+  UrlParams,
+} from "effect/http";
 import type { HttpMethod } from "effect/http";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiClient } from "effect/http-api";
@@ -504,6 +512,14 @@ export interface MakeOptions extends NegotiationOptions {
    * @since 0.30.0
    */
   readonly methodOverride?: boolean;
+  /**
+   * Cache validated GET/HEAD responses by URL, sending `If-None-Match` and
+   * replaying the cached response when the server answers 304. Successful
+   * mutations invalidate the cache. Off by default.
+   *
+   * @since 0.33.0
+   */
+  readonly conditional?: boolean;
 }
 
 /**
@@ -548,18 +564,192 @@ const sentAsPost = (
     ? HttpClientRequest.setHeader(HttpClientRequest.setMethod(request, "POST"), HEADER, "PATCH")
     : request;
 
+interface CacheEntry {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+  readonly body: string;
+  readonly etag: string;
+}
+
+const cacheKey = (request: HttpClientRequest.HttpClientRequest, baseUrl?: URL | string): string => {
+  const resolved =
+    baseUrl !== undefined && !URL.canParse(request.url)
+      ? HttpClientRequest.prependUrl(request, baseUrl.toString())
+      : request;
+  const url = Option.getOrElse(
+    HttpClientRequest.toUrl(resolved),
+    () => `${resolved.url}?${UrlParams.toString(resolved.urlParams)}`,
+  );
+  return `${request.method} ${url}`;
+};
+
+const cachedResponse = (
+  response: HttpClientResponse.HttpClientResponse,
+  entry: CacheEntry,
+): HttpClientResponse.HttpClientResponse =>
+  HttpClientResponse.fromWeb(
+    response.request,
+    new Response(entry.body, { status: entry.status, headers: entry.headers }),
+  );
+
+const conditionalClient = <E, R>(
+  client: HttpClient.HttpClient.With<E, R>,
+  baseUrl?: URL | string,
+): HttpClient.HttpClient.With<E, R> => {
+  const cache = Ref.makeUnsafe(HashMap.empty<string, CacheEntry>());
+  const requested = HttpClient.mapRequestEffect(client, (request) => {
+    if (request.method !== "GET" && request.method !== "HEAD") return Effect.succeed(request);
+    if (request.headers["if-none-match"] !== undefined) return Effect.succeed(request);
+    return Effect.map(Ref.get(cache), (entries) =>
+      Option.match(HashMap.get(entries, cacheKey(request, baseUrl)), {
+        onNone: () => request,
+        onSome: (entry) => HttpClientRequest.setHeader(request, "if-none-match", entry.etag),
+      }),
+    );
+  });
+  return HttpClient.transform(requested, (effect, request) =>
+    Effect.flatMap(effect, (response) => {
+      const key = cacheKey(request, baseUrl);
+      if (request.method === "GET" || request.method === "HEAD") {
+        if (response.status === 304) {
+          return Effect.map(Ref.get(cache), (entries) =>
+            Option.match(HashMap.get(entries, key), {
+              onNone: () => response,
+              onSome: (entry) =>
+                request.headers["if-none-match"] === undefined ||
+                request.headers["if-none-match"] === entry.etag
+                  ? cachedResponse(response, entry)
+                  : response,
+            }),
+          );
+        }
+        const etag = response.headers["etag"];
+        if (response.status === 200 && etag !== undefined) {
+          return Effect.flatMap(Effect.option(response.text), (text) =>
+            Option.match(text, {
+              onNone: () => Effect.succeed(response),
+              onSome: (body) => {
+                const entry: CacheEntry = {
+                  status: response.status,
+                  headers: { ...response.headers },
+                  body,
+                  etag,
+                };
+                return Effect.flatMap(Ref.get(cache), (entries) =>
+                  Effect.as(
+                    Ref.set(cache, HashMap.set(entries, key, entry)),
+                    cachedResponse(response, entry),
+                  ),
+                );
+              },
+            }),
+          );
+        }
+        if (response.status === 200) {
+          return Effect.flatMap(Ref.get(cache), (entries) =>
+            Effect.as(Ref.set(cache, HashMap.remove(entries, key)), response),
+          );
+        }
+        return Effect.succeed(response);
+      }
+      return response.status >= 200 && response.status < 300
+        ? Effect.as(Ref.set(cache, HashMap.empty()), response)
+        : Effect.succeed(response);
+    }),
+  );
+};
+
+const documentValidators = new WeakMap<object, string>();
+
+type EndpointFunction = (request?: {
+  readonly responseMode?: string;
+}) => Effect.Effect<unknown, unknown, unknown>;
+
+const wrapEndpoint =
+  (endpoint: EndpointFunction): EndpointFunction =>
+  (request) => {
+    if (request?.responseMode === "response-only") return endpoint(request);
+    const mode = request?.responseMode;
+    return Effect.map(endpoint({ ...request, responseMode: "decoded-and-response" }), (result) => {
+      const [value, response] = result as [unknown, HttpClientResponse.HttpClientResponse];
+      const etag = response.headers["etag"];
+      if (etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
+        documentValidators.set(value, etag);
+      }
+      return mode === "decoded-and-response" ? result : value;
+    });
+  };
+
+const wrapValidators = <A>(client: A): A => {
+  const wrap = <Value>(value: Value): Value => {
+    if (P.isFunction(value)) return wrapEndpoint(value as EndpointFunction) as Value;
+    if (P.isObject(value)) {
+      return R.fromEntries(
+        R.toEntries(value as R.ReadonlyRecord<string, unknown>).map(([key, member]) => [
+          key,
+          wrap(member),
+        ]),
+      ) as Value;
+    }
+    return value;
+  };
+  return wrap(client);
+};
+
+const withValidators = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  options?: WithOptions,
+): Effect.Effect<A, E, R> =>
+  options?.conditional === true ? Effect.map(effect, wrapValidators) : effect;
+
+class MissingDocumentValidator extends Schema.TaggedError<
+  MissingDocumentValidator,
+  { readonly brand: unique symbol }
+>()("Client.MissingDocumentValidator", { message: Schema.String }) {}
+
+/**
+ * The `If-Match` header for a document returned by a client built with
+ * `conditional: true`. The client associates the decoded document with its
+ * response's `ETag` without adding members to the JSON:API document. A `void`
+ * read result is accepted because a conditional endpoint declares 304 in its
+ * success union; it carries no validator and throws here.
+ *
+ * @example
+ * ```ts skip-type-checking
+ * const document = yield* client.articles.get({ params, query: {} })
+ * yield* client.articles.update({ params, payload, headers: Client.ifMatch(document) })
+ * ```
+ *
+ * @since 0.33.0
+ * @category utils
+ */
+export const ifMatch = <Document extends object>(document: Document | void) => {
+  const etag = P.isObjectKeyword(document) ? documentValidators.get(document) : undefined;
+  if (etag === undefined) {
+    throw new MissingDocumentValidator({
+      message:
+        "Client.ifMatch: no ETag is associated with this document; fetch it with a client built using conditional: true",
+    });
+  }
+  return { "if-match": etag };
+};
+
 // The JSON:API negotiation, then redirects: a family's address answers 308
 // to the member's (`Handlers.redirect`), and following it makes the hop
 // transparent on any transport.
 const negotiated = <E, R>(
   client: HttpClient.HttpClient.With<E, R>,
   options?: WithOptions,
-): HttpClient.HttpClient.With<E, R> =>
-  HttpClient.followRedirects(
+): HttpClient.HttpClient.With<E, R> => {
+  const negotiated = HttpClient.followRedirects(
     transformWith(options)(
       options?.methodOverride === true ? HttpClient.mapRequest(client, sentAsPost) : client,
     ),
   );
+  return options?.conditional === true
+    ? conditionalClient(negotiated, options?.baseUrl)
+    : negotiated;
+};
 
 /**
  * Derives a typed client for a JSON:API `HttpApi` that can talk to a server
@@ -623,16 +813,19 @@ export const make = <
 > =>
   // `decodeErrors` re-fails every error response as an `ErrorResponse`,
   // the error the client type then names.
-  HttpApiClient.make(api, {
-    baseUrl: options?.baseUrl,
-    transformResponse: responseTransform(options),
-    transformClient: (client) => {
-      const negotiatedClient = negotiated(client, options);
-      return options?.transformClient === undefined
-        ? negotiatedClient
-        : options.transformClient(negotiatedClient);
-    },
-  });
+  withValidators(
+    HttpApiClient.make(api, {
+      baseUrl: options?.baseUrl,
+      transformResponse: responseTransform(options),
+      transformClient: (client) => {
+        const negotiatedClient = negotiated(client, options);
+        return options?.transformClient === undefined
+          ? negotiatedClient
+          : options.transformClient(negotiatedClient);
+      },
+    }),
+    options,
+  );
 
 /**
  * {@link make} over an `HttpClient` you pass, as `HttpApiClient.makeWith`:
@@ -684,11 +877,14 @@ export const makeWith = <
   never,
   HttpApiGroup.MiddlewareClient<Groups>
 > =>
-  HttpApiClient.makeWith(api, {
-    httpClient: negotiated(options.httpClient, options),
-    baseUrl: options.baseUrl,
-    transformResponse: responseTransform(options),
-  });
+  withValidators(
+    HttpApiClient.makeWith(api, {
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    options,
+  );
 
 /**
  * The client of one group of an api, as `HttpApiClient.group`, with
@@ -719,12 +915,15 @@ export const group = <
   never,
   HttpApiGroup.MiddlewareClient<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>>
 > =>
-  HttpApiClient.group(api, {
-    group: options.group,
-    httpClient: negotiated(options.httpClient, options),
-    baseUrl: options.baseUrl,
-    transformResponse: responseTransform(options),
-  });
+  withValidators(
+    HttpApiClient.group(api, {
+      group: options.group,
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    options,
+  );
 
 /**
  * The client method of one endpoint, as `HttpApiClient.endpoint`, with
@@ -760,13 +959,16 @@ export const endpoint = <
   never,
   HttpApiEndpoint.MiddlewareClient<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>>
 > =>
-  HttpApiClient.endpoint(api, {
-    group: options.group,
-    endpoint: options.endpoint,
-    httpClient: negotiated(options.httpClient, options),
-    baseUrl: options.baseUrl,
-    transformResponse: responseTransform(options),
-  });
+  withValidators(
+    HttpApiClient.endpoint(api, {
+      group: options.group,
+      endpoint: options.endpoint,
+      httpClient: negotiated(options.httpClient, options),
+      baseUrl: options.baseUrl,
+      transformResponse: responseTransform(options),
+    }),
+    options,
+  );
 
 // The endpoint one group and endpoint identifier name.
 type EndpointOf<

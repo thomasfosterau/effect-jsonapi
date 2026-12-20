@@ -83,6 +83,7 @@ import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
+import { PreconditionFailed, PreconditionRequired } from "./ApiError.js";
 import { AnyMeta, CollectionDocument, DataDocument, LinkageDocument, wire } from "./Document.js";
 import type { WireSchema } from "./Document.js";
 import * as FlatQuery from "./FlatQuery.js";
@@ -158,6 +159,13 @@ import type {
   ToSuccessCodec,
 } from "./internal/endpoint.js";
 import { EndpointExtensions } from "./internal/extensions.js";
+import {
+  Annotation as ConditionalAnnotation,
+  ifMatchField,
+  ifNoneMatchField,
+  NotModified,
+  type PreconditionOption as ConditionalPreconditionOption,
+} from "./internal/conditional.js";
 import {
   EndpointPaging,
   errorsOf as pageErrors,
@@ -469,6 +477,47 @@ export type HeadersWith<Idem extends Idempotency.Option, Headers extends Schema.
         ([Idem] extends [false] ? Record<never, never> : Idempotency.HeadersFor<Idem>["fields"])
     >;
 
+/**
+ * The write precondition an endpoint declares: no precondition, check a
+ * supplied `If-Match`, or require the header.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export type PreconditionOption = ConditionalPreconditionOption;
+
+/**
+ * A value with an addition only when a conditional option is not `false`.
+ *
+ * @since 0.33.0
+ * @category type-level
+ */
+export type ConditionalValue<Value, Option, Addition> = [Option] extends [false]
+  ? Value
+  : Value | Addition;
+
+/**
+ * Request header fields with a conditional addition only when enabled.
+ *
+ * @since 0.33.0
+ * @category type-level
+ */
+export type ConditionalFields<
+  Headers extends Schema.Struct.Fields,
+  Option,
+  Fields extends Schema.Struct.Fields,
+> = Headers & ([Option] extends [false] ? Record<never, never> : Fields);
+
+/**
+ * The errors a write precondition option adds.
+ *
+ * @since 0.33.0
+ * @category type-level
+ */
+export type PreconditionErrors<Option> =
+  | typeof PreconditionFailed
+  | (Option extends "required" ? typeof PreconditionRequired : never);
+
 // Both field sets in one struct, the derived ones last: what `ParamsWith` names.
 const withParams = (
   derived: Schema.Struct.Fields,
@@ -490,9 +539,17 @@ const extraParams = (options?: {
 const withHeaders = (options?: {
   readonly idempotency?: Idempotency.Option;
   readonly headers?: Schema.Struct.Fields;
+  readonly conditional?: boolean;
+  readonly preconditions?: PreconditionOption;
 }): Option.Option<Schema.Top> => {
   const idem = Idempotency.headersFor(options?.idempotency);
-  return Option.match(someFields(options?.headers), {
+  const conditional =
+    options?.conditional === true
+      ? { "if-match": ifMatchField, "if-none-match": ifNoneMatchField }
+      : options?.preconditions === "optional" || options?.preconditions === "required"
+        ? { "if-match": ifMatchField }
+        : {};
+  return Option.match(someFields({ ...options?.headers, ...conditional }), {
     onNone: () => idem,
     onSome: (given) =>
       Option.some(
@@ -508,7 +565,11 @@ const withHeaders = (options?: {
 };
 
 // The declared errors, then the strategy's.
-const wires = (errors?: ErrorOption, page?: PageOption): ReadonlyArray<Schema.Top> => {
+const wires = (
+  errors?: ErrorOption,
+  page?: PageOption,
+  conditional: ReadonlyArray<Schema.Top> = [],
+): ReadonlyArray<Schema.Top> => {
   const declared: ReadonlyArray<ErrorClass> = Arr.ensure(errors ?? []);
   const paged = Option.match(Option.fromUndefinedOr(page), {
     onNone: () => [],
@@ -516,9 +577,25 @@ const wires = (errors?: ErrorOption, page?: PageOption): ReadonlyArray<Schema.To
   });
   return Arr.appendAll(
     declared,
-    paged.filter((error) => !declared.includes(error)),
+    [...paged, ...conditional].filter((error) => !declared.includes(error)),
   );
 };
+
+const conditionalErrors = (options?: {
+  readonly conditional?: boolean;
+}): ReadonlyArray<Schema.Top> => (options?.conditional === true ? [PreconditionFailed] : []);
+
+const preconditionErrors = (options?: {
+  readonly preconditions?: PreconditionOption;
+}): ReadonlyArray<Schema.Top> =>
+  options?.preconditions === "optional" || options?.preconditions === "required"
+    ? [PreconditionFailed, ...(options.preconditions === "required" ? [PreconditionRequired] : [])]
+    : [];
+
+const conditionalSuccess = <S extends Schema.Top>(
+  success: S,
+  options?: { readonly conditional?: boolean },
+): Responses => (options?.conditional === true ? [success, NotModified] : success);
 
 // ---------------------------------------------------------------------------
 // Shared option types
@@ -860,6 +937,7 @@ interface ErasedReadOptions {
   readonly meta?: Schema.Top;
   readonly query?: Override<Schema.Top, Schema.Top>;
   readonly success?: Override<Schema.Top, Schema.Top>;
+  readonly conditional?: boolean;
 }
 
 // The options the write constructors' implementations read, with every type
@@ -872,6 +950,7 @@ interface ErasedWriteOptions extends Omit<ErasedReadOptions, "query" | "success"
   readonly status?: number;
   readonly idempotency?: Idempotency.Option;
   readonly clientId?: false | ClientIdPresence;
+  readonly preconditions?: PreconditionOption;
 }
 
 // What `create` reads of its resource at runtime.
@@ -1084,9 +1163,18 @@ export function get<
   >,
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Conditional extends boolean = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
+    /**
+     * Declare conditional reads: strong `ETag` from the resource's `version`,
+     * `If-None-Match` → 304 and `If-Match` → 412 when the api's validator
+     * policy is `"version"`. Also documents the headers and responses.
+     *
+     * @since 0.33.0
+     */
+    readonly conditional?: Conditional;
     /**
      * Enable the `?include=` query parameter: `true` for the resource's graph
      * at depth 2, a `Query.IncludeOptions` object to constrain it, or an
@@ -1146,9 +1234,23 @@ export function get<
   Schema.toCodecStringTree<ParamsWith<{ readonly id: IdSchema }, Params>>,
   ToStringTreeCodec<QuerySchema>,
   never,
-  ToStringTreeCodec<HeadersWith<false, Headers>>,
-  ToSuccessCodec<Success["Rebuild"] | Success["Rebuild"]["Rebuild"]>,
-  ToJsonCodec<Wires<Errors>>,
+  ToStringTreeCodec<
+    HeadersWith<
+      false,
+      ConditionalFields<
+        Headers,
+        Conditional,
+        {
+          readonly "if-match": typeof ifMatchField;
+          readonly "if-none-match": typeof ifNoneMatchField;
+        }
+      >
+    >
+  >,
+  ToSuccessCodec<
+    ConditionalValue<Success["Rebuild"] | Success["Rebuild"]["Rebuild"], Conditional, Schema.Void>
+  >,
+  ToJsonCodec<ConditionalValue<Wires<Errors>, Conditional, typeof PreconditionFailed>>,
   ContentNegotiation | SchemaErrors
 >;
 // Erased: the overload names the schemas the defaults build.
@@ -1164,16 +1266,24 @@ function buildGet(resource: DocumentSource, options?: ErasedReadOptions): HttpAp
     query: override(Option.fromUndefinedOr(options?.query), () =>
       Query.schema(asAny(resource), queryConfig(options)),
     ),
-    success: asJsonApiProfiled(
-      override(Option.fromUndefinedOr(options?.success), () =>
-        defaultDocument(resource, "document", options),
+    success: conditionalSuccess(
+      asJsonApiProfiled(
+        override(Option.fromUndefinedOr(options?.success), () =>
+          defaultDocument(resource, "document", options),
+        ),
+        profilesOf(options),
       ),
-      profilesOf(options),
+      options,
     ),
-    error: wires(options?.error ?? options?.errors),
+    error: wires(options?.error ?? options?.errors, undefined, conditionalErrors(options)),
   })
     .annotate(LinkRoutes, resourceSelf(resource.type))
     .annotate(Operation, { _tag: "get", type: resource.type })
+    .annotate(ConditionalAnnotation, {
+      resource: asAny(resource),
+      conditional: options?.conditional === true,
+      preconditions: false,
+    })
     .middleware(ContentNegotiation)
     .middleware(SchemaErrors);
 }
@@ -1906,6 +2016,7 @@ export function update<
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
   const Atomic extends boolean = true,
+  const Preconditions extends PreconditionOption = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: AtomicOption<Atomic> &
@@ -1992,6 +2103,14 @@ export function update<
        * @since 0.15.0
        */
       readonly idempotency?: Idem;
+      /**
+       * Declare `If-Match` write preconditions. `"optional"` checks a supplied
+       * validator; `"required"` also answers 428 when it is missing. Enforcement
+       * requires the api's `"version"` validator policy.
+       *
+       * @since 0.33.0
+       */
+      readonly preconditions?: Preconditions;
     },
 ): Corresponding<
   Idempotency.Applied<
@@ -2009,9 +2128,16 @@ export function update<
       >,
       ToStringTreeCodec<QuerySchema>,
       ToPayloadCodec<ToSchema<Payload["Rebuild"]>>,
-      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToStringTreeCodec<
+        HeadersWith<
+          Idem,
+          ConditionalFields<Headers, Preconditions, { readonly "if-match": typeof ifMatchField }>
+        >
+      >,
       ToSuccessCodec<Success>,
-      ToJsonCodec<Wires<Errors>>,
+      ToJsonCodec<
+        ConditionalValue<Wires<Errors>, Preconditions, PreconditionErrors<Preconditions>>
+      >,
       ContentNegotiation | SchemaErrors
     >,
     Idem
@@ -2052,9 +2178,14 @@ function buildUpdate(
           profilesOf(options),
           options?.status,
         ),
-        error: wires(options?.error ?? options?.errors),
+        error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
       })
         .annotate(Operation, { _tag: "update", type: resource.type })
+        .annotate(ConditionalAnnotation, {
+          resource,
+          conditional: false,
+          preconditions: options?.preconditions ?? false,
+        })
         .middleware(ContentNegotiation)
         .middleware(SchemaErrors)
         // `SchemaErrors` answers a `data.type` of another type with 409, and,
@@ -2153,6 +2284,7 @@ function deleteEndpoint<
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
   const Atomic extends boolean = true,
+  const Preconditions extends PreconditionOption = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: AtomicOption<Atomic> &
@@ -2179,6 +2311,14 @@ function deleteEndpoint<
        * @since 0.15.0
        */
       readonly idempotency?: Idem;
+      /**
+       * Declare `If-Match` write preconditions. `"optional"` checks a supplied
+       * validator; `"required"` also answers 428 when it is missing. Enforcement
+       * requires the api's `"version"` validator policy.
+       *
+       * @since 0.33.0
+       */
+      readonly preconditions?: Preconditions;
     },
 ): Corresponding<
   Idempotency.Applied<
@@ -2196,9 +2336,16 @@ function deleteEndpoint<
       >,
       never,
       never,
-      ToStringTreeCodec<HeadersWith<Idem, Headers>>,
+      ToStringTreeCodec<
+        HeadersWith<
+          Idem,
+          ConditionalFields<Headers, Preconditions, { readonly "if-match": typeof ifMatchField }>
+        >
+      >,
       ToSuccessCodec<Success>,
-      ToJsonCodec<Wires<Errors>>,
+      ToJsonCodec<
+        ConditionalValue<Wires<Errors>, Preconditions, PreconditionErrors<Preconditions>>
+      >,
       ContentNegotiation | SchemaErrors
     >,
     Idem
@@ -2235,10 +2382,15 @@ function buildDelete(
             profilesOf(options),
             options?.status,
           ),
-          error: wires(options?.error ?? options?.errors),
+          error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
         },
       )
         .annotate(Operation, { _tag: "delete", type: resource.type })
+        .annotate(ConditionalAnnotation, {
+          resource,
+          conditional: false,
+          preconditions: options?.preconditions ?? false,
+        })
         .middleware(ContentNegotiation)
         .middleware(SchemaErrors),
       options?.idempotency,
@@ -5020,6 +5172,12 @@ export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
   /** Request headers the endpoint decodes (since 0.27.0). */
   readonly headers?: Schema.Struct.Fields;
   /**
+   * Declare conditional reads, as {@link get}'s `conditional` option.
+   *
+   * @since 0.33.0
+   */
+  readonly conditional?: boolean;
+  /**
    * Enable `?include=`. `true` legalises the resource's whole relationship
    * graph to a depth of 2; a `Query.IncludeOptions` object constrains that to
    * an explicit `paths` allow-list and/or a `depth` bound; an
@@ -5150,6 +5308,24 @@ export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> ext
 }
 
 /**
+ * Per-endpoint configuration for `update`, including write preconditions.
+ *
+ * @since 0.33.0
+ * @category models
+ */
+export interface UpdateConfig<Meta extends Schema.Top, Res extends Any = Any> extends WriteConfig<
+  Meta,
+  Res
+> {
+  /**
+   * Declare `If-Match` preconditions, as {@link update} takes.
+   *
+   * @since 0.33.0
+   */
+  readonly preconditions?: PreconditionOption;
+}
+
+/**
  * Per-endpoint configuration for the `create` endpoint: {@link WriteConfig}
  * and the client-generated id policy.
  *
@@ -5188,6 +5364,12 @@ export interface DeleteConfig extends AtomicOption {
   /** Request headers the endpoint decodes (since 0.27.0). */
   readonly headers?: Schema.Struct.Fields;
   /**
+   * Declare `If-Match` preconditions, as {@link deleteEndpoint} takes.
+   *
+   * @since 0.33.0
+   */
+  readonly preconditions?: PreconditionOption;
+  /**
    * Override the success response schema. Defaults to `HttpApiSchema.NoContent`
    * (204, empty body); pass the resource's `document()` for a soft delete that
    * answers with the tombstone resource, or any schema of your own.
@@ -5220,7 +5402,7 @@ export interface EndpointsOption<Res extends Any, Meta extends Schema.Top> {
   readonly get?: boolean | GetConfig<Meta, Res>;
   readonly list?: boolean | ListConfig<Res, Meta>;
   readonly create?: boolean | CreateConfig<Meta, Res>;
-  readonly update?: boolean | WriteConfig<Meta, Res>;
+  readonly update?: boolean | UpdateConfig<Meta, Res>;
   readonly delete?: boolean | DeleteConfig;
 }
 
@@ -5428,6 +5610,14 @@ type EffIdem<C, GIdem extends Idempotency.Option> =
     ? FieldOr<C, "idempotency", GIdem>
     : GIdem;
 
+type EffConditional<C> =
+  FieldOr<C, "conditional", false> extends boolean ? FieldOr<C, "conditional", false> : false;
+
+type EffPreconditions<C> =
+  FieldOr<C, "preconditions", false> extends PreconditionOption
+    ? FieldOr<C, "preconditions", false>
+    : false;
+
 // The effective success response of an endpoint config: the captured `success`
 // override, else that endpoint's default response — the resource's document /
 // collection for the primary-data endpoints, the 204 no-content for `delete`.
@@ -5531,7 +5721,8 @@ type GeneratedGet<
             >
           >,
           EffFields<C, "params", GParams>,
-          EffFields<C, "headers", GHeaders>
+          EffFields<C, "headers", GHeaders>,
+          EffConditional<C>
         >
       >
     : never;
@@ -5730,7 +5921,8 @@ type GeneratedUpdate<
           EffIdem<C, GIdem>,
           EffFields<C, "params", GParams>,
           EffFields<C, "headers", GHeaders>,
-          EffAtomic<C>
+          EffAtomic<C>,
+          EffPreconditions<C>
         >
       >
     : never;
@@ -5765,7 +5957,8 @@ type GeneratedDelete<
           EffIdem<C, GIdem>,
           EffFields<C, "params", GParams>,
           EffFields<C, "headers", GHeaders>,
-          EffAtomic<C>
+          EffAtomic<C>,
+          EffPreconditions<C>
         >
       >
     : never;
@@ -6682,6 +6875,7 @@ const crudEndpoints = (
         ...definedMember("query", config.query),
         ...commonOpts(config, true),
         ...definedMember("success", config.success),
+        ...definedMember("conditional", config.conditional),
       }),
     ),
   );
@@ -6715,11 +6909,18 @@ const crudEndpoints = (
         ...commonOpts(config, true),
         ...writeQueryOpts(config),
         ...writeOpts(config),
+        ...definedMember("preconditions", config.preconditions),
       }),
     ),
   );
   Option.map(opConfig(endpointsOpt.delete ?? true, {}), (config) =>
-    endpoints.push(buildDelete(resource, { ...commonOpts(config, false), ...writeOpts(config) })),
+    endpoints.push(
+      buildDelete(resource, {
+        ...commonOpts(config, false),
+        ...writeOpts(config),
+        ...definedMember("preconditions", config.preconditions),
+      }),
+    ),
   );
 
   return endpoints;
