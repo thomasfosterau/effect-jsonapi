@@ -71,4 +71,4 @@ Run `vp run ci` (or each gate in its order). CI runs it on Node `lts`, and `vp r
 
 ## Changesets
 
-Every change to the published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow builds with `vp run release:pack` and publishes the tarball (`vp run release:dry-run` shows what it would publish); see [PUBLISHING.md](PUBLISHING.md).
+Every change to the published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow opens the `chore: version packages` PR, then isolates build/pack, npm OIDC publishing, and tagging in separate jobs. `vp run release:dry-run` shows what a local release would publish; see [PUBLISHING.md](PUBLISHING.md).

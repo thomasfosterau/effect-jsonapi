@@ -6,13 +6,10 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 
 1. Add a changeset with your change (`vp exec changeset`). Pre-1.0: `minor` for a breaking change, `patch` otherwise, never `major`.
 2. On `trunk`, [release.yml](../.github/workflows/release.yml) opens or updates the "chore: version packages" PR and assigns it to the owner.
-3. Merging that PR publishes, in two jobs:
-   - **Build** (`contents: read` only): skips the rest when npm already has the version (`vp pm view`). Otherwise it runs `vp run release:pack`, which builds and packs the tarball into `pack/`, and uploads it as an artifact. Packing is what rewrites `catalog:peers` into the published peer range.
-   - **Publish** (the protected `release` environment, `id-token: write`): installs nothing from the workspace. It runs `vp pm publish pack/*.tgz --access public --no-git-checks -- --ignore-scripts` under npm trusted publishing, then creates the `<name>@<version>` tag and GitHub release with that version's `CHANGELOG.md` section. A failed publish stops before tagging.
-
-   Each step decides from its own state — npm for publishing, the tag for releasing — so re-running the workflow (or the next push to `trunk`) completes a release whose publish succeeded but whose tag step failed; no manual `gh release create` is needed.
-
-   The build runs every build-time dependency as code, so it never holds the npm credential. There is no publish script, and the release path calls neither `npm` nor `pnpm` directly.
+3. Merging that PR runs three isolated jobs:
+   - **Build** (`contents: read`, no `id-token`) installs with `--ignore-scripts` and no cache, runs the existing build/dist checks, and uses `changesets/action/pack` to emit tarballs plus `publish-plan.json` with SHA-256 integrity metadata. It publishes nothing unless the commit is the merge of the `chore: version packages` PR.
+   - **Publish** (the protected `release` environment, `contents: read` and `id-token: write`) installs nothing, downloads the artifact into a fresh temporary directory, verifies every tarball and its package name/version, then publishes those exact tarballs with `vp pm publish --ignore-scripts`.
+   - **Tag** (`contents: write`, no `id-token`) runs only after publishing succeeds and pushes the Changesets tags and GitHub releases.
 
 `vp run release:dry-run` builds and shows what would be published, without publishing or tagging.
 
