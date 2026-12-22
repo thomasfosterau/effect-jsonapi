@@ -17,9 +17,16 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 
 1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests.
 2. **npm → package → Settings → Trusted Publisher**: GitHub Actions, repository `thomasfosterau/effect-jsonapi`, workflow `release.yml`, environment `release`. Remove classic tokens.
-3. **Settings → Environments → `release`**: deployments from `trunk` only, with the owner as a required reviewer. Merging the version PR is not approval enough on its own: any write-scoped token can open, pass and merge a pull request.
-4. **`trunk` ruleset**: require pull requests and the `ci (node lts)` / `ci (node latest)` checks.
-5. **Settings → Code security**: private vulnerability reporting, and secret scanning with push protection.
+3. Deploy [`alchemy.run.ts`](../alchemy.run.ts) for the `release` environment, the rulesets and the security settings (below). Merging the version PR is not approval enough on its own: any write-scoped token can open, pass and merge a pull request.
+
+[`alchemy.run.ts`](../alchemy.run.ts) declares the `release` environment (deployments from `trunk` only, the owner as a required reviewer), the `trunk` and release-tag rulesets, immutable releases, Dependabot alerts, private vulnerability reporting and secret scanning with push protection. The owner runs it, never CI or an agent:
+
+```sh
+vp run github:plan     # what differs from the live settings
+vp run github:deploy   # applies it
+```
+
+Both need a `GITHUB_TOKEN` with admin access to this repository, and `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for the state store, from the environment or an untracked `.env`. A later plan shows any setting changed by hand.
 
 ## First publish / new package
 

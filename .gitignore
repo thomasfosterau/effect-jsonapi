@@ -37,3 +37,6 @@ pack/
 # Generated API reference (`vp run docgen`).
 /docs/api/
 .vitest/
+
+# Alchemy's local cache (alchemy.run.ts).
+.alchemy/
