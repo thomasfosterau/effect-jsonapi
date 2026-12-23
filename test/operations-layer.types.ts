@@ -40,9 +40,22 @@ export const requires: [Articles] extends [Layer.Services<typeof live>] ? true :
 const undeclared: Partial<ResourceService.Service<typeof Article, Undeclared>> = {
   delete: () => Effect.fail(new Undeclared({})),
 };
-const wrongWrites = [ResourceService.writes(Article, undeclared)] as const;
-// rejects: but not one failing with an error the endpoint doesn't declare
-export const wrong = ResourceService.operationsLayer(Api, "operations", wrongWrites);
+export const wrongWrites = [ResourceService.writes(Article, undeclared)] as const;
+export const rightWrites = [ResourceService.writes(Article, Effect.service(Articles))] as const;
+type Groups = typeof Api extends HttpApi.HttpApi<"blog", infer G> ? G : never;
+export type Right = typeof ResourceService.operationsLayer<
+  "blog",
+  Groups,
+  "operations",
+  typeof rightWrites
+>;
+export type Wrong = typeof ResourceService.operationsLayer<
+  "blog",
+  Groups,
+  "operations",
+  // rejects: but not one failing with an error the endpoint doesn't declare
+  typeof wrongWrites
+>;
 
 // A service value inline in the list builds without error or requirement.
 const plain: Partial<ResourceService.Service<typeof Article, NotFound>> = {

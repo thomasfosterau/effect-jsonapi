@@ -525,9 +525,7 @@ const identityTransact: Transact<never, never, never> = (effect) => effect;
 function viewerOf<V, RV>(config: {
   readonly viewer?: Effect.Effect<V, never, RV>;
 }): Effect.Effect<V, never, RV>;
-function viewerOf(config: {
-  readonly viewer?: Effect.Effect<unknown, never, unknown>;
-}): Effect.Effect<unknown, never, unknown> {
+function viewerOf<V, RV>(config: { readonly viewer?: Effect.Effect<V, never, RV> }) {
   return config.viewer ?? Effect.undefined;
 }
 
@@ -1020,15 +1018,11 @@ function loadRefs<Targets extends Handlers.IncludeTargets>(
 >;
 // The implementation is typed over the erased registry, whose loaders `Targets`
 // types as the caller's own.
-function loadRefs(
+function loadRefs<E, R>(
   refs: ReadonlyArray<Assemble.Ref>,
-  targets: Handlers.IncludeTargets,
+  targets: Handlers.IncludeTargets<E, R>,
   concurrency: number,
-): Effect.Effect<
-  ReadonlyArray<Handlers.ResourceIdentifierValue>,
-  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
-  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
-> {
+): Effect.Effect<ReadonlyArray<Handlers.ResourceIdentifierValue>, E, R> {
   const byType = MutableHashMap.empty<string, Array<string>>();
   Arr.forEach(refs, (ref) => {
     // An own entry only, as `Handlers` loads: a ref typed `constructor` or

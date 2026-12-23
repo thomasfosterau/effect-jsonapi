@@ -33,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Eq from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Formatter from "effect/Formatter";
+import { flow } from "effect/Function";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -173,7 +174,8 @@ export interface WriteTarget {
   readonly key: string;
   readonly create: () => Payload;
   readonly update: Option.Option<() => Patch>;
-  readonly cleanup: Option.Option<(id: string) => Effect.Effect<unknown, unknown>>;
+  /** The fixture's own, failing with what it failed with, rendered. */
+  readonly cleanup: Option.Option<(id: string) => Effect.Effect<void, string>>;
   readonly clientId: Option.Option<ClientId>;
   readonly createPath: string;
   /** The endpoint `createPath` resolves — the one the kit creates through. */
@@ -206,7 +208,8 @@ export interface ClientId {
 interface Usable {
   readonly create: () => Payload;
   readonly update: Option.Option<() => Patch>;
-  readonly cleanup: Option.Option<(id: string) => Effect.Effect<unknown, unknown>>;
+  /** The fixture's own, failing with what it failed with, rendered. */
+  readonly cleanup: Option.Option<(id: string) => Effect.Effect<void, string>>;
   readonly clientId: Option.Option<ClientId>;
 }
 
@@ -222,9 +225,8 @@ const usableFixture = (key: string, fixture: Fixture): Result.Result<Usable, str
           Option.fromUndefinedOr(fixture.update),
           (update) => () => update.call(fixture),
         ),
-        cleanup: Option.map(
-          Option.fromUndefinedOr(fixture.cleanup),
-          (cleanup) => (id: string) => cleanup.call(fixture, id),
+        cleanup: Option.map(Option.fromUndefinedOr(fixture.cleanup), (cleanup) =>
+          flow(cleanup.bind(fixture), Effect.asVoid, Effect.mapError(renderThrown)),
         ),
         clientId: Option.map(Option.fromUndefinedOr(fixture.clientId), (clientId) => ({
           supported: Option.fromUndefinedOr(clientId.supported),
@@ -584,7 +586,7 @@ const record = (
 const runCleanup = (
   entry: Entry,
   id: string,
-  cleanup: (id: string) => Effect.Effect<unknown, unknown>,
+  cleanup: (id: string) => Effect.Effect<void, string>,
 ): Effect.Effect<void> =>
   Effect.exit(Effect.suspend(() => cleanup(id))).pipe(
     Effect.map(

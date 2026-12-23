@@ -76,13 +76,9 @@ export default defineConfig({
       // Never bind effect's `Record` module as `Record` (use `R`): it hides
       // the built-in from `no-unsafe-dictionary-type`.
 
-      // ---- Staged rollout ------------------------------------------------
-      // These sit at `warn` because existing code predates them. A new site
-      // is a defect, not headroom: flip a rule back to `error` (delete its
-      // line) when its count reaches zero.
-      "effecttsgo/any-unknown-in-error-context": "warn",
-      "effecttsgo/unsafe-effect-type-assertion": "warn",
       // Raised from the preset's `warn` so a new site fails the gate.
+      "effecttsgo/any-unknown-in-error-context": "error",
+      "effecttsgo/unsafe-effect-type-assertion": "error",
       "effecttsgo/multiple-effect-provide": "error",
       "effecttsgo/catch-conditional-refail-to-catch-if": "error",
       "effecttsgo/global-error-in-effect-failure": "error",

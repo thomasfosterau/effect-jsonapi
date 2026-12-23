@@ -32,6 +32,7 @@ import type * as Context from "effect/Context";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { flow } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
@@ -44,6 +45,7 @@ import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiBuilder } from "effect/http-api";
 import * as Middleware from "./Middleware.js";
 import * as ServerErrors from "./ServerErrors.js";
+import { type ErasedRequest, erase } from "./internal/erasedGroup.js";
 import { declarationError } from "./internal/errors.js";
 
 // ---------------------------------------------------------------------------
@@ -365,18 +367,6 @@ export type FamilyLayer<R> = Layer.Layer<
   HttpRouter.Request<"Requires", R>
 >;
 
-// The api with its identifier and group types erased: the registry folds the
-// groups dynamically, so the builder's per-endpoint inference does not apply.
-function erase<ApiId extends string, Groups extends HttpApiGroup.Constraint>(
-  api: HttpApi.HttpApi<ApiId, Groups>,
-): HttpApi.Top;
-function erase(api: HttpApi.Constraint): HttpApi.Constraint {
-  return api;
-}
-
-// The request an erased group's builder hands every handler.
-type ErasedRequest = Parameters<HttpApiEndpoint.Handler<HttpApiEndpoint.Top, never, never>>[0];
-
 // One handler of an erased group, wrapped in the boundary.
 type ErasedHandler<R> = (request: ErasedRequest) => Effect.Effect<unknown, never, R>;
 
@@ -400,11 +390,13 @@ function routed<R>(handler: RawHandler<R>): RawHandler<R> {
  * @since 0.27.0
  * @category layers
  */
-export const layerFamily = <ApiId extends string, Groups extends HttpApiGroup.Constraint, R>(
+export function layerFamily<ApiId extends string, Groups extends HttpApiGroup.Constraint, R>(
   api: HttpApi.HttpApi<ApiId, Groups>,
   family: Family<R>,
   options?: Options<R>,
-): FamilyLayer<R> => {
+): FamilyLayer<R>;
+// The builder's own spelling of `FamilyLayer`, over the erased group.
+export function layerFamily<R>(api: HttpApi.Constraint, family: Family<R>, options?: Options<R>) {
   const erased = erase(api);
   checkFamily(erased, family);
   const respond =
@@ -415,13 +407,10 @@ export const layerFamily = <ApiId extends string, Groups extends HttpApiGroup.Co
   // map is), so the builder sees every endpoint handled.
   const wrapped: { readonly [endpoint: string]: ErasedHandler<R> } = R.map(
     family.handlers,
-    (handler) => {
-      const dispatch = routed(handler);
-      return (request: ErasedRequest) => respond(dispatch(request));
-    },
+    (handler) => flow(routed(handler), respond),
   );
   return HttpApiBuilder.group(erased, family.group, (handlers) => handlers.handleAll(wrapped));
-};
+}
 
 /**
  * The api's full router layer: `HttpApiBuilder.layer` over every family's

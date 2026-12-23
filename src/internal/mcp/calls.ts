@@ -27,9 +27,9 @@ import { bodyText } from "../responseBody.js";
 import { filterVocabulary } from "../vocabulary.js";
 
 /** The api's router, as one effect per request. */
-export type App<R> = Effect.Effect<
+export type App<E, R> = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  unknown,
+  E,
   HttpServerRequest.HttpServerRequest | Scope.Scope | R
 >;
 
@@ -96,7 +96,7 @@ const localUrl = (location: string, from: string): string => {
 };
 
 // One request through the router.
-const answered = <R>(app: App<R>, request: Request): Effect.Effect<Answer, never, R> =>
+const answered = <E, R>(app: App<E, R>, request: Request): Effect.Effect<Answer, never, R> =>
   app.pipe(
     Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
     Effect.scoped,
@@ -119,8 +119,8 @@ const answered = <R>(app: App<R>, request: Request): Effect.Effect<Answer, never
  * Sends one request through the api's router, in process. A failure or defect
  * the api doesn't answer itself becomes the response effect's server gives it.
  */
-export const send = <R>(
-  app: App<R>,
+export const send = <E, R>(
+  app: App<E, R>,
   headers: R.ReadonlyRecord<string, string>,
   call: Call,
 ): Effect.Effect<Answer, never, R> => {

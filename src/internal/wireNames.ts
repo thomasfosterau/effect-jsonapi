@@ -58,8 +58,8 @@ const noServices = Context.makeUnsafe<unknown>(Context.empty().mapUnsafe);
 // there), so that fiber is interrupted rather than left to run the rest of
 // the decode on sentinel values later; an uninterruptible region it is in
 // still runs to its end.
-const decodeProbe = (
-  transformation: SchemaTransformation.Transformation<unknown, unknown, unknown, unknown>,
+const decodeProbe = <RD, RE>(
+  transformation: SchemaTransformation.Transformation<unknown, unknown, RD, RE>,
   entries: ReadonlyArray<readonly [name: string, index: number]>,
 ): Option.Option<ReadonlyArray<readonly [key: PropertyKey, value: unknown]>> => {
   const input = R.fromEntries(
@@ -68,7 +68,7 @@ const decodeProbe = (
   const decode = Effect.suspend(() =>
     SchemaGetter.run(transformation.decode, Option.some(input), {}),
   );
-  const output = Exit.match(Effect.runSyncExitWith(noServices)(decode), {
+  const output = Exit.match(Effect.runSyncExitWith<RD>(noServices)(decode), {
     onFailure: (cause) => {
       const defect = Cause.squash(cause);
       if (Cause.isAsyncFiberError(defect)) defect.fiber.interruptUnsafe();

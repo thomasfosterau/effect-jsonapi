@@ -1,5 +1,5 @@
 import { it, layer } from "@effect/vitest";
-import { assert, describe, expect, onTestFinished } from "vite-plus/test";
+import { describe, expect, onTestFinished } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
@@ -18,6 +18,7 @@ import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import { definedMember } from "./internal/members.js";
+import { erase } from "./internal/erasedGroup.js";
 import { parse, stringify } from "./internal/json.js";
 
 /** A tagged failure standing in for an arbitrary cause. */
@@ -245,13 +246,6 @@ type LiveGroup = Layer.Layer<
   never,
   Layer.Success<typeof Middleware.layer> | Idempotency.Middleware
 >;
-
-// An `HttpApi` with its identifier and groups erased; the builder reads the
-// groups and endpoints at runtime all the same.
-const erase = (api: HttpApi.Constraint): HttpApi.Top => {
-  assert(HttpApi.isHttpApi(api));
-  return api;
-};
 
 const liveGroup = (api: HttpApi.Constraint, group: string, handlers: LooseHandlers): LiveGroup =>
   HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(handlers));

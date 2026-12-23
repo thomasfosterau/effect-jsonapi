@@ -129,8 +129,9 @@ describe("Client.make({ decodeErrors: true })", () => {
             const api = yield* Client.make(Api, {
               baseUrl: "http://localhost",
               decodeErrors: true,
-              transformResponse: (effect) =>
-                Effect.tapError(effect, (cause) => Effect.sync(() => void seen.push(cause))),
+              transformResponse: Effect.tapError((cause) =>
+                Effect.sync(() => void seen.push(cause)),
+              ),
             });
             return yield* api.people.get({ params: { id: Person.Id.make("1") }, query: {} });
           }).pipe(Effect.provideService(HttpClient.HttpClient, canned(409, body))),

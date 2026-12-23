@@ -21,6 +21,7 @@ import * as Idempotency from "./Idempotency.js";
 import * as Middleware from "./Middleware.js";
 import { layerPlatform } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
+import { erase } from "./internal/erasedGroup.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 const Article = Resource("articles", {
@@ -65,7 +66,7 @@ const liveGroup = (
   HttpApiGroup.Service<string, string>,
   never,
   Layer.Success<typeof Middleware.layer> | Idempotency.Middleware
-> => HttpApiBuilder.group(api, group, (builder) => builder.handleAll(handlers));
+> => HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(handlers));
 
 // One server per test, over the package's own middleware set, so the header is
 // observed on the wire exactly as a client receives it. Disposed when the test
