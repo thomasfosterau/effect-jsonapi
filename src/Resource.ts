@@ -143,16 +143,20 @@ export interface Id<Type extends string> extends Schema.brand<Schema.String, `${
 export const Id = <const Type extends string>(type: Type): Id<Type> =>
   Schema.String.pipe(idBrand(type));
 
+// `Schema.brand` types its identifier as `B & EnsureSingleBrandKey<B>`, which a
+// template over a generic type cannot satisfy. The explicit type argument
+// carries the brand (a `string` or union `type` still yields one); the runtime
+// string is only a label.
+function brandLabel<B extends string>(label: B): Parameters<typeof Schema.brand<B>>[0];
+// Erased: the overload states the single-key guard the compiler cannot decide.
+function brandLabel(label: string): string {
+  return label;
+}
+
 // The `${type}Id` brand of a resource type's id schema, shared by `Id` and
 // `extend`'s `inheritId`.
 const idBrand = <const Type extends string>(type: Type) =>
-  // SAFETY: effect 4.0.0 types the brand identifier as `B & EnsureSingleBrandKey<B>`,
-  // which a template over the generic `Type` cannot satisfy, so the argument is
-  // cast to the parameter type. This deliberately bypasses the single-brand-key
-  // guard: `Type` is generic, so a `string` or union `type` still yields a brand,
-  // exactly as on rc.118. The explicit type argument carries the brand; the
-  // runtime string is only a label.
-  Schema.brand<`${Type}Id`>(`${type}Id` as Parameters<typeof Schema.brand<`${Type}Id`>>[0]);
+  Schema.brand<`${Type}Id`>(brandLabel<`${Type}Id`>(`${type}Id`));
 
 /**
  * The resource-identifier schema for a resource type: `{ type, id, meta? }`.

@@ -658,10 +658,7 @@ const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>):
     });
   const shown = (id: string) => (value: Value) =>
     Effect.flatMap(visible(value), (seen) =>
-      Option.match(seen, {
-        onSome: Effect.succeed,
-        onNone: () => Effect.fail(options.read?.hidden(id)),
-      }),
+      Effect.fromOption(seen, () => options.read?.hidden(id)),
     );
   const keepVisible = (values: ReadonlyArray<Value>) =>
     Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Arr.getSomes);
@@ -816,6 +813,14 @@ interface Request extends ErasedRequest {
 }
 
 type Handler = (request: Request) => Erased;
+
+// A handler as the router calls it.
+function routed(handler: Handler): (request: ErasedRequest) => Erased;
+// Erased: the router hands a handler only requests its own endpoint decoded,
+// and an `Endpoint.*` operation declares them in `Request`'s shape.
+function routed(handler: Handler): Handler {
+  return handler;
+}
 
 // An identifier a write carries, and its JSON pointer in the request document.
 type Pointed = readonly [identifier: Identifier, pointer: string];
@@ -1377,10 +1382,7 @@ const endpointHandler = (
         "relationship" in operation
           ? relationshipHandler(operation._tag, operation.relationship, full)
           : resourceHandler(operation._tag, full);
-      // SAFETY: the router hands a handler only requests its own endpoint
-      // decoded, and an `Endpoint.*` operation declares them in `Request`'s shape.
-      const erased = handler as (request: ErasedRequest) => Erased;
-      return Effect.succeed([endpoint.identifier, erased] as const);
+      return Effect.succeed([endpoint.identifier, routed(handler)] as const);
     },
   });
 };
@@ -1685,9 +1687,6 @@ const currentForWrite = <E>(
     : Result.fail(new ApiError.PreconditionFailed());
 };
 
-const fromResult = <A, E>(result: Result.Result<A, E>): Effect.Effect<A, E> =>
-  Result.match(result, { onFailure: Effect.fail, onSuccess: Effect.succeed });
-
 /**
  * An in-memory {@link Service}, for tests, examples and prototypes. `list`
  * answers a filter map by equality on an attribute or a to-one
@@ -1729,9 +1728,9 @@ export const memory = <Res extends Definition, E>(
     });
     const read = (id: string): Effect.Effect<Stored, E> =>
       Effect.flatMap(Ref.get(store), (values) =>
-        Option.match(
+        Effect.fromOption(
           Arr.findFirst(values, (value) => value.id === id),
-          { onNone: () => Effect.fail(options.notFound(id)), onSome: Effect.succeed },
+          () => options.notFound(id),
         ),
       );
     const write = (stored: Stored) =>
@@ -1910,7 +1909,7 @@ export const memory = <Res extends Definition, E>(
               ] as const;
             },
           ),
-          (result) => fromResult(result),
+          (result) => Effect.fromResult(result),
         ),
       delete: (id, writeOptions) =>
         Effect.flatMap(
@@ -1932,7 +1931,7 @@ export const memory = <Res extends Definition, E>(
               ] as const;
             },
           ),
-          (result) => fromResult(result),
+          (result) => Effect.fromResult(result),
         ),
       related: () => Effect.succeed({ items: [], total: 0 }),
       setRelationship: setLinkage,
@@ -2044,9 +2043,7 @@ export interface OperationsLayerOptions<
    * type arguments need naming). `TE` must be one of the operations
    * endpoint's declared errors.
    */
-  readonly transaction?: (
-    effect: Effect.Effect<never, never, never>,
-  ) => Effect.Effect<unknown, TE, TR>;
+  readonly transaction?: (effect: Effect.Effect<never>) => Effect.Effect<unknown, TE, TR>;
   /**
    * The loaders for the types an operation's linkage names, keyed by type,
    * as {@link LayerOptions.include} takes them; every resource a
@@ -2107,11 +2104,24 @@ const unknownLid = (index: number, lid: string) =>
 // type under the same `lid`. A `lid` is unique by type within the document.
 class DuplicateLid extends ApiError.make<DuplicateLid>()("DuplicateLid", {
   status: 400,
-  fields: { index: Schema.Number, lid: Schema.String },
+  fields: { index: Schema.Int, lid: Schema.String },
   detail: (e) =>
     `Operation ${e.index} creates a resource with lid "${e.lid}", which an earlier operation in the request already created for this type`,
   source: (e) => ({ pointer: `${Atomic.operationPointer(e.index)}/data/lid` }),
 }) {}
+
+// The application's transaction function: a method type, whose parameter
+// TypeScript compares both ways. `transaction` declares its parameter
+// `Effect<never>` so that a generic function is assignable to it.
+type Transaction = { run(effect: Erased): Erased }["run"];
+
+function transactional(
+  transaction?: Transaction,
+): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+// Erased: a transaction answers its effect's own value.
+function transactional(transaction: Transaction = (effect) => effect): Transaction {
+  return transaction;
+}
 
 // The handler of an atomic operations endpoint over the given writes.
 const operationsHandler = (
@@ -2149,12 +2159,9 @@ const operationsHandler = (
     const idOf = (index: number, ref: ErasedRef): Effect.Effect<string, ApiError.BadRequest> =>
       ref.id !== undefined
         ? Effect.succeed(ref.id)
-        : Option.match(
+        : Effect.fromOption(
             Option.flatMap(Option.fromUndefinedOr(ref.lid), (lid) => assignedId(ref.type, lid)),
-            {
-              onNone: () => Effect.fail(unknownLid(index, ref.lid ?? "")),
-              onSome: Effect.succeed,
-            },
+            () => unknownLid(index, ref.lid ?? ""),
           );
     const identifierOf = (index: number, ref: ErasedRef) =>
       Effect.map(idOf(index, ref), (id): Identifier => ({ type: ref.type, id }));
@@ -2287,11 +2294,7 @@ const operationsHandler = (
       );
     }
     const run = Effect.forEach(payload["atomic:operations"], apply, { concurrency: 1 });
-    const transaction = (options.transaction ??
-      ((effect: Effect.Effect<unknown, unknown, unknown>) => effect)) as <A, E, R>(
-      effect: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E, R>;
-    return Effect.map(transaction(run), (entries) =>
+    return Effect.map(transactional(options.transaction)(run), (entries) =>
       onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
         ? undefined
         : Atomic.results(entries),

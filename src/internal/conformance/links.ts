@@ -247,7 +247,7 @@ const claimOf = (relationship: JsonObject): Claim => {
     return Result.match(membersOf(data), {
       onFailure: unidentified,
       onSuccess: (members) =>
-        Claim.ToMany({ members, paged: Link.$is("Href")(linkIn(relationship["links"], "next")) }),
+        Claim.ToMany({ members, paged: Link.$is("Href")(linkIn("next", relationship["links"])) }),
     });
   }
   return isJsonObject(data)
@@ -275,7 +275,7 @@ const selfLinks = (from: Target, body: Body): ReadonlyArray<Found> =>
     of: label,
     name: "self" as const,
     basis: "resource" as const,
-    link: linkIn(resource["links"], "self"),
+    link: linkIn("self", resource["links"]),
     from,
     claim: Option.match(memberOf(resource), {
       onNone: () =>
@@ -309,7 +309,7 @@ const relationshipLinks =
             of,
             name,
             basis: name === "self" ? "relationship" : "related",
-            link: linkIn(relationship["links"], name),
+            link: linkIn(name, relationship["links"]),
             from,
             claim: claimed,
           }),
@@ -361,7 +361,7 @@ const declaredLinkage = (
   from: Target,
   ctx: Context,
 ): Option.Option<{ readonly cardinality: Cardinality; readonly by: string }> => {
-  const link = linkIn(relationship["links"], "self");
+  const link = linkIn("self", relationship["links"]);
   if (!Link.$is("Href")(link)) return Option.none();
   const step = stepTo(link.href, from, ctx.options.baseUrl);
   // A target under the base URL is sent relative to it; any other is absolute.
@@ -409,8 +409,8 @@ const relationshipSelfLinks = (linked: boolean) =>
 
 /** `true` when a document carries a `next` or `prev` link: it is one page of a collection. */
 const pagedDocument = (document: JsonObject): boolean =>
-  Link.$is("Href")(linkIn(document["links"], "next")) ||
-  Link.$is("Href")(linkIn(document["links"], "prev"));
+  Link.$is("Href")(linkIn("next", document["links"])) ||
+  Link.$is("Href")(linkIn("prev", document["links"]));
 
 /**
  * What a document's top-level `self` link claims: a document of the same
@@ -461,7 +461,7 @@ const topLevelSelfLinks =
       of: from.url,
       name: "self",
       basis: "document",
-      link: linkIn(document["links"], "self"),
+      link: linkIn("self", document["links"]),
       from,
       claim: matching ? documentClaim(document) : Claim.ResourceData(),
     }));

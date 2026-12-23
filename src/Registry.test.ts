@@ -145,13 +145,9 @@ describe("registry ↔ contract", () => {
 
   it("checkRegistry refuses an api group no family registers, naming it", () => {
     expect(() => Registry.checkRegistry(Api, [peopleFamily])).toThrow(Registry.MissingFamily);
-    try {
-      Registry.checkRegistry(Api, [peopleFamily]);
-      assert.fail("expected MissingFamily");
-    } catch (error) {
-      expect(error).toBeInstanceOf(Registry.MissingFamily);
-      expect((error as Registry.MissingFamily).groups).toEqual(["contests"]);
-    }
+    expect(() => Registry.checkRegistry(Api, [peopleFamily])).toThrow(
+      expect.objectContaining({ groups: ["contests"] }),
+    );
   });
 
   it("checkRegistry refuses two families naming the same group", () => {

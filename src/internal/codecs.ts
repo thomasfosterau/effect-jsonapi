@@ -140,6 +140,13 @@ export function renamedLiterals(
     .annotate(annotations(wire));
 }
 
+// A `sort` term as the item schema's encoded field.
+function sortField<Field extends string>(fields: ReadonlyArray<Field>, term: string): Field;
+// Erased: the item schema decodes every term next, and rejects one outside `fields`.
+function sortField(_fields: ReadonlyArray<string>, term: string): string {
+  return term;
+}
+
 /**
  * JSON:API `sort` codec: `"-createdAt,title"` ↔
  * `[{ field: "createdAt", direction: "desc" }, { field: "title", direction: "asc" }]`.
@@ -165,9 +172,6 @@ export const Sort = <const Field extends string>(
     direction: Schema.Literals(["asc", "desc"] as ["asc", "desc"]),
   });
   type Encoded = ReadonlyArray<typeof item.Encoded>;
-  // SAFETY: a term outside `fields` is rejected by the item schema, which
-  // decodes every term this transformation hands it.
-  const sortField = (field: string) => field as Field;
   return Schema.String.pipe(
     Schema.decodeTo(
       Schema.Array(item),
@@ -178,8 +182,8 @@ export const Sort = <const Field extends string>(
             .filter((term) => term !== "")
             .map((term) =>
               term.startsWith("-")
-                ? { field: sortField(term.slice(1)), direction: "desc" }
-                : { field: sortField(term), direction: "asc" },
+                ? { field: sortField(fields, term.slice(1)), direction: "desc" }
+                : { field: sortField(fields, term), direction: "asc" },
             ),
         encode: (terms) =>
           terms

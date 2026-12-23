@@ -99,7 +99,7 @@ export const Link = Data.taggedEnum<Link>();
  *
  * @internal
  */
-export const linkIn = (links: Schema.Json | undefined, name: string): Link => {
+export const linkIn = (name: string, links?: Schema.Json): Link => {
   const value = isJsonObject(links) ? links[name] : undefined;
   if (P.isNullish(value)) return Link.Unavailable();
   if (P.isString(value)) return Link.Href({ href: value });
@@ -116,7 +116,7 @@ export const linkIn = (links: Schema.Json | undefined, name: string): Link => {
 export const documentLink = (body: Body, name: string): Link =>
   Option.match(topLevel(body, "links"), {
     onNone: () => Link.Unavailable(),
-    onSome: (links) => linkIn(links, name),
+    onSome: (links) => linkIn(name, links),
   });
 
 /**

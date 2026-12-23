@@ -231,7 +231,6 @@ describe("Client.make", () => {
         yield* read(client);
       }).pipe(
         Effect.provideService(HttpClient.HttpClient, recordingClient(bare, articleDocument, 200)),
-        Effect.orDie,
       );
 
       yield* Effect.gen(function* () {
@@ -242,7 +241,6 @@ describe("Client.make", () => {
           HttpClient.HttpClient,
           recordingClient(negotiated, articleDocument, 200),
         ),
-        Effect.orDie,
       );
 
       expect(bare[0]?.headers["accept"]).toBeUndefined();
@@ -266,18 +264,12 @@ describe("Client.make", () => {
       yield* Effect.gen(function* () {
         const client = yield* HttpApiClient.make(Api, { baseUrl: "http://localhost" });
         yield* remove(client);
-      }).pipe(
-        Effect.provideService(HttpClient.HttpClient, recordingClient(bare, "", 204)),
-        Effect.orDie,
-      );
+      }).pipe(Effect.provideService(HttpClient.HttpClient, recordingClient(bare, "", 204)));
 
       yield* Effect.gen(function* () {
         const client = yield* make(Api, { baseUrl: "http://localhost" });
         yield* remove(client);
-      }).pipe(
-        Effect.provideService(HttpClient.HttpClient, recordingClient(negotiated, "", 204)),
-        Effect.orDie,
-      );
+      }).pipe(Effect.provideService(HttpClient.HttpClient, recordingClient(negotiated, "", 204)));
 
       expect(bare[0]?.headers["content-type"]).toBeUndefined();
       expect(negotiated[0]?.headers["content-type"]).toBe(MEDIA_TYPE);
@@ -301,7 +293,6 @@ describe("Client.make", () => {
           yield* client.articles.get({ params: { id: Article.Id.make("1") }, query: {} });
         }).pipe(
           Effect.provideService(HttpClient.HttpClient, recordingClient(sent, articleDocument, 200)),
-          Effect.orDie,
         );
 
         expect(sent[0]?.headers["authorization"]).toBe("Bearer token");

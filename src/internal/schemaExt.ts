@@ -35,8 +35,9 @@ import { declarationError } from "./errors.js";
  * error is declared with needs no services, which no runtime check can see.
  */
 export function serviceFree<T, E>(schema: Schema.Codec<T, E, unknown, unknown>): Schema.Codec<T, E>;
-// Erased: the overload closes the service channels the declaration leaves open.
-export function serviceFree(schema: Schema.Top): Schema.Top {
+export function serviceFree(schema: Schema.Constraint): Schema.Codec<unknown, unknown>;
+// Erased: the overloads close the service channels the declaration leaves open.
+export function serviceFree(schema: Schema.Constraint): Schema.Constraint {
   return schema;
 }
 

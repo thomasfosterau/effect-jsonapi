@@ -17,8 +17,10 @@ export type VersionDeclaration =
   | { readonly meta: string }
   | ((value: never) => string);
 
-const closed = (schema: Schema.Constraint): Schema.Codec<unknown, unknown> =>
-  serviceFree(schema as Schema.Codec<unknown, unknown, unknown, unknown>);
+// A `version` function over its own resource's value: a method type, whose
+// parameter TypeScript compares both ways, since the declaration was typed
+// against the resource whose value it is handed.
+type Derive<A> = { derive(value: A): string }["derive"];
 
 export const declaration = (resource: Any): Option.Option<VersionDeclaration> =>
   Option.map(versionDefinition(resource), (definition) => definition.declaration);
@@ -43,17 +45,18 @@ const value = <A>(resource: Any, input: A): Option.Option<string> => {
   if (Option.isNone(entry)) return Option.none();
   const { declaration, attributes, meta } = entry.value;
   if (P.isFunction(declaration)) {
-    return scalar(declaration(input as never));
+    const derive: Derive<A> = declaration;
+    return scalar(derive(input));
   }
   if ("attribute" in declaration) {
     const schema = attributes[declaration.attribute];
     if (schema === undefined) return Option.none();
     return Option.flatMap(member(input, "attributes", declaration.attribute), (value) =>
-      Option.flatMap(Schema.encodeUnknownOption(closed(schema))(value), scalar),
+      Option.flatMap(Schema.encodeUnknownOption(serviceFree(schema))(value), scalar),
     );
   }
   if (!P.hasProperty(input, "meta")) return Option.none();
-  return Option.flatMap(Schema.encodeUnknownOption(closed(meta))(input.meta), (meta) =>
+  return Option.flatMap(Schema.encodeUnknownOption(serviceFree(meta))(input.meta), (meta) =>
     Option.flatMap(
       Option.fromUndefinedOr(
         P.hasProperty(meta, declaration.meta) ? meta[declaration.meta] : undefined,
@@ -65,7 +68,7 @@ const value = <A>(resource: Any, input: A): Option.Option<string> => {
 
 /** The version an encoded resource object carries. */
 export const wire = <A>(resource: Any, input: A): Option.Option<string> =>
-  Option.flatMap(Schema.decodeUnknownOption(closed(resource))(input), (decoded) =>
+  Option.flatMap(Schema.decodeUnknownOption(serviceFree(resource))(input), (decoded) =>
     value(resource, decoded),
   );
 

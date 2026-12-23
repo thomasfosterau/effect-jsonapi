@@ -975,7 +975,7 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
         // `attempt.key` alone keeps one record per principal.
         const scopeId: Opt.Option<string> = yield* Opt.match(scopeFn, {
           onNone: () => Effect.succeed(Opt.none<string>()),
-          onSome: (fn) => Effect.map(fn(request), Opt.some),
+          onSome: (fn) => Effect.asSome(fn(request)),
         });
         const attempt: Attempt = {
           key: Opt.match(scopeId, {

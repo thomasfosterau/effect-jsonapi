@@ -6,6 +6,7 @@ import { layer } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -226,7 +227,7 @@ const http = (path: string) =>
       status: response.status,
       body: yield* Effect.tryPromise({
         try: () => HttpServerResponse.toWeb(response).json(),
-        catch: (cause) => cause,
+        catch: (cause) => new Cause.UnknownError(cause),
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),
       ),

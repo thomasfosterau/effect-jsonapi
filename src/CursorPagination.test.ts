@@ -53,12 +53,9 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
     Effect.gen(function* () {
       const page = yield* CursorPagination.resolve(query.page ?? {}, options);
       const index = (cursor: string, parameter: "page[after]" | "page[before]") =>
-        Option.match(
+        Effect.fromOption(
           Arr.findFirstIndex(ids, (id) => id === cursor),
-          {
-            onNone: () => Effect.fail(new CursorPagination.InvalidCursor({ parameter })),
-            onSome: Effect.succeed,
-          },
+          () => new CursorPagination.InvalidCursor({ parameter }),
         );
       const start = Option.isSome(page.after)
         ? (yield* index(page.after.value, "page[after]")) + 1

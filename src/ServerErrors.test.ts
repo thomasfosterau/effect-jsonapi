@@ -440,9 +440,9 @@ const responseOf = (effect: Effect.Effect<unknown>) =>
       status: web.status,
       contentType: web.headers.get("content-type"),
       body: yield* Effect.tryPromise({
-        try: () => web.json().then(Schema.decodeUnknownSync(Schema.Json)),
+        try: () => web.json(),
         catch: (cause) => new Cause.UnknownError(cause),
-      }).pipe(Effect.orDie),
+      }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)), Effect.orDie),
     };
   });
 

@@ -504,7 +504,7 @@ describe("Conformance: the catalogue", () => {
 
 const ruleAt = (index: number) => {
   const rule = Conformance.rules[index];
-  if (rule === undefined) throw new Error(`missing rule at ${index}`);
+  assert(rule !== undefined, `missing rule at ${index}`);
   return rule;
 };
 

@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as R from "effect/Record";
 import { it } from "@effect/vitest";
-import { describe, expect, expectTypeOf } from "vite-plus/test";
+import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -451,7 +451,7 @@ describe("Handlers.resolveIncluded — cycles", () => {
     { type: "comments", id: "201", relationships: { article: one("articles", "100") } },
   ];
   const primary = cyclic[0];
-  if (primary === undefined) throw new Error("no cyclic fixture");
+  assert(primary !== undefined, "no cyclic fixture");
 
   it.effect("terminates on a genuinely cyclic graph without duplicating anything", () =>
     Effect.gen(function* () {
@@ -477,12 +477,11 @@ describe("Handlers.resolveIncluded — cycles", () => {
         { type: "comments", id: "300", relationships: { article: one("articles", "300") } },
         { type: "articles", id: "300", relationships: { comments: many("comments", "300") } },
       ];
+      const article = selfReferential[1];
+      assert(article !== undefined, "no self-referential fixture");
       const db = store(selfReferential);
       const included = yield* resolveSome(
-        selfReferential[1] ??
-          (() => {
-            throw new Error("no self-referential fixture");
-          })(),
+        article,
         ["comments.article.comments.article.comments"],
         db.targets("comments", "articles"),
         { depth: 12 },

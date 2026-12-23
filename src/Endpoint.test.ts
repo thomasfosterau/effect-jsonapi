@@ -45,12 +45,12 @@ const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUns
 // fixture is missing the member, instead of asserting on `undefined`.
 const named = <A>(record: Readonly<Record<string, A>>, key: string): A => {
   const value = record[key];
-  if (value === undefined) throw new Error(`expected endpoint "${key}"`);
+  assert(value !== undefined, `expected endpoint "${key}"`);
   return value;
 };
 const headOf = <A>(xs: ReadonlyArray<A>): A => {
   const first = xs[0];
-  if (first === undefined) throw new Error("expected a non-empty array");
+  assert(first !== undefined, "expected a non-empty array");
   return first;
 };
 
@@ -580,8 +580,8 @@ describe("relationship endpoint conventions", () => {
 
   it("add/remove relationship endpoints only accept to-many relationship names", () => {
     // `comments` is to-many — fine.
-    Endpoint.addRelationship(Article, "comments");
-    Endpoint.removeRelationship(Article, "comments");
+    expect(() => Endpoint.addRelationship(Article, "comments")).not.toThrow();
+    expect(() => Endpoint.removeRelationship(Article, "comments")).not.toThrow();
     // `author` (to-one) is a compile error for both: test/rejected-calls.types.ts.
   });
 
