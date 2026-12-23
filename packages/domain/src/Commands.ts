@@ -18,12 +18,14 @@ import {
   Aggregate,
   Errors,
   Transaction,
+  type Locale as DomainLocale,
   type Outbox,
   type Repository,
   type Type,
 } from "@thomasfosterau/effect-domain";
 import { ApiError, type ResourceService } from "@thomasfosterau/effect-jsonapi";
 import * as Encoding from "./Encoding.js";
+import * as Locale from "./Locale.js";
 import type * as Service from "./Service.js";
 
 // ---------------------------------------------------------------------------
@@ -166,10 +168,23 @@ export interface Options<
    */
   readonly create?: {
     readonly id: (fields: Fields<T>) => Effect.Effect<string, never, IR>;
-    readonly command: (fields: Fields<T>, id: string) => NoInfer<Command>;
+    readonly command: (
+      fields: Fields<T>,
+      id: string,
+      locale: Option.Option<DomainLocale.Tag>,
+    ) => NoInfer<Command>;
   };
-  /** `PATCH /<type>/:id`: the command for the changed fields. */
-  readonly update?: (id: string, changes: Fields<T>) => NoInfer<Command>;
+  /**
+   * `PATCH /<type>/:id`: the command for the changed fields. As in `create`,
+   * `locale` is the one the request's `Content-Language` names
+   * (`Locale.Negotiation`): what to pass `Locale.patch` when the aggregate
+   * writes a translatable field, and `None` for the instance's base locale.
+   */
+  readonly update?: (
+    id: string,
+    changes: Fields<T>,
+    locale: Option.Option<DomainLocale.Tag>,
+  ) => NoInfer<Command>;
   /** `DELETE /<type>/:id`: the command that archives or removes the instance. */
   readonly delete?: (id: string) => NoInfer<Command>;
   /**
@@ -318,7 +333,8 @@ export function service(
           Effect.gen(function* () {
             const given = fields(data);
             const id = yield* create.id(given);
-            yield* run(id, create.command(given, id));
+            const { target } = yield* Effect.service(Locale.Request);
+            yield* run(id, create.command(given, id, target));
             return yield* reads.find(id, {});
           }),
       }),
@@ -327,7 +343,11 @@ export function service(
       onNone: () => ({}),
       onSome: (update) => ({
         update: (id: string, data: WriteData) =>
-          Effect.andThen(run(id, update(id, fields(data))), reads.find(id, {})),
+          Effect.gen(function* () {
+            const { target } = yield* Effect.service(Locale.Request);
+            yield* run(id, update(id, fields(data), target));
+            return yield* reads.find(id, {});
+          }),
       }),
     }),
     ...Option.match(Option.fromUndefinedOr(options.delete), {

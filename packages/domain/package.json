@@ -29,6 +29,7 @@
     "./Commands": "./src/Commands.ts",
     "./Encoding": "./src/Encoding.ts",
     "./Filter": "./src/Filter.ts",
+    "./Locale": "./src/Locale.ts",
     "./Service": "./src/Service.ts"
   },
   "dependencies": {

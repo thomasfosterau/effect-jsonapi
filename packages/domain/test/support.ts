@@ -8,9 +8,9 @@ import {
   Headers,
   HttpClient,
   HttpClientRequest,
+  HttpClientResponse,
+  HttpEffect,
   HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
 } from "effect/http";
 import { Atomic, MEDIA_TYPE } from "@thomasfosterau/effect-jsonapi";
 import { AppLive, BackendLive } from "./fixture.js";
@@ -21,6 +21,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 interface Answer {
   readonly status: number;
   readonly location: Option.Option<string>;
+  readonly headers: Headers.Headers;
   // oxlint-disable-next-line typescript/no-explicit-any -- assertions walk the decoded document
   readonly body: any;
 }
@@ -33,23 +34,21 @@ const atomicMediaType = `${MEDIA_TYPE};ext="${Atomic.EXTENSION_URI}"`;
 /** One in-memory backend and the server over it, for a test's sequence of requests. */
 export const serve = Effect.fn("serve")(function* () {
   const backend = yield* Layer.build(BackendLive);
-  const handler = yield* HttpRouter.toHttpEffect(AppLive);
-  const client = HttpClient.make(
-    Effect.fnUntraced(function* (request) {
-      const response = yield* handler.pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromClientRequest(request),
-        ),
-        Effect.provideContext(backend),
-        Effect.orDie,
-      );
-      return HttpServerResponse.toClientResponse(response);
-    }, Effect.scoped),
+  // A web handler, so that headers set as the response leaves are on it.
+  const app = yield* HttpRouter.toHttpEffect(AppLive);
+  const handle = HttpEffect.toWebHandler(Effect.provideContext(app, backend));
+  const client = HttpClient.make((request) =>
+    Effect.map(
+      Effect.flatMap(Effect.orDie(HttpClientRequest.toWeb(request)), (sent) =>
+        Effect.promise(() => handle(sent)),
+      ),
+      (response) => HttpClientResponse.fromWeb(request, response),
+    ),
   );
   const send = Effect.fnUntraced(function* (
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
+    headers: R.ReadonlyRecord<string, string> = {},
     body: Option.Option<Body> = Option.none(),
   ) {
     const mediaType = path === "/operations" ? atomicMediaType : MEDIA_TYPE;
@@ -59,23 +58,28 @@ export const serve = Effect.fn("serve")(function* () {
       onSome: (value) => HttpClientRequest.bodyText(bare, encodeJson(value), mediaType),
     });
     const response = yield* client.execute(
-      HttpClientRequest.setHeaders(request, { accept: mediaType }),
+      HttpClientRequest.setHeaders(request, { accept: mediaType, ...headers }),
     );
     const text = yield* response.text;
     const answer: Answer = {
       status: response.status,
       location: Headers.get(response.headers, "location"),
+      headers: response.headers,
       body: text === "" ? undefined : decodeJson(text),
     };
     return answer;
   });
   return {
-    get: (path: string) => send("GET", path),
-    post: (path: string, body: Body) => send("POST", path, Option.some(body)),
-    patch: (path: string, body: Body) => send("PATCH", path, Option.some(body)),
+    get: (path: string, headers: R.ReadonlyRecord<string, string> = {}) =>
+      send("GET", path, headers),
+    post: (path: string, body: Body, headers: R.ReadonlyRecord<string, string> = {}) =>
+      send("POST", path, headers, Option.some(body)),
+    patch: (path: string, body: Body, headers: R.ReadonlyRecord<string, string> = {}) =>
+      send("PATCH", path, headers, Option.some(body)),
     delete: (path: string) => send("DELETE", path),
   };
 });
 
 /** A GET against a fresh backend. */
-export const get = (path: string) => Effect.scoped(Effect.flatMap(serve(), (api) => api.get(path)));
+export const get = (path: string, headers: R.ReadonlyRecord<string, string> = {}) =>
+  Effect.scoped(Effect.flatMap(serve(), (api) => api.get(path, headers)));

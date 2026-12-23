@@ -13,6 +13,25 @@ Serves [effect-domain](https://github.com/thomasfosterau/effect-domain) entities
 | `Filter` | `toExpr` turns the filter profile's tree into an effect-ext `Query` filter, keeping its three-valued logic; `toQuery` adds the sort, an id tie-break and the page window. |
 | `Commands` | `service(catalog, resource, { type, aggregate, create, update, delete })` adds writes to a catalog's service: each one is a command on the type's aggregate, committed in its own `Transaction`, and answered with the stored resource. `atomically` is `operationsLayer`'s `transaction`, so an atomic request is one `Transaction` and a rejection rolls it all back. Kernel failures map to `404`, `409`, `422` and `503`, and the aggregate's own rejections map to what `rejection` returns (`422` by default). |
 | `Service` | `make({ reads, resources, notFound })` builds a `ResourceService.Service` for each derived resource, the include targets that load them, and the handler of a family's address (the instance's own document, or a `308` to its member's). |
+| `Locale` | `Negotiation` is a middleware for an api whose types have translatable fields: `Accept-Language` becomes the reads' preference list, a write's `Content-Language` the locale its command is given, and the locales served the response's `Content-Language`, with `Vary: Accept-Language`. |
+
+## Locales
+
+```ts skip-type-checking
+const Api = HttpApi.make("catalogue").add(works).middleware(Locale.Negotiation);
+
+const workService = Commands.service(catalog, WorkResource, {
+  type: Work,
+  aggregate: Works,
+  update: (_id, changes, locale) => new ReviseWork({ ...changes, locale }),
+});
+
+HttpApiBuilder.layer(Api).pipe(Layer.provide(Locale.layer) /* … */);
+```
+
+A resource is served in one locale: the first its instance carries of those the request prefers (RFC 4647 lookup, so `fr-CA` finds `fr`), or its base. Collections are filtered and sorted in the locale they serve. Instances can fall back to different locales, so a document's `Content-Language` lists each one served, and is absent when none of its text is translatable.
+
+The command decides what a write's locale means: pass it to effect-domain's `Locale.patch`, and treat `None` as the instance's base locale. A write is answered in the locale it wrote. A `Content-Language` that isn't exactly one tag is a `400`. The `Idempotency-Key` fingerprint doesn't cover the header, so a client needs a new key for each locale it writes.
 
 ## Example
 
@@ -34,6 +53,6 @@ ResourceService.layer(Api, "works", WorkResource, catalog.service(WorkResource),
 });
 ```
 
-[`test/fixture.ts`](test/fixture.ts) is a whole api: a family whose collection lists the extent (`Endpoint.collection` over its members, annotated as the base's `list`), relationships to it, inverses, open statements, filtered lists, and writes and atomic requests as commands on a rooted aggregate. `ResourceService.operationsLayer` can't infer the error and requirement `Commands.atomically` adds, so the fixture names its type arguments.
+[`test/fixture.ts`](test/fixture.ts) is a whole api: a family whose collection lists the extent (`Endpoint.collection` over its members, annotated as the base's `list`), relationships to it, inverses, open statements, filtered lists, translated titles, and writes and atomic requests as commands on a rooted aggregate. `ResourceService.operationsLayer` can't infer the error and requirement `Commands.atomically` adds, so the fixture names its type arguments.
 
 Resources that reach each other are annotated with `Encoding.ResourceOf`, as mutually recursive `Resource.make` definitions are. The catalog's handlers need the reads' implementations when they run, so provide them to the server, not only to the group layers.
