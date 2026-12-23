@@ -21,6 +21,8 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
+import * as R from "effect/Record";
+import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import { declaredNames } from "./declaredQuery.js";
@@ -98,6 +100,8 @@ export type Vocabulary =
       readonly family: Exclude<Family, "fields">;
       /** Every value the codec admits: include paths, sortable fields, member names. */
       readonly values: ReadonlyArray<string>;
+      /** The operators each field admits, where the filter grammar spells them. */
+      readonly operators?: R.ReadonlyRecord<string, ReadonlyArray<string>>;
     }
   | {
       /** A sparse fieldset, whose parameter is bracketed per resource type. */
@@ -369,6 +373,36 @@ export const fieldsetValues = (
  */
 export const includeValues = (query: SchemaAST.AST): Option.Option<ReadonlyArray<string>> =>
   parameterValues(query, "include", { family: "include", type: Option.none() });
+
+/**
+ * The fields a query schema's `sort` admits, read off the vocabularies its
+ * property publishes, as {@link includeValues} reads the include paths.
+ *
+ * @internal
+ */
+export const sortValues = (query: SchemaAST.AST): Option.Option<ReadonlyArray<string>> =>
+  parameterValues(query, "sort", { family: "sort", type: Option.none() });
+
+/**
+ * The filter vocabulary a query schema's `filter` publishes: `Query.schema`'s,
+ * for the filter grammar or another dialect over a resource's declaration.
+ *
+ * @internal
+ */
+export const filterVocabulary = (
+  query: SchemaAST.AST,
+): Option.Option<Exclude<Vocabulary, { readonly family: "fields" }>> =>
+  Arr.head(
+    Arr.filterMap(propertiesFor(query, "filter", "filter", []), (property) =>
+      Result.fromOption(
+        Option.filter(
+          ownVocabulary(property, { family: "filter", type: Option.none() }),
+          (vocabulary) => vocabulary.family !== "fields",
+        ),
+        () => property,
+      ),
+    ),
+  );
 
 /**
  * The `TYPE` of a `fields[TYPE]` parameter name, if it is one.

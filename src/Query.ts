@@ -62,6 +62,7 @@ import * as ApiError from "./ApiError.js";
 import type { Ast, CustomNodes, Dialect, DialectIssue, Node, TextOperator } from "./Filter.js";
 import { Ast as AstSchema, bracket, isDialect, PROFILE_URI } from "./Filter.js";
 import type { AnySurface, SurfaceFor } from "./Include.js";
+import { definedMember } from "./internal/members.js";
 import type { Pair as CanonicalPair } from "./internal/canonical.js";
 import { declaredKeys, orderPairs, serialise as serialisePairs } from "./internal/canonical.js";
 import {
@@ -2071,6 +2072,14 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
         vocabularyAnnotation({
           family: "filter",
           values: R.keys<string, FieldCodec>(declared),
+          // The grammar spells an operator in the parameter's name; a dialect
+          // spells it its own way.
+          ...definedMember(
+            "operators",
+            filterDialect === bracket
+              ? R.map(declared, ({ operators }: FieldCodec) => operators)
+              : undefined,
+          ),
         }),
       ),
     );

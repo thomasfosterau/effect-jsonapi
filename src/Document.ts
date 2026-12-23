@@ -25,6 +25,7 @@ import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
+import { document, linkageDocument, named } from "./internal/components.js";
 
 // ---------------------------------------------------------------------------
 // Meta
@@ -85,15 +86,18 @@ export type Url = typeof Url.Type;
  * @since 0.1.0
  * @category schemas
  */
-export const LinkObject = Schema.Struct({
-  href: Url,
-  rel: Schema.optionalKey(Schema.String),
-  describedby: Schema.optionalKey(Url),
-  title: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
-  hreflang: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
-  meta: Schema.optionalKey(AnyMeta),
-});
+export const LinkObject = named(
+  Schema.Struct({
+    href: Url,
+    rel: Schema.optionalKey(Schema.String),
+    describedby: Schema.optionalKey(Url),
+    title: Schema.optionalKey(Schema.String),
+    type: Schema.optionalKey(Schema.String),
+    hreflang: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+    meta: Schema.optionalKey(AnyMeta),
+  }),
+  Option.some("LinkObject"),
+);
 
 /**
  * The decoded type of a {@link LinkObject}.
@@ -110,7 +114,10 @@ export type LinkObject = typeof LinkObject.Type;
  * @since 0.1.0
  * @category schemas
  */
-export const Link = Schema.Union([Url, LinkObject]);
+export const Link = Schema.Union([Url, LinkObject]).annotate({
+  // Without it, the text would name the component: "Expected string | LinkObject".
+  message: "Expected string | object",
+});
 
 /**
  * The decoded type of a {@link Link}.
@@ -625,8 +632,8 @@ const topLevelMembers = (meta: Schema.Top = AnyMeta) => ({
 });
 
 // The `included` member of a data document: an optional array of `Included`,
-// `Schema.Never` (no member admitted) by default.
-const includedMember = (included: Schema.Top = Schema.Never) => ({
+// `Schema.Never` admitting no member.
+const includedMember = (included: Schema.Top) => ({
   included: Schema.optionalKey(Schema.Array(included)),
 });
 
@@ -716,10 +723,11 @@ export function DataDocument(
   data: Schema.Top,
   options?: { readonly included?: Schema.Top; readonly meta?: Schema.Top },
 ): Schema.Top {
-  return Schema.Struct({
-    data,
-    ...includedMember(options?.included),
-    ...topLevelMembers(options?.meta),
+  const { included = Schema.Never, meta = AnyMeta } = options ?? {};
+  return document(Schema.Struct({ data, ...includedMember(included), ...topLevelMembers(meta) }), {
+    data: data.ast,
+    suffix: "Document",
+    parts: [included, meta],
   });
 }
 
@@ -863,11 +871,15 @@ export function CollectionDocument(
   resource: Schema.Top,
   options?: { readonly included?: Schema.Top; readonly meta?: Schema.Top },
 ): Schema.Top {
-  return Schema.Struct({
-    data: Schema.Array(resource),
-    ...includedMember(options?.included),
-    ...topLevelMembers(options?.meta),
-  });
+  const { included = Schema.Never, meta = AnyMeta } = options ?? {};
+  return document(
+    Schema.Struct({
+      data: Schema.Array(resource),
+      ...includedMember(included),
+      ...topLevelMembers(meta),
+    }),
+    { data: resource.ast, suffix: "CollectionDocument", parts: [included, meta] },
+  );
 }
 
 /**
@@ -980,10 +992,19 @@ export function LinkageDocument(
   data: Schema.Top,
   options?: { readonly [K in "meta" | "included"]?: Schema.Top },
 ): Schema.Top {
-  return Schema.Struct(
-    options?.included === undefined
-      ? { data, ...topLevelMembers(options?.meta) }
-      : { data, ...includedMember(options.included), ...topLevelMembers(options.meta) },
+  const { included, meta = AnyMeta } = options ?? {};
+  return linkageDocument(
+    Schema.Struct({
+      data,
+      ...Option.match(Option.fromUndefinedOr(included), {
+        onNone: () => ({}),
+        onSome: includedMember,
+      }),
+      ...topLevelMembers(meta),
+    }),
+    data,
+    Option.fromUndefinedOr(included),
+    meta,
   );
 }
 
@@ -1012,13 +1033,19 @@ export function ErrorDocument<E extends Schema.Top = typeof ErrorObject>(
 // Erased: the struct is the one `ErrorDocument` spells, its error object
 // defaulting to `ErrorObject` as `E` does.
 export function ErrorDocument(error: Schema.Top = ErrorObject): Schema.Top {
-  return Schema.Struct({
+  return error === ErrorObject ? AnyErrorDocument : errorDocument(error);
+}
+
+const errorDocument = (error: Schema.Top) =>
+  Schema.Struct({
     errors: Schema.Array(error).check(Schema.isMinLength(1)),
     links: Schema.optionalKey(TopLevelLinks),
     meta: Schema.optionalKey(AnyMeta),
     jsonapi: Schema.optionalKey(JsonApiObject),
   });
-}
+
+// One schema, so every error response of an api refers to one component.
+const AnyErrorDocument = named(errorDocument(ErrorObject), Option.some("ErrorDocument"));
 
 /**
  * A meta-only document.

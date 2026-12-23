@@ -327,10 +327,14 @@ const wireStruct = (options: {
       ),
     );
 
+  // The document itself is the shared one, so every error response in an
+  // OpenAPI document refers to the one `ErrorDocument`.
+  const document = WireDocument.pipe(Schema.decodeTo(strictDocument));
+
   const tagged = Schema.TaggedStruct(options.tag, options.fields);
   const encoded = tagged.pipe(
     Schema.encodeTo(
-      strictDocument,
+      document,
       SchemaTransformation.transform<typeof tagged.Encoded, typeof strictDocument.Type>({
         // document -> the struct's encoded form ({ _tag, ...fields }). A field
         // the document's `meta` does not carry is left absent (not

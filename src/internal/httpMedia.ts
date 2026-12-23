@@ -16,6 +16,7 @@
  */
 import type * as Schema from "effect/Schema";
 import { HttpApiSchema } from "effect/http-api";
+import { reference } from "./components.js";
 import { ATOMIC_MEDIA_TYPE, mediaTypeWith } from "./media.js";
 
 export { asJsonApi, asMediaType } from "../MediaType.js";
@@ -37,7 +38,7 @@ const JSONAPI_ATOMIC = { contentType: ATOMIC_MEDIA_TYPE } as const;
  * @internal
  */
 export const asJsonApiAtomic = <S extends Schema.Top>(schema: S, status?: number) => {
-  const body = schema.pipe(HttpApiSchema.asJson(JSONAPI_ATOMIC));
+  const body = reference(schema).pipe(HttpApiSchema.asJson(JSONAPI_ATOMIC));
   return status === undefined ? body : body.pipe(HttpApiSchema.status(status));
 };
 
@@ -54,7 +55,7 @@ export const asJsonApiProfiled = <S extends Schema.Top>(
   profiles?: ReadonlyArray<string>,
   status?: number,
 ) => {
-  const body = schema.pipe(
+  const body = reference(schema).pipe(
     HttpApiSchema.asJson({ contentType: mediaTypeWith(undefined, profiles) }),
   );
   return status === undefined ? body : body.pipe(HttpApiSchema.status(status));

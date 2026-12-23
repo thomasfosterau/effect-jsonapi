@@ -25,6 +25,7 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { tryStringify } from "./json.js";
+import { named } from "./components.js";
 import { declarationError } from "./errors.js";
 
 /**
@@ -331,12 +332,14 @@ export const closedStruct = <const Fields extends Schema.Struct.Fields>(
  * for an empty mapping, else a wire struct of the renamed members decoding to
  * it. `fields` stays readable on the result. With a `cap` the wire side is the
  * closed struct, so an undeclared member is rejected at its wire name rather
- * than dropped before the check sees it.
+ * than dropped before the check sees it. Without one, `component` names the
+ * wire side as an OpenAPI component.
  */
 export function wireStruct<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
   mapping: R.ReadonlyRecord<string, string>,
   cap?: number,
+  component?: Option.Option<string>,
 ): Schema.Struct<Fields>;
 // Erased: the wire struct decodes to `struct`'s type, and `fields` keeps the
 // declared members readable; the wire names are typed by
@@ -345,18 +348,21 @@ export function wireStruct(
   fields: Schema.Struct.Fields,
   mapping: R.ReadonlyRecord<string, string>,
   cap?: number,
+  component: Option.Option<string> = Option.none(),
 ): Schema.Top & { readonly fields: Schema.Struct.Fields } {
   const struct = Schema.Struct(fields);
   const renamed = R.filter(mapping, (_, key) => Object.hasOwn(fields, key));
   if (R.isEmptyReadonlyRecord(renamed)) {
-    return cap === undefined ? struct : closedStruct(fields, cap);
+    return cap === undefined ? named(struct, component) : closedStruct(fields, cap);
   }
   const wireFields = R.fromEntries(
     R.toEntries(fields).map(
       ([key, field]) => [renamedKey(renamed, key), Schema.toEncoded(field)] as const,
     ),
   );
-  const wire = (cap === undefined ? Schema.Struct(wireFields) : closedStruct(wireFields, cap)).pipe(
+  const wire = (
+    cap === undefined ? named(Schema.Struct(wireFields), component) : closedStruct(wireFields, cap)
+  ).pipe(
     Schema.decodeTo(
       struct,
       SchemaTransformation.transform<

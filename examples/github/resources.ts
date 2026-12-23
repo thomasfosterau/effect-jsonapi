@@ -94,6 +94,8 @@ export const Issue = Resource.make("issues", {
 });
 
 export const PullRequest = Resource.make("pulls", {
+  // `pulls` is GitHub's own name; the models read better with the whole one.
+  openApi: { name: "PullRequest" },
   attributes: {
     number: Schema.Int,
     title: Schema.NonEmptyString,

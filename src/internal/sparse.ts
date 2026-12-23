@@ -34,6 +34,8 @@ import * as SchemaAST from "effect/SchemaAST";
 import { isSurface } from "../Include.js";
 import type { Any, IncludeDepth, WireStruct } from "../Resource.js";
 import { isFamily, memberNames } from "../Resource.js";
+import { expectedTypes, identifierOf, interned, suffixed } from "./components.js";
+import { someMember } from "./members.js";
 import { wireStruct } from "./schemaExt.js";
 import { expandFamilies, includedResources, includePathsFor } from "./includeGraph.js";
 
@@ -159,44 +161,72 @@ const isFields = (u: unknown): u is Schema.Struct.Fields =>
 const rebuiltRelationships = (
   member: Schema.Struct.Fields[string],
   names: R.ReadonlyRecord<string, string>,
+  component: Option.Option<string>,
 ) => {
   const inner: unknown = P.hasProperty(member, "schema") ? member.schema : undefined;
   if (!P.hasProperty(inner, "fields") || !isFields(inner.fields)) return { relationships: member };
   const fields = inner.fields;
   return {
-    relationships: Schema.optionalKey(wireStruct(R.map(fields, optionalMember), names)),
+    relationships: Schema.optionalKey(
+      wireStruct(
+        R.map(fields, optionalMember),
+        names,
+        undefined,
+        R.isEmptyReadonlyRecord(fields) ? Option.none() : suffixed(component, "Relationships"),
+      ),
+    ),
   };
 };
 
 const sparseRelationships = (
   fields: Schema.Struct.Fields,
   names: R.ReadonlyRecord<string, string>,
+  component: Option.Option<string>,
 ) =>
   Option.match(R.get(fields, "relationships"), {
     onNone: () => ({}),
-    onSome: (member) => rebuiltRelationships(member, names),
+    onSome: (member) => rebuiltRelationships(member, names, component),
   });
+
+const sparseName = Option.map((name: string) => `Sparse${name}`);
 
 /**
  * The runtime {@link SparseResource}: the definition's own fields, its
  * `attributes` and `relationships` structs rebuilt with every member an
- * optional key. Annotations are carried over except `identifier`, which names
- * the strict definition.
+ * optional key. Annotations are carried over, with the OpenAPI component of
+ * its own that a strict `Article` gives: `SparseArticle`.
  */
 export const sparseResource = (resource: ResourceStruct): Schema.Top => {
   const cached = sparseCache.get(resource);
   if (cached !== undefined) return cached;
   const { identifier: _identifier, ...annotations } = resource.ast.annotations ?? {};
+  const component = sparseName(identifierOf(resource));
   const sparse = Schema.Struct({
     ...resource.fields,
     attributes: wireStruct(
       R.map(resource.fields.attributes.fields, optionalMember),
       memberNames(resource),
     ),
-    ...sparseRelationships(resource.fields, memberNames(resource)),
-  }).annotate(annotations);
+    ...sparseRelationships(resource.fields, memberNames(resource), component),
+  }).annotate({
+    ...annotations,
+    ...someMember("identifier", component),
+  });
   sparseCache.set(resource, sparse);
   return sparse;
+};
+
+const sparseFamily = (
+  family: Schema.Top & { readonly members: ReadonlyArray<Any> },
+  types: ReadonlyArray<string>,
+): Schema.Top => {
+  const members = family.members.map((member) => sparseMember(member, types));
+  return interned(
+    Schema.Union(members),
+    sparseName(identifierOf(family)),
+    members.map((member) => member.ast),
+    expectedTypes(expandFamilies(family.members).map((member) => member.type)),
+  );
 };
 
 /**
@@ -204,7 +234,7 @@ export const sparseResource = (resource: ResourceStruct): Schema.Top => {
  */
 export const sparseMember = (member: Schema.Top, types: ReadonlyArray<string>): Schema.Top =>
   isFamily(member)
-    ? Schema.Union(member.members.map((m) => sparseMember(m, types)))
+    ? sparseFamily(member, types)
     : isResource(member) && Arr.contains(types, member.type)
       ? sparseResource(member)
       : member;

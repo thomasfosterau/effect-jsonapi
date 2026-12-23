@@ -46,19 +46,6 @@ const openApi = () =>
     ),
   );
 
-// An OpenAPI document whose `get` response `data` schema matches `data`.
-const getData = <Data>(data: Data) => ({
-  paths: {
-    "/articles/{id}": {
-      get: {
-        responses: {
-          200: { content: { "application/vnd.api+json": { schema: { properties: { data } } } } },
-        },
-      },
-    },
-  },
-});
-
 describe("sparseResource", () => {
   it("is built once per definition", () => {
     expect(sparseResource(Article)).toBe(sparseResource(Article));
@@ -72,32 +59,24 @@ describe("sparseResource", () => {
     expect(attributeIs(Article, "title", Article.fields.attributes.fields.title)).toBe(true);
   });
 
-  it("carries the definition's annotations onto the partial schema", () => {
-    expect(openApi()).toMatchObject(
-      getData({
-        description: "An article",
-        // Positive control: this is the partial schema, no attribute required.
-        properties: { attributes: expect.not.objectContaining({ required: expect.anything() }) },
-      }),
-    );
-  });
-
-  it("drops a user `identifier`, so the strict component is the only one named", () => {
-    const document = openApi();
+  it("is a component of its own, beside the strict one", () => {
+    const { schemas } = openApi().components;
     expect(
-      R.keys(document.components.schemas).filter((name) => name.startsWith("Article")),
-    ).toEqual(["Article"]);
-    // The component is the strict definition…
-    expect(document.components.schemas).toMatchObject({
+      R.keys(schemas)
+        .filter((name) => name.includes("Article"))
+        .toSorted(),
+    ).toEqual(["Article", "ArticleCollectionDocument", "SparseArticle", "SparseArticleDocument"]);
+    expect(schemas).toMatchObject({
       Article: { properties: { attributes: { required: ["title"] } } },
+      SparseArticle: {
+        // The definition's own annotations are carried over.
+        description: "An article",
+        properties: { attributes: expect.not.objectContaining({ required: expect.anything() }) },
+      },
+      SparseArticleDocument: {
+        properties: { data: { $ref: "#/components/schemas/SparseArticle" } },
+      },
     });
-    // …and the partial schema is inlined rather than a reference to it.
-    expect(document).toMatchObject(
-      getData(expect.not.objectContaining({ $ref: expect.anything() })),
-    );
-    expect(document).toMatchObject(
-      getData({ properties: { attributes: { properties: { title: { type: "string" } } } } }),
-    );
   });
 });
 

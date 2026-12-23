@@ -186,6 +186,7 @@
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
     "@enfect/oxlint": "catalog:",
+    "@seriousme/openapi-schema-validator": "catalog:",
     "@thomasfosterau/alchemy-github": "catalog:",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
