@@ -130,8 +130,10 @@ import type { JsonApiObject, Wire } from "./Document.js";
 import { ErrorDocument as ErrorDocumentSchema, ErrorObject } from "./Document.js";
 import type { Pair } from "./internal/canonical.js";
 import { serialise, withPagePairs } from "./internal/canonical.js";
-import { baseMediaType, MEDIA_TYPE, mediaTypeWith } from "./internal/media.js";
+import { acceptPreferring, baseMediaType, MEDIA_TYPE, mediaTypeWith } from "./internal/media.js";
 import { HEADER } from "./internal/methodOverride.js";
+import type * as Extension from "./Extension.js";
+import { declaredExtensions } from "./internal/appliedExtensions.js";
 import type { NegotiationOptions as ServerNegotiationOptions } from "./Middleware.js";
 import * as Relationship from "./Relationship.js";
 import type {
@@ -250,15 +252,35 @@ export function narrowIncluded(...args: ReadonlyArray<unknown>) {
 /**
  * Options for the client-side negotiation helpers.
  *
- * Structurally the server's `Middleware.NegotiationOptions` — deliberately the
- * same type, because the two sides have to agree: an `ext` URI the client
+ * The server's `Middleware.NegotiationOptions`, with an extension given as its
+ * `Extension.make` value too. The two sides have to agree: an `ext` URI the client
  * advertises must be one the server supports, or the server answers 415 / 406.
  * Pass the same value to {@link make} and `Middleware.layerWith`.
  *
  * @since 0.15.0
  * @category models
  */
-export interface NegotiationOptions extends ServerNegotiationOptions {}
+export interface NegotiationOptions extends Omit<ServerNegotiationOptions, "extensions"> {
+  /**
+   * The extensions every request applies, each an `Extension.make` value or a
+   * URI. A client built from an api already names, per endpoint, the
+   * extensions whose members the endpoint declares; list here what it can't
+   * read off them, such as `Atomic.EXTENSION_URI`.
+   */
+  readonly extensions?: ReadonlyArray<string | Extension.Any>;
+}
+
+const extensionUris = (options?: NegotiationOptions): ReadonlyArray<string> =>
+  (options?.extensions ?? []).map((extension) =>
+    P.isString(extension) ? extension : extension.uri,
+  );
+
+// The extensions the endpoint being called declares the members of, which its
+// request names beside the client's own.
+const CallExtensions = Context.Reference<ReadonlyArray<string>>(
+  "effect-jsonapi/Client/CallExtensions",
+  { defaultValue: () => [] },
+);
 
 /**
  * The JSON:API media type this client speaks: the bare
@@ -289,7 +311,7 @@ export interface NegotiationOptions extends ServerNegotiationOptions {}
  * @category constructors
  */
 export const mediaType = (options?: NegotiationOptions): string =>
-  mediaTypeWith(options?.extensions);
+  mediaTypeWith(extensionUris(options));
 
 const MUTATING_METHODS: HashSet.HashSet<string> = HashSet.make("POST", "PATCH", "PUT", "DELETE");
 
@@ -364,14 +386,18 @@ export const jsonApiHeadersWith = (
   options?: NegotiationOptions,
 ): ((request: HttpClientRequest.HttpClientRequest) => HttpClientRequest.HttpClientRequest) => {
   const type = mediaType(options);
-  return (request) => {
-    const accepted = HttpClientRequest.setHeader(request, "accept", type);
+  return stamping(type, type);
+};
+
+const stamping =
+  (type: string, accept: string) =>
+  (request: HttpClientRequest.HttpClientRequest): HttpClientRequest.HttpClientRequest => {
+    const accepted = HttpClientRequest.setHeader(request, "accept", accept);
     if (!isMutatingMethod(accepted.method)) return accepted;
     return isRelabellable(Headers.get(accepted.headers, "content-type"))
       ? HttpClientRequest.setHeader(accepted, "content-type", type)
       : accepted;
   };
-};
 
 /**
  * Stamps the JSON:API negotiation headers on one request: `Accept` on every
@@ -437,8 +463,16 @@ export const jsonApiHeaders: (
 export const transformWith = (
   options?: NegotiationOptions,
 ): (<E, Res>(client: HttpClient.HttpClient.With<E, Res>) => HttpClient.HttpClient.With<E, Res>) => {
+  const own = extensionUris(options);
   const headers = jsonApiHeadersWith(options);
-  return (client) => HttpClient.mapRequest(client, headers);
+  return (client) =>
+    HttpClient.mapRequestEffect(client, (request) =>
+      Effect.map(Effect.service(CallExtensions), (called) =>
+        Arr.isReadonlyArrayEmpty(called)
+          ? headers(request)
+          : stamping(mediaTypeWith([...own, ...called]), acceptPreferring(called, own))(request),
+      ),
+    );
 };
 
 /**
@@ -705,6 +739,17 @@ const wrapEndpoint = (
   };
 };
 
+// A call that names the extensions its endpoint declares the members of.
+const negotiating = (call: EndpointFunction, declared?: Declared): EndpointFunction => {
+  const uris =
+    declared !== undefined && isDeclaredEndpoint(declared)
+      ? declaredExtensions(declared).map(({ uri }) => uri)
+      : [];
+  return Arr.isReadonlyArrayEmpty(uris)
+    ? call
+    : (request) => Effect.provideService(call(request), CallExtensions, uris);
+};
+
 const isAccepted = Schema.is(
   Schema.Struct({
     body: Schema.Unknown,
@@ -758,7 +803,9 @@ const acceptsOf = (declared?: Declared): Option.Option<Asynchronous> =>
 function wrapMembers<A>(client: A, conditional: boolean, declared?: Declared): A;
 // Erased: every endpoint is wrapped in one of its own type.
 function wrapMembers<A>(client: A, conditional: boolean, declared?: Declared) {
-  if (isEndpoint(client)) return wrapEndpoint(client, conditional, acceptsOf(declared));
+  if (isEndpoint(client)) {
+    return negotiating(wrapEndpoint(client, conditional, acceptsOf(declared)), declared);
+  }
   return P.isObject(client)
     ? R.map(client, (member, name) =>
         wrapMembers(
@@ -836,9 +883,10 @@ const negotiated = <E, R>(
  * This is the entry point most consumers want. A plain `HttpApiClient.make`
  * client sends no `Accept` header and leaves a bodyless `DELETE` unlabelled,
  * so every client of an api defined with this package otherwise has to supply
- * the same `transformClient` by hand. Here it is the default, and an api using
- * extensions needs only `extensions` — the same value the server's
- * `Middleware.layerWith` is given.
+ * the same `transformClient` by hand. Here it is the default. A call to an
+ * endpoint that carries an `Extension.make` extension's members names the
+ * extension in `ext`; an api using any other extension needs `extensions`,
+ * the same value the server's `Middleware.layerWith` is given.
  *
  * The `Accept` header goes on *every* request the client makes, so derive a
  * separate client for any non-JSON:API groups an api may also carry.

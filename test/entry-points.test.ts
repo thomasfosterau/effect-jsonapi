@@ -38,6 +38,7 @@ const DIST = path.join(ROOT, "dist");
  */
 const SCHEMA_TIER = [
   "Document.ts",
+  "Extension.ts",
   "Filter.ts",
   "FlatQuery.ts",
   "Include.ts",
@@ -50,6 +51,9 @@ const SCHEMA_TIER = [
   // `DeclarationError`, thrown by the declaration helpers on an invalid
   // definition; a `Schema.TaggedError`, importing only `effect/Schema`.
   "internal/errors.ts",
+  // Marks the members an extension declares, for the HTTP tier to read back
+  // off an endpoint's schemas; imports only `effect` modules.
+  "internal/extensionMembers.ts",
   "internal/filter.ts",
   // `Include.included(resource, { include })` derives an endpoint's default
   // `included` union from this walk; it imports neither `Query` nor
@@ -124,6 +128,7 @@ const HTTP_TIER = [
   "ResourceHandlers.ts",
   "ResourceService.ts",
   "ServerErrors.ts",
+  "internal/appliedExtensions.ts",
   "internal/awaiting.ts",
   "internal/canonical.ts",
   "internal/codecs.ts",
@@ -566,6 +571,7 @@ describe("root entry point", { timeout: LOAD_TIMEOUT }, () => {
       "CursorPagination",
       "Document",
       "Endpoint",
+      "Extension",
       "Filter",
       "FlatQuery",
       "Group",

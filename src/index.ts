@@ -95,6 +95,16 @@ export * as Document from "./Document.js";
 export * as Endpoint from "./Endpoint.js";
 
 /**
+ * Your own JSON:API extensions: `Extension.make` declares an extension's
+ * namespaced members and query parameters, which resources
+ * (`Resource.make`'s `extensions`), documents (`Document.extend`) and queries
+ * (`Query.extend`) then carry.
+ *
+ * @since 0.34.0
+ */
+export * as Extension from "./Extension.js";
+
+/**
  * The `filter` query family: the operator vocabulary (`Filter.Operator`,
  * `Filter.Op`, `Filter.isOperator`), the per-attribute declaration
  * (`Filter.able`), the filter AST (`Filter.Ast` and its constructors), its

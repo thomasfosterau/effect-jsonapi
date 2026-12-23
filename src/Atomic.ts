@@ -93,6 +93,7 @@ import type {
 import {
   createAttributeFields,
   declaredAttributes,
+  extensionMembers,
   memberNames,
   Ref,
   updateAttributeFields,
@@ -438,9 +439,17 @@ export interface AddOperation<
   readonly meta: Schema.optionalKey<typeof AnyMeta>;
 }> {}
 
+// The members a resource's extensions put on its resource object: the ones
+// named with a namespace.
+type ExtensionFields<Res extends Any> = {
+  readonly [
+    K in keyof Res["fields"] as K extends `${string}:${string}` ? K : never
+  ]: Res["fields"][K];
+};
+
 /**
  * The fields of an `add` operation's `data`: `type`, `lid`, `attributes` and
- * `relationships`, and an `id` decoded with the resource's `Id` when
+ * `relationships`, the members of the resource's extensions, and an `id` decoded with the resource's `Id` when
  * `ClientId` accepts a client-generated one.
  *
  * @since 0.25.0
@@ -457,11 +466,12 @@ export type AddDataFields<
     DeclaredAttributesOf<Res>
   >;
   readonly relationships: AddRelationshipsMember<Res["relationships"]>;
-} & ([ClientId] extends [ClientIdPresence]
-  ? {
-      readonly id: ClientId extends "required" ? Res["Id"] : Schema.optionalKey<Res["Id"]>;
-    }
-  : unknown) extends infer F extends Schema.Struct.Fields
+} & ExtensionFields<Res> &
+  ([ClientId] extends [ClientIdPresence]
+    ? {
+        readonly id: ClientId extends "required" ? Res["Id"] : Schema.optionalKey<Res["Id"]>;
+      }
+    : unknown) extends infer F extends Schema.Struct.Fields
   ? { readonly [K in keyof F]: F[K] }
   : never;
 
@@ -519,6 +529,7 @@ export function AddOperation(
       cap,
     ),
     relationships: required ? struct : Schema.optionalKey(struct),
+    ...extensionMembers(resource),
   };
   const clientId = options?.clientId ?? resource.clientId ?? false;
   return Schema.Struct({
@@ -550,23 +561,25 @@ export function AddOperation(
 export interface UpdateOperation<Res extends Any> extends Schema.Struct<{
   readonly op: Schema.tag<"update">;
   readonly ref: Schema.optionalKey<ResourceRef<Res>>;
-  readonly data: Schema.Struct<{
-    readonly type: Schema.tag<Res["type"]>;
-    readonly id: Schema.optionalKey<Res["Id"]>;
-    readonly lid: Schema.optionalKey<Schema.String>;
-    readonly attributes: Schema.optionalKey<
-      WireStruct<
-        Schema.Struct<UpdateAttributes<DeclaredAttributesOf<Res>>>,
-        DeclaredAttributesOf<Res>
-      >
-    >;
-    readonly relationships: Schema.optionalKey<
-      WireStruct<
-        Schema.Struct<AsFields<UpdateRelationshipFields<Res["relationships"]>>>,
-        Res["relationships"]
-      >
-    >;
-  }>;
+  readonly data: Schema.Struct<
+    {
+      readonly type: Schema.tag<Res["type"]>;
+      readonly id: Schema.optionalKey<Res["Id"]>;
+      readonly lid: Schema.optionalKey<Schema.String>;
+      readonly attributes: Schema.optionalKey<
+        WireStruct<
+          Schema.Struct<UpdateAttributes<DeclaredAttributesOf<Res>>>,
+          DeclaredAttributesOf<Res>
+        >
+      >;
+      readonly relationships: Schema.optionalKey<
+        WireStruct<
+          Schema.Struct<AsFields<UpdateRelationshipFields<Res["relationships"]>>>,
+          Res["relationships"]
+        >
+      >;
+    } & ExtensionFields<Res>
+  >;
   readonly meta: Schema.optionalKey<typeof AnyMeta>;
 }> {}
 
@@ -593,6 +606,7 @@ export function UpdateOperation(resource: Any): Schema.Top {
         wireStruct(updateAttributeFields(declaredAttributes(resource)), memberNames(resource), cap),
       ),
       relationships: Schema.optionalKey(updateRelationshipFields(resource, cap)),
+      ...extensionMembers(resource),
     }),
     meta: Schema.optionalKey(AnyMeta),
   });

@@ -1727,6 +1727,10 @@ export function schemaFor<D extends Descriptor>(descriptor: D): SchemaFor<D>;
 // Erased: the schema is the one `SchemaFor` selects by the descriptor's
 // linkage.
 export function schemaFor(descriptor: Descriptor): Schema.Top {
+  return relationshipObject(descriptor);
+}
+
+const relationshipObject = (descriptor: Descriptor): Schema.Struct<Schema.Struct.Fields> => {
   if (descriptor.linkage === "never") return makePaginatedSchema(descriptor);
   const data = dataSchema(descriptor);
   return Schema.Struct({
@@ -1736,7 +1740,7 @@ export function schemaFor(descriptor: Descriptor): Schema.Top {
     ),
     meta: Schema.optionalKey(metaOf(descriptor)),
   });
-}
+};
 
 /**
  * Creates the schema a create or update payload reads a relationship with
@@ -1748,12 +1752,15 @@ export function schemaFor(descriptor: Descriptor): Schema.Top {
 export function writeSchemaFor<D extends Descriptor>(descriptor: D): WriteSchemaFor<D>;
 // Erased: the struct is the one `WriteSchemaFor` spells.
 export function writeSchemaFor(descriptor: Descriptor): Schema.Top {
-  return Schema.Struct({
+  return writeObject(descriptor);
+}
+
+const writeObject = (descriptor: Descriptor): Schema.Struct<Schema.Struct.Fields> =>
+  Schema.Struct({
     data: dataSchema(descriptor),
     links: Schema.optionalKey(RelationshipLinks),
     meta: Schema.optionalKey(metaOf(descriptor)),
   });
-}
 
 /**
  * Maps a record of relationship descriptors to their wire schemas.
@@ -1813,9 +1820,41 @@ export function makeRelationshipFields<Rels extends Relationships>(
 ): RelationshipFields<Rels>;
 // Erased over the relationship keys, which the overload maps.
 export function makeRelationshipFields(rels: Relationships): R.ReadonlyRecord<string, Schema.Top> {
-  return R.map(rels, (descriptor) =>
-    descriptor.linkage === "always" || descriptor.linkage === "never"
-      ? schemaFor(descriptor)
-      : Schema.optionalKey(schemaFor(descriptor)),
-  );
+  return extendedFields(rels, {});
 }
+
+// A relationship object's schema with an extension's members added.
+const withMembers = (
+  schema: Schema.Struct<Schema.Struct.Fields>,
+  members: Schema.Struct.Fields,
+): Schema.Top =>
+  R.isEmptyReadonlyRecord(members)
+    ? schema
+    : schema.mapFields((fields) => ({ ...fields, ...members }));
+
+/**
+ * {@link makeRelationshipFields} with an extension's relationship members on
+ * every relationship object.
+ *
+ * @internal
+ */
+export const extendedFields = (
+  rels: Relationships,
+  members: Schema.Struct.Fields,
+): R.ReadonlyRecord<string, Schema.Top> =>
+  R.map(rels, (descriptor) => {
+    const schema = withMembers(relationshipObject(descriptor), members);
+    return descriptor.linkage === "always" || descriptor.linkage === "never"
+      ? schema
+      : Schema.optionalKey(schema);
+  });
+
+/**
+ * {@link writeSchemaFor} with an extension's relationship members added.
+ *
+ * @internal
+ */
+export const extendedWriteSchema = (
+  descriptor: Descriptor,
+  members: Schema.Struct.Fields,
+): Schema.Top => withMembers(writeObject(descriptor), members);

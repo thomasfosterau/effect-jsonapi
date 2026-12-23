@@ -75,6 +75,21 @@ export const mediaTypeWith = (
   profiles?: ReadonlyArray<string>,
 ): string => [MEDIA_TYPE, ...uriList("ext", extensions), ...uriList("profile", profiles)].join(";");
 
+/**
+ * The `Accept` value that asks for `extensions` where the endpoint answering
+ * supports them all, and for the plain document from one that doesn't: a
+ * redirect can lead to an endpoint that supports fewer than the one called.
+ *
+ * @internal
+ */
+export const acceptPreferring = (
+  extensions: ReadonlyArray<string>,
+  always: ReadonlyArray<string> = [],
+): string =>
+  Arr.isReadonlyArrayEmpty(extensions)
+    ? mediaTypeWith(always)
+    : `${mediaTypeWith([...always, ...extensions])}, ${mediaTypeWith(always)};q=0.9`;
+
 // One media type parameter carrying a space-separated, double-quoted URI
 // list, or none for an absent or empty list.
 const uriList = (name: string, uris?: ReadonlyArray<string>): ReadonlyArray<string> =>

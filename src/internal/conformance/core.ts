@@ -47,6 +47,8 @@ import {
   isRecord,
   linkageOf,
 } from "../linkage.js";
+import { declaredExtensions } from "../appliedExtensions.js";
+import type { Declared as DeclaredExtension } from "../extensionMembers.js";
 import { ATOMIC_EXTENSION_URI, MEDIA_TYPE } from "../media.js";
 import { Operation } from "../operation.js";
 import { definedMember, someMember } from "../members.js";
@@ -383,6 +385,8 @@ export interface Discovered {
    * `get` declared with a `completion`.
    */
   readonly asynchronous: Option.Option<Asynchronous>;
+  /** The extensions whose members or parameters the endpoint declares. */
+  readonly extensions: ReadonlyArray<DeclaredExtension>;
 }
 
 /** How an endpoint declares `If-Match`. @internal */
@@ -692,6 +696,7 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
               EffectContext.getOption(endpoint.annotations, Accepts),
               () => EffectContext.getOption(endpoint.annotations, Completes),
             ),
+            extensions: declaredExtensions(endpoint),
             idempotencyKey: idempotencyKeyOf(Option.fromUndefinedOr(endpoint.headers)),
           };
         }),

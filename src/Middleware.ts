@@ -121,6 +121,7 @@ import type { ErrorSource } from "./Document.js";
 import { declaredNames, declaresName } from "./internal/declaredQuery.js";
 import { indexErrorMeta } from "./internal/errorMeta.js";
 import {
+  baseMediaType,
   MEDIA_TYPE,
   parametersAreAcceptable,
   parseMediaType,
@@ -156,7 +157,16 @@ import {
   isFamilyMember,
 } from "./internal/vocabulary.js";
 import { isMemberName } from "./internal/memberName.js";
+import type { Negotiated, Unnegotiated } from "./internal/appliedExtensions.js";
+import {
+  applyExtensions,
+  declaredExtensions,
+  negotiatedExtensions,
+  unnegotiatedMembers,
+  unnegotiatedParameters,
+} from "./internal/appliedExtensions.js";
 import { EndpointExtensions } from "./internal/extensions.js";
+import { isJsonObject } from "./internal/linkage.js";
 import { errorResponse, SERVER_ERROR } from "./ServerErrors.js";
 import { someMember } from "./internal/members.js";
 import {
@@ -246,6 +256,9 @@ export interface NegotiationOptions extends VaryOptions {
    * The JSON:API extension URIs this api supports (e.g.
    * `Atomic.EXTENSION_URI`). Media types carrying `ext` parameters whose URIs
    * are not all supported are rejected (415 / 406), per the spec.
+   *
+   * An `Extension.make` extension needs no entry: each endpoint whose schemas
+   * carry its members supports it.
    *
    * Defaults to none.
    */
@@ -1384,6 +1397,10 @@ export class ContentNegotiation extends HttpApiMiddleware.Service<ContentNegotia
  * `HttpApiMiddleware.layerSchemaErrorTransform`, the one
  * `HttpApiMiddleware.layerProblemDetails` builds on for RFC 9457.
  *
+ * On an endpoint that carries an `Extension.make` extension's members, it
+ * also answers 400 to a request that uses one without naming the extension in
+ * `ext`, and sends them only to a request whose `Accept` asks for it.
+ *
  * @since 0.1.0
  * @category services
  */
@@ -1435,15 +1452,15 @@ export const layerContentNegotiation = (
         // Registered before anything can fail, so a 406 / 415, a handler's
         // error and a success all carry it.
         yield* registerVaryAccept(served.varyAccept !== false);
-        // The served extensions, and those the endpoint declares as its own.
-        const own = Context.getOption(endpoint.annotations, EndpointExtensions);
-        const negotiated = Option.match(own, {
-          onNone: () => served,
-          onSome: (extensions) => ({
-            ...served,
-            extensions: Arr.dedupe([...(served.extensions ?? []), ...extensions]),
-          }),
-        });
+        // The served extensions, and those the endpoint declares as its own or
+        // carries the members of.
+        const own = [
+          ...annotatedExtensions(endpoint),
+          ...declaredExtensions(endpoint).map(({ uri }) => uri),
+        ];
+        const negotiated = Arr.isReadonlyArrayEmpty(own)
+          ? served
+          : { ...served, extensions: Arr.dedupe([...(served.extensions ?? []), ...own]) };
         const error = yield* Effect.sync(() => negotiate(request.headers, negotiated)).pipe(
           Effect.tap((error) =>
             Effect.annotateCurrentSpan(
@@ -1464,6 +1481,9 @@ export const layerContentNegotiation = (
       });
     }),
   );
+
+const annotatedExtensions = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<string> =>
+  Option.getOrElse(Context.getOption(endpoint.annotations, EndpointExtensions), () => []);
 
 // The `HttpApiSchemaError` kinds HttpApi raises while encoding the handler's
 // *response* rather than decoding the request: `Body` for the success value,
@@ -1593,6 +1613,60 @@ const mismatchedId = Effect.fnUntraced(function* (endpoint: HttpApiEndpoint.Top)
   return Option.map(
     Option.flatMap(body, (text) => conflictingId(text, pathId.value)),
     (id) => ({ id, path: pathId.value }),
+  );
+});
+
+// The 400 for members or query parameters of an extension the endpoint
+// supports and the request didn't name. Without `ext` they aren't the
+// extension's, so passing them over would drop what the client meant.
+const unnegotiatedResponse = (
+  part: RequestPart,
+  found: ReadonlyArray<Unnegotiated & { readonly source: R.ReadonlyRecord<string, string> }>,
+) =>
+  badRequestResponse(part, {
+    errors: found.map(({ name, source, uri }) => ({
+      status: String(BadRequest.status),
+      code: BadRequest.code,
+      ...someMember("title", BadRequest.title),
+      detail:
+        `"${name}" belongs to the extension ${uri}, which the request does not name in the ` +
+        `"ext" parameter of its ${part === "Query" ? "Accept or Content-Type" : "Content-Type"} header`,
+      source,
+    })),
+  });
+
+const parseBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+
+// What a request uses of its endpoint's extensions without negotiating them.
+const unnegotiatedUse = Effect.fnUntraced(function* (
+  request: HttpServerRequest,
+  negotiated: Negotiated,
+  parameters: ReadonlyArray<string>,
+) {
+  const queried = unnegotiatedParameters(parameters, negotiated);
+  if (Arr.isReadonlyArrayNonEmpty(queried)) {
+    return Option.some(
+      unnegotiatedResponse(
+        "Query",
+        queried.map((use) => ({ ...use, source: { parameter: use.name } })),
+      ),
+    );
+  }
+  const type = baseMediaType(request.headers["content-type"] ?? "");
+  if (type !== MEDIA_TYPE && type !== "application/json") return Option.none();
+  // `text` is cached on the request, so the payload decode reads it again.
+  const body = yield* Effect.option(request.text);
+  const members = body.pipe(
+    Option.flatMap(parseBody),
+    Option.filter(isJsonObject),
+    Option.map((document) => unnegotiatedMembers(document, negotiated)),
+    Option.filter(Arr.isReadonlyArrayNonEmpty),
+  );
+  return Option.map(members, (found) =>
+    unnegotiatedResponse(
+      "Payload",
+      found.map((use) => ({ ...use, source: { pointer: use.pointer } })),
+    ),
   );
 });
 
@@ -2019,6 +2093,7 @@ export const layerSchemaErrors = (options?: SchemaErrorsOptions): Layer.Layer<Sc
           schemaErrorsMiddleware(
             {
               allowedQueryParameters: Option.getOrElse(explicit, () => allowedBaseNames(config)),
+              extensions: config.extensions,
               unknownQueryParameters:
                 options?.unknownQueryParameters ?? config.unknownQueryParameters,
               checkLinkage: options?.checkLinkage ?? config.checkLinkage,
@@ -2039,6 +2114,7 @@ export const layerSchemaErrors = (options?: SchemaErrorsOptions): Layer.Layer<Sc
 // The policies `layerSchemaErrors` resolved from its options and
 // `JsonApiConfig`.
 interface SchemaErrorsPolicy {
+  readonly extensions: ReadonlyArray<string>;
   readonly allowedQueryParameters: ReadonlyArray<string>;
   readonly unknownQueryParameters: UnknownQueryParameters;
   readonly checkLinkage: boolean;
@@ -2124,6 +2200,7 @@ const schemaErrorsMiddleware = (
   return Effect.fnUntraced(function* (requested, { endpoint, group }) {
     const {
       allowedQueryParameters,
+      extensions,
       unknownQueryParameters,
       checkLinkage,
       varyAccept,
@@ -2152,9 +2229,18 @@ const schemaErrorsMiddleware = (
       );
       if (Option.isSome(rejected)) return yield* badRequestResponse("Query", rejected.value);
     }
+    const request = yield* HttpServerRequest;
+    const own = declaredExtensions(endpoint);
+    const negotiated = negotiatedExtensions(own, request.headers, [
+      ...extensions,
+      ...annotatedExtensions(endpoint),
+    ]);
+    if (Arr.isReadonlyArrayNonEmpty(own)) {
+      const unnegotiated = yield* unnegotiatedUse(request, negotiated, R.keys(received));
+      if (Option.isSome(unnegotiated)) return yield* unnegotiated.value;
+    }
     const mismatched = yield* mismatchedId(endpoint);
     if (Option.isSome(mismatched)) return yield* idConflictResponse(mismatched.value);
-    const request = yield* HttpServerRequest;
     const conditional = Context.getOption(endpoint.annotations, ConditionalAnnotation);
     const refused = writePreconditionRefusal(request, conditional, conditionalRequests);
     if (Option.isSome(refused)) return yield* Effect.succeed(refused.value);
@@ -2165,7 +2251,7 @@ const schemaErrorsMiddleware = (
       Effect.flatMap(httpEffect, (response) =>
         Effect.flatMap(checkEncoded(response, fields, sparseFieldsets, checkLinkage), (checked) =>
           conditionalResponse(
-            checked,
+            applyExtensions(checked, negotiated),
             request,
             endpoint,
             params,
