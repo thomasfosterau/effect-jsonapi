@@ -290,7 +290,8 @@ describe("serving linkage only when included", () => {
     const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
     onTestFinished(() => dispose());
     const response = await handler(new Request(url, { headers: { accept: MEDIA_TYPE } }));
-    return { status: response.status, body: (await response.json()) as unknown };
+    const body: unknown = await response.json();
+    return { status: response.status, body };
   };
 
   it("sends `data` for an included path and leaves it out otherwise", async () => {

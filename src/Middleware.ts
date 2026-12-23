@@ -1859,7 +1859,7 @@ const versionValidator = (
   const document = encodedDocument(response, () => true);
   if (Option.isNone(document)) return Effect.succeedNone;
   const data = document.value["data"];
-  if (!P.isObject(data) || Array.isArray(data)) return Effect.succeedNone;
+  if (data === undefined || !isJsonObject(data)) return Effect.succeedNone;
   const primary = Version.fromWire(declaration.resource, data);
   if (Option.isNone(primary)) return Effect.succeedNone;
   const counts = countsOf(data, counted);

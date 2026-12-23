@@ -20,6 +20,7 @@ import type * as Query from "./Query.js";
 import { Page as QueryPage } from "./Query.js";
 import type * as Sort from "./Sort.js";
 import * as internal from "./internal/pagination.js";
+import type { NoMembers } from "./Document.js";
 
 /**
  * The key that marks a value as a {@link Strategy}.
@@ -312,7 +313,7 @@ export interface OffsetPage {
  * @since 0.25.0
  * @category constructors
  */
-export const offset = <const O extends Query.OffsetPageOptions = Record<never, never>>(
+export const offset = <const O extends Query.OffsetPageOptions = NoMembers>(
   options?: O,
 ): Strategy<Query.OffsetPageFields<O>, OffsetPage, Total> => {
   const fields = QueryPage.offset(options);
@@ -320,7 +321,7 @@ export const offset = <const O extends Query.OffsetPageOptions = Record<never, n
     name: "offset",
     fields,
     resolve: (request) => {
-      const page = (request.page ?? {}) as { readonly offset?: number; readonly limit?: number };
+      const page: { readonly offset?: number; readonly limit?: number } = request.page ?? {};
       return Effect.succeed({
         offset: page.offset ?? options?.defaultOffset ?? 0,
         limit: Option.orElse(Option.fromUndefinedOr(page.limit ?? options?.defaultLimit), () =>
@@ -377,7 +378,7 @@ export interface NumberPage {
  * @since 0.25.0
  * @category constructors
  */
-export const number = <const O extends Query.NumberPageOptions = Record<never, never>>(
+export const number = <const O extends Query.NumberPageOptions = NoMembers>(
   options?: O,
 ): Strategy<Query.NumberPageFields<O>, NumberPage, Total> => {
   const fields = QueryPage.number(options);
@@ -385,7 +386,7 @@ export const number = <const O extends Query.NumberPageOptions = Record<never, n
     name: "number",
     fields,
     resolve: (request) => {
-      const page = (request.page ?? {}) as { readonly number?: number; readonly size?: number };
+      const page: { readonly number?: number; readonly size?: number } = request.page ?? {};
       return Effect.succeed({
         number: page.number ?? options?.defaultNumber ?? 1,
         size: Option.orElse(Option.fromUndefinedOr(page.size ?? options?.defaultSize), () =>

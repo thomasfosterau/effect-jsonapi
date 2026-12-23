@@ -29,6 +29,18 @@ import type * as Types from "effect/Types";
 import type * as Extension from "./Extension.js";
 import { document, linkageDocument, named } from "./internal/components.js";
 
+/**
+ * An object type with no members: what a type parameter defaults to when the
+ * fields or options it holds are left out. You'll see it in inferred types and
+ * rarely need to write it.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+// A mapped type, not an interface: `Schema.Struct.Fields` has an index
+// signature, which an interface is never assignable to.
+export type NoMembers = { readonly [K in never]: K };
+
 // ---------------------------------------------------------------------------
 // Meta
 // ---------------------------------------------------------------------------

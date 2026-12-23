@@ -36,6 +36,7 @@ import {
   nullOperator,
   operators,
   textOperators,
+  isOneOf,
 } from "./operators.js";
 import { render } from "./json.js";
 
@@ -221,14 +222,10 @@ const MALFORMED_KEY =
   "Malformed filter key; expected filter[field], filter[field][operator], filter[id][group][member] or filter[id][condition][member]";
 
 const allOperators: ReadonlyArray<string> = operators;
-const isListOperator = (operator: string): boolean =>
-  (listOperators as ReadonlyArray<string>).includes(operator);
-const isCompareOperator = (operator: string): operator is (typeof compareOperators)[number] =>
-  (compareOperators as ReadonlyArray<string>).includes(operator);
-const isTextOperator = (operator: string): operator is (typeof textOperators)[number] =>
-  (textOperators as ReadonlyArray<string>).includes(operator);
-const isConjunction = (value: string): value is (typeof conjunctions)[number] =>
-  (conjunctions as ReadonlyArray<string>).includes(value);
+const isListOperator = isOneOf(listOperators);
+const isCompareOperator = isOneOf(compareOperators);
+const isTextOperator = isOneOf(textOperators);
+const isConjunction = isOneOf(conjunctions);
 
 // The `filter[...]` positions that admit a comma list: the shorthand field
 // key, `field][operator]`, and a condition's `value` member — where a
@@ -292,10 +289,7 @@ const literalNode = (
  * dialect rejects with the same messages.
  */
 export const dialectContext = (fields: FieldCodecs): DialectContext => {
-  const customs = Arr.flatMap(
-    R.values(fields as R.ReadonlyRecord<string, FieldCodec>),
-    (codec) => codec.custom ?? [],
-  );
+  const customs = Arr.flatMap(R.values<string, FieldCodec>(fields), (codec) => codec.custom ?? []);
   const known = Arr.dedupe([...allOperators, ...Arr.map(customs, (custom) => custom.name)]);
   const isOperator = (operator: string): boolean => known.includes(operator);
   const isList = (field: string, operator: string): boolean => {
@@ -923,9 +917,9 @@ export const prepare = (
       };
     }),
     // An untyped caller can still hand over a node outside the union.
-    Match.orElse((): never => {
+    Match.orElse((other: { readonly _tag?: unknown }): never => {
       throw new InvalidFilter({
-        message: `Unknown filter node ${render((node as { readonly _tag?: unknown })._tag)}`,
+        message: `Unknown filter node ${render(other._tag)}`,
       });
     }),
   );

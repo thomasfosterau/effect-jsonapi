@@ -75,3 +75,9 @@ export const resolveOperators = <const L extends ReadonlyArray<string>>(
   });
   return operators;
 };
+
+/** The guard for a string being one of `values`. */
+export const isOneOf =
+  <const A extends string>(values: ReadonlyArray<A>) =>
+  (value: string): value is A =>
+    values.some((one) => one === value);

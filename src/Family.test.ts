@@ -237,9 +237,8 @@ describe("Resource.family (no-base form)", () => {
     const Late = Resource("late", { attributes: { z: Schema.String } });
     // The shared relationship resolves on access.
     expect(R.keys(fam.relationships)).toContain("target");
-    expect(
-      (fam.relationships as { readonly target: Relationship.One<typeof Late> }).target.ref().type,
-    ).toBe("late");
+    const { target }: { readonly target: Relationship.One<typeof Late> } = fam.relationships;
+    expect(target.ref().type).toBe("late");
   });
 });
 

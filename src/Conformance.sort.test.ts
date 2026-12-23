@@ -69,12 +69,20 @@ const TASKS: ReadonlyArray<Wire> = [
   { type: "tasks", id: "4", attributes: { title: "B", rank: 2 } },
 ];
 
+const isWire = Schema.is(
+  Schema.Struct({
+    type: Schema.Literal("tasks"),
+    id: Schema.String,
+    attributes: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+);
+
 type Scalar = string | number | boolean;
 
 /** An attribute's value; `Option.none()` is NULL, a wire `null` or an absent member alike. */
 type Value = Option.Option<Scalar>;
 
-const valueOf = <A>(task: A, field: string): Value => {
+const valueOf = (task: Wire, field: string): Value => {
   const value =
     P.hasProperty(task, "attributes") && P.hasProperty(task.attributes, field)
       ? task.attributes[field]
@@ -357,7 +365,7 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
         const answer = serve(profileSorter)(path);
         if (!path.includes("sort=-")) return answer;
         assert(P.hasProperty(answer.body, "data") && Arr.isArray(answer.body.data));
-        const data = answer.body.data;
+        const data = answer.body.data.filter(isWire);
         return {
           ...answer,
           body: {

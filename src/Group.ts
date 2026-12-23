@@ -43,7 +43,7 @@ import * as Arr from "effect/Array";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
-import { AnyMeta, JsonApiObject } from "./Document.js";
+import { AnyMeta, JsonApiObject, type NoMembers } from "./Document.js";
 import { declarationError } from "./internal/errors.js";
 import { atomicMembers } from "./internal/atomicExtension.js";
 import { named } from "./internal/components.js";
@@ -217,7 +217,7 @@ export const resource = <
   const Endpoints extends Endpoint.EndpointsOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>,
     Meta
-  > = Record<never, never>,
+  > = NoMembers,
   const RelationshipsOpt extends Endpoint.RelationshipsOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>
   > = true,
@@ -234,8 +234,8 @@ export const resource = <
   const GIdem extends Idempotency.Option = false,
   const GRelInclude extends Endpoint.ResourceRelationshipIncludeOption = false,
   const GRelFields extends boolean = false,
-  const GParams extends Schema.Struct.Fields = Record<never, never>,
-  const GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  const GParams extends Schema.Struct.Fields = NoMembers,
+  const GHeaders extends Schema.Struct.Fields = NoMembers,
   ResClientId extends false | ClientIdPresence = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
@@ -830,8 +830,8 @@ export function operations<
     ResourcesOf<CorrespondenceOf<Groups[number]>>,
     DocMeta
   >,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   groups: Groups,
   options?: Endpoint.OperationsOptions<Name, Path, Errors, DocMeta, Idem, Success, Params, Headers>,

@@ -34,6 +34,7 @@ import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Resource from "./Resource.js";
+import type { NoMembers } from "./Document.js";
 
 // ---------------------------------------------------------------------------
 // Pagination
@@ -411,7 +412,7 @@ export type ListInputBaseFields = DefaultedPagination & typeof sortField;
  * @since 0.16.0
  * @category constructors
  */
-export function listInput<const Fields extends Schema.Struct.Fields = Record<never, never>>(
+export function listInput<const Fields extends Schema.Struct.Fields = NoMembers>(
   options: PaginationOptions,
   extraFields?: Fields,
 ): Schema.Struct<MergedFields<ListInputBaseFields, Fields>>;

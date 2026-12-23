@@ -598,13 +598,11 @@ describe("root entry point", { timeout: LOAD_TIMEOUT }, () => {
   });
 
   it("exposes the same module objects the subpath does", async () => {
-    const index = await import("@thomasfosterau/effect-jsonapi");
+    const index: R.ReadonlyRecord<string, unknown> = await import("@thomasfosterau/effect-jsonapi");
     const schema = await import("@thomasfosterau/effect-jsonapi/schema");
     // Not a second API: same modules, fewer of them.
     Arr.forEach(R.keys(schema), (name) => {
-      expect(index[name as keyof typeof index], `${name} differs between entry points`).toBe(
-        schema[name],
-      );
+      expect(index[name], `${name} differs between entry points`).toBe(schema[name]);
     });
   });
 });

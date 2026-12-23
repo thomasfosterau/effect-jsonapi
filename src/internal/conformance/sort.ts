@@ -75,6 +75,7 @@ import {
   type Target,
   unanswered,
 } from "./crawl.js";
+import type { NoMembers } from "../../Document.js";
 
 const REFERENCE = "https://jsonapi.org/format/1.1/#fetching-sorting";
 
@@ -383,7 +384,7 @@ const outOfOrder = (
 /** What one candidate's sorted requests decided. */
 type Decision = Data.TaggedEnum<{
   Decided: { readonly findings: ReadonlyArray<Finding>; readonly sawNull: boolean };
-  Refused: Record<never, never>;
+  Refused: NoMembers;
   Undecided: { readonly why: string };
 }>;
 

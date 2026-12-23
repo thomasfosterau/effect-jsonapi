@@ -47,8 +47,8 @@ describe("pathToJsonPointer", () => {
 });
 
 /** Decode through a schema and return the raised issue tree. */
-const issueFor = <S extends Schema.Codec<unknown, unknown>>(
-  schema: S,
+const issueFor = (
+  schema: Schema.Codec<unknown, unknown>,
   input: Schema.Json,
   options?: { readonly errors: "first" | "all" },
 ): SchemaIssue.Issue => {
@@ -56,7 +56,8 @@ const issueFor = <S extends Schema.Codec<unknown, unknown>>(
   assert(Exit.isFailure(exit), "expected schema to fail");
   const error = Cause.findErrorOption(exit.cause);
   assert(Option.isSome(error), "Cause has no failure");
-  return (error.value as { readonly issue: SchemaIssue.Issue }).issue;
+  const { issue }: { readonly issue: SchemaIssue.Issue } = error.value;
+  return issue;
 };
 
 describe("schemaIssueToErrors", () => {

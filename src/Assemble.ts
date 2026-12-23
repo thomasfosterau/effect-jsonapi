@@ -779,9 +779,8 @@ const isWireLeaf = <A>(value: A): value is A & WireValue =>
   P.isSymbol(value) ||
   P.isFunction(value);
 
-// Generic, not `unknown`: the walk is parametric in what it is handed — any
-// member of a structurally-open resource — and decodes nothing.
-const toWireValue = <A>(value: A): WireValue => {
+// Any member of a structurally-open resource: the walk decodes nothing.
+const toWireValue = (value: ResourceLike["attributes"][string]): WireValue => {
   if (value instanceof Date) return value.toISOString();
   if (value instanceof URL) return value.href;
   if (Array.isArray(value)) {
@@ -848,7 +847,7 @@ export function toWireSafeResource(resource: ResourceLike): WireValue {
  * emits came in as a `ResourceLike`, but a registry loader's may omit
  * `attributes`, which the hook then sees as empty.
  */
-const resourceLike = <A extends Handlers.ResourceIdentifierValue>(resource: A): ResourceLike =>
+const resourceLike = (resource: Handlers.ResourceIdentifierValue): ResourceLike =>
   hasAttributes(resource) ? resource : { ...resource, attributes: {} };
 
 const hasAttributes = <A>(
@@ -1490,11 +1489,7 @@ export function relationship(
  * @since 0.16.0 (`input.query` since 0.21.0, `input.linkTotal` and `input.lastUnknown` since 0.22.0)
  * @category constructors
  */
-export const edgePage = <
-  Res extends ResourceLike,
-  V = undefined,
-  Total extends string = "totalCount",
->(
+export const edgePage = <Res extends ResourceLike, Total extends string = "totalCount">(
   segment: string,
   page: { readonly items: ReadonlyArray<Res>; readonly totalCount: number },
   input: {
@@ -1506,7 +1501,7 @@ export const edgePage = <
     readonly totalCountName?: Total;
   },
   base: string,
-  viewer?: V,
+  viewer?: Options<unknown, Handlers.IncludeTargets>["viewer"],
 ): Effect.Effect<CollectionDocument<Res, ResourceLike, Total>> =>
   // No `include` is passed, so the walk's validation can't fail: the error
   // channel really is empty.

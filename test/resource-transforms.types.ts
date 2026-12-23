@@ -16,6 +16,7 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Handlers, Query, Relationship, Resource } from "@thomasfosterau/effect-jsonapi";
+import type { NoMembers } from "../src/Document.js";
 
 // Asserts that a value is assignable to `Expected`.
 const assertType = <Expected>(_value: Expected): void => {};
@@ -115,7 +116,7 @@ assertType<string>(withAuthor.data.attributes.body);
 // ---------------------------------------------------------------------------
 
 const none = Handlers.data(article, { onResource: Handlers.project({ articles: [] }) });
-const noneAttributes: Equals<(typeof none)["data"]["attributes"], Record<never, never>> = true;
+const noneAttributes: Equals<(typeof none)["data"]["attributes"], NoMembers> = true;
 // rejects: `title` was projected off with every other attribute
 assertType<string>(none.data.attributes.title);
 // …and no relationship either: `relationships` is omitted, as at runtime.

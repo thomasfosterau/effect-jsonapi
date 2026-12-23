@@ -37,8 +37,8 @@ export const CommaSeparated = <S extends Schema.Top>(item: S): CommaSeparated<S>
     Schema.decodeTo(
       Schema.Array(item),
       SchemaTransformation.transform<ReadonlyArray<S["Encoded"]>, string>({
-        decode: (value) =>
-          value.split(",").filter((segment) => segment !== "") as ReadonlyArray<S["Encoded"]>,
+        decode: (value): ReadonlyArray<S["Encoded"]> =>
+          value.split(",").filter((segment) => segment !== ""),
         encode: (items) => items.map(String).join(","),
       }),
     ),
@@ -169,7 +169,7 @@ export const Sort = <const Field extends string>(
         "This endpoint supports no sortable fields.",
       ),
     ),
-    direction: Schema.Literals(["asc", "desc"] as ["asc", "desc"]),
+    direction: Schema.Literals<["asc", "desc"]>(["asc", "desc"]),
   });
   type Encoded = ReadonlyArray<typeof item.Encoded>;
   return Schema.String.pipe(

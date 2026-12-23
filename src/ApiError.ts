@@ -41,7 +41,7 @@ import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { ErrorDocument, ErrorLinks, ErrorObject } from "./Document.js";
+import { ErrorDocument, ErrorLinks, ErrorObject, type NoMembers } from "./Document.js";
 import type { ErrorSource } from "./Document.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 import { definedMember, someMember } from "./internal/members.js";
@@ -431,7 +431,7 @@ const wireStruct = (options: {
  */
 export const make =
   <Self = never>(identifier?: string) =>
-  <const Tag extends string, const Fields extends Schema.Struct.Fields = Record<never, never>>(
+  <const Tag extends string, const Fields extends Schema.Struct.Fields = NoMembers>(
     tag: Tag,
     config: Config<Fields>,
   ): ApiErrorClass<Self, Tag, Fields> =>

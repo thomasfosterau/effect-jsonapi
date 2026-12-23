@@ -220,8 +220,7 @@ const targets = {
 const seeded = () =>
   makeOps([person(ids(1), "Alpha"), person(ids(2), "Beta"), person(ids(3), "Gamma")]);
 
-// SAFETY: the stub ops read the same members the family's list query decodes.
-const listQuery = peopleListQuery as ResourceHandlers.ListQuery<ListInput>;
+const listQuery: ResourceHandlers.ListQuery<ListInput> = peopleListQuery;
 
 const handlersFor = (
   ops: ReturnType<typeof makeOps>["ops"],
