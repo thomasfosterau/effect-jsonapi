@@ -71,6 +71,15 @@ import {
   defaultMaxUndeclaredMemberErrors,
   validateMaxUndeclaredMemberErrors,
 } from "./internal/schemaExt.js";
+import type { ComponentOption } from "./internal/components.js";
+import {
+  componentAnnotations,
+  expectedTypes,
+  identifierOf,
+  named,
+  suffixed,
+} from "./internal/components.js";
+import { componentName } from "./internal/words.js";
 import * as Relationship from "./Relationship.js";
 import type { RelationshipFields, Relationships, WriteSchemaFor } from "./Relationship.js";
 import * as Sort from "./Sort.js";
@@ -89,6 +98,9 @@ const versionMember = (version: Option.Option<VersionDeclaration>) =>
     onNone: () => ({}),
     onSome: (declaration) => ({ version: declaration }),
   });
+
+const openApiMember = (openApi: Option.Option<ComponentOption>) =>
+  Option.match(openApi, { onNone: () => ({}), onSome: (value) => ({ openApi: value }) });
 
 // The relationship descriptor types (`Descriptor`, `Relationships`,
 // `RelationshipSchemas`) are part of the public API under the `Relationship`
@@ -3490,7 +3502,8 @@ interface Definition {
   readonly relationships: Relationships;
   readonly meta: Schema.Top;
   readonly version?: VersionDeclaration;
-  readonly annotations: Option.Option<Schema.Annotations.Annotations>;
+  readonly annotations: Schema.Annotations.Annotations;
+  readonly openApi: Option.Option<ComponentOption>;
   readonly maxUndeclaredMemberErrors: number;
   readonly clientId: false | ClientIdPresence;
   readonly memberNames: R.ReadonlyRecord<string, string>;
@@ -3767,6 +3780,27 @@ export function make<
      * @since 0.29.0
      */
     readonly clientId?: ClientId;
+    /**
+     * What this resource is, in a sentence: the `description` of its schema in
+     * a generated OpenAPI document. The same as a `description` in
+     * `annotations`, so {@link extend} inherits it.
+     *
+     * @since 0.34.0
+     */
+    readonly description?: string;
+    /**
+     * How a generated OpenAPI document names this resource's schemas under
+     * `components.schemas`. They are named after its type, singular and in
+     * PascalCase: `articles` gives `Article`, `ArticleIdentifier`,
+     * `ArticleRelationships`, `ArticleCreatePayload`, `ArticleUpdatePayload`,
+     * `ArticleDocument` and `ArticleCollectionDocument`. Pass `{ name }` where
+     * that name is wrong or already taken, or `false` to write the schemas
+     * inline. {@link extend} does not inherit it. Decoding, encoding and
+     * error messages don't change.
+     *
+     * @since 0.34.0
+     */
+    readonly openApi?: false | { readonly name?: string };
   },
 ): Resource<
   Type,
@@ -3796,7 +3830,23 @@ interface ErasedDeclaration {
   readonly undeclaredMembers?: UndeclaredMembers;
   readonly version?: VersionDeclaration;
   readonly clientId?: false | ClientIdPresence;
+  readonly description?: string;
+  readonly openApi?: ComponentOption;
 }
+
+// The name a resource's OpenAPI component takes: `openApi.name`, a declared
+// `identifier`, or the one its type gives.
+const resourceComponent = (
+  type: string,
+  annotations: Schema.Annotations.Annotations,
+  openApi: ComponentOption = {},
+): Option.Option<string> =>
+  openApi === false
+    ? Option.none()
+    : Option.fromUndefinedOr(openApi.name ?? annotations.identifier).pipe(
+        Option.filter(P.isString),
+        Option.orElse(() => componentName(type)),
+      );
 
 // `make` with the members' wire names resolved from `memberNames` (code names
 // as keys), shared by `extend` and `annotate`, which pass the record they
@@ -3820,6 +3870,8 @@ function makeNamed<
     readonly undeclaredMembers?: UndeclaredMembers;
     readonly version?: VersionDeclaration;
     readonly clientId?: ClientId;
+    readonly description?: string;
+    readonly openApi?: ComponentOption;
   },
   memberNames: Option.Option<MemberNames>,
 ): Resource<Type, Attributes, Rels, Meta, IdSchema, ClientId>;
@@ -3850,15 +3902,25 @@ function makeNamed(
   ]);
   const meta = options.meta ?? AnyMeta;
   const id = options.id ?? Id(type);
-  const identifier = Identifier(type, id);
-  const localIdentifier = LocalIdentifier(type);
+  const annotations: Schema.Annotations.Annotations = {
+    ...options.annotations,
+    ...R.getSomes({ description: Option.fromUndefinedOr(options.description) }),
+  };
+  const component = resourceComponent(type, annotations, options.openApi);
+  const identifier = named(Identifier(type, id), suffixed(component, "Identifier"));
+  const localIdentifier = named(LocalIdentifier(type), suffixed(component, "LocalIdentifier"));
   const relationshipSchemas = Relationship.makeRelationshipFields(relationships);
   // The resource object carries the declared attributes minus the input-only
   // ones (`resource: false`); a descriptor that declares nothing anywhere, or
   // declares an input-only attribute filterable / sortable, is refused here.
   validateDescriptors(type, options.attributes);
   const attributes = wireStruct(resourceAttributeFields(options.attributes), wire);
-  const relationshipsStruct = wireStruct(relationshipSchemas, wire);
+  const relationshipsStruct = wireStruct(
+    relationshipSchemas,
+    wire,
+    undefined,
+    R.isEmptyReadonlyRecord(relationships) ? Option.none() : suffixed(component, "Relationships"),
+  );
 
   // Per-attribute projections: each attribute may carry a descriptor (from
   // `attribute` / `readOnlyAttribute`) controlling how it appears in the write
@@ -3901,10 +3963,13 @@ function makeNamed(
   // `extend` inherits them, `annotate` merges into them — so a resource never
   // silently loses its metadata the way a bare `schema.annotate(...)` would
   // lose the resource's own members.
-  const struct =
-    options.annotations === undefined
-      ? Schema.Struct(fields)
-      : Schema.Struct(fields).annotate(options.annotations);
+  // The component name goes over them: `openApi.name` wins, and otherwise a
+  // declared `identifier` is the name.
+  const struct = Schema.Struct(fields).annotate({
+    ...componentAnnotations(component),
+    ...annotations,
+    ...R.getSomes({ identifier: component }),
+  });
 
   // Create payload relationships: `one` required, `optional`/`many` optional,
   // `paginated` excluded. The member itself is required iff a `one` exists.
@@ -3934,7 +3999,7 @@ function makeNamed(
       : Schema.optionalKey(createRelationshipsStruct),
   };
   const clientId = options.clientId ?? false;
-  const createPayload = Schema.Struct({
+  const createEnvelope = Schema.Struct({
     data:
       clientId === false
         ? // A `data.id` is a client-generated id, which this payload does not
@@ -3946,6 +4011,7 @@ function makeNamed(
             id: clientId === "required" ? id : Schema.optionalKey(id),
           }),
   });
+  const createPayload = named(createEnvelope, suffixed(component, "CreatePayload"));
 
   // Update payload relationships: every non-`paginated` relationship, optional.
   const updateRelationshipFields: Record<string, Schema.Top> = {};
@@ -3957,7 +4023,7 @@ function makeNamed(
   // The update payload's attributes are the tri-state `Schema.optional`
   // projection (set / unset / leave-unchanged), with per-attribute descriptors
   // applied (excluded / clearability) — built once as `updateAttributes`.
-  const updatePayload = Schema.Struct({
+  const updateEnvelope = Schema.Struct({
     data: Schema.Struct({
       type: Schema.tag(type),
       id,
@@ -3967,6 +4033,7 @@ function makeNamed(
       ),
     }),
   });
+  const updatePayload = named(updateEnvelope, suffixed(component, "UpdatePayload"));
 
   // Flat ("command-style") projections of the create/update inputs, without the
   // JSON:API `{ data: { type, ... } }` envelope. They mirror the enveloped
@@ -4033,7 +4100,8 @@ function makeNamed(
     relationships,
     meta,
     ...versionMember(Option.fromUndefinedOr(options.version)),
-    annotations: Option.fromUndefinedOr(options.annotations),
+    annotations,
+    openApi: Option.fromUndefinedOr(options.openApi),
     maxUndeclaredMemberErrors,
     clientId,
     memberNames: wire,
@@ -4079,7 +4147,15 @@ function makeNamed(
  * @category accessors
  */
 export const annotations = <Res extends Any>(resource: Res): Schema.Annotations.Annotations => ({
-  ...Schema.resolveAnnotations(resource),
+  ...Option.match(Option.fromUndefinedOr(definitions.get(resource)), {
+    // A family declares none, and any other schema's are its own.
+    onNone: () =>
+      Option.match(asFamily(resource), {
+        onNone: () => Schema.resolveAnnotations(resource),
+        onSome: () => ({}),
+      }),
+    onSome: (definition) => definition.annotations,
+  }),
 });
 
 /**
@@ -4167,9 +4243,10 @@ export function annotate(resource: Any, annotationsToAdd: Schema.Annotations.Ann
       relationships: definition.relationships,
       meta: definition.meta,
       annotations: {
-        ...Option.getOrElse(definition.annotations, (): Schema.Annotations.Annotations => ({})),
+        ...definition.annotations,
         ...annotationsToAdd,
       },
+      ...openApiMember(definition.openApi),
       maxUndeclaredMemberErrors: definition.maxUndeclaredMemberErrors,
       ...versionMember(versionDeclaration(resource)),
       clientId: definition.clientId,
@@ -4293,6 +4370,22 @@ const extendedUndeclaredPolicy = (
   return {
     undeclaredMembers: policy,
     maxUndeclaredMemberErrors: validateMaxUndeclaredMemberErrors(where, cap),
+  };
+};
+
+// What an extension says about itself: resource-level annotations are
+// inherited like attributes and relationships are, the child's own keys
+// winning. An `identifier` names the base's OpenAPI component, so the child
+// gets one of its own.
+const extendedDocumentation = (
+  base: Any,
+  options?: Pick<ErasedDeclaration, "annotations" | "description" | "openApi">,
+) => {
+  const { identifier: _identifier, ...inherited } = annotations(base);
+  return {
+    annotations: { ...inherited, ...options?.annotations },
+    ...R.getSomes({ description: Option.fromUndefinedOr(options?.description) }),
+    ...openApiMember(Option.fromUndefinedOr(options?.openApi)),
   };
 };
 
@@ -4465,6 +4558,21 @@ export function extend<
      * @since 0.29.0
      */
     readonly clientId?: ClientId;
+    /**
+     * What this resource is, exactly as {@link make}'s `description` option.
+     * Defaults to the base's.
+     *
+     * @since 0.34.0
+     */
+    readonly description?: string;
+    /**
+     * How a generated OpenAPI document names this resource's schemas, exactly
+     * as {@link make}'s `openApi` option. Not inherited: defaults to the names
+     * this resource's own type gives.
+     *
+     * @since 0.34.0
+     */
+    readonly openApi?: false | { readonly name?: string };
   },
 ): Resource<
   Type,
@@ -4512,9 +4620,7 @@ export function extend(
     attributes,
     relationships,
     meta: options?.meta ?? base.fields.meta.schema,
-    // Resource-level annotations are inherited like attributes and
-    // relationships are, the child's own keys winning.
-    annotations: { ...Schema.resolveAnnotations(base), ...options?.annotations },
+    ...extendedDocumentation(base, options),
     // Validated here, so a bad value names the call that passed it.
     ...extendedUndeclaredPolicy(`Resource.extend("${type}")`, base, options),
     ...extendedVersionMember(base, options),
@@ -4779,6 +4885,14 @@ const intersectAttributes = (members: ReadonlyArray<Any>): Schema.Struct.Fields 
   return result;
 };
 
+// The types a member's resource objects carry: its own, or a nested family's
+// members'.
+const wireTypes = (member: Any): ReadonlyArray<string> =>
+  Option.match(asFamily(member), {
+    onNone: () => [member.type],
+    onSome: (nested) => nested.members.flatMap(wireTypes),
+  });
+
 /**
  * Whether a value is a {@link Family} (as opposed to a single {@link Resource}
  * or a plain `Schema.Union`).
@@ -4791,6 +4905,8 @@ export const isFamily = (u: unknown): u is AnyFamily =>
   Arr.isArray(u.members) &&
   "relationships" in u &&
   "identifier" in u;
+
+const asFamily = Option.liftPredicate(isFamily);
 
 /**
  * Defines a polymorphic resource **family** — a synthetic supertype over a set
@@ -4856,8 +4972,17 @@ export function family(nameOrBase: string | Any, members: ReadonlyArray<Any>): A
   const name = P.isString(nameOrBase) ? nameOrBase : nameOrBase.type;
   validateMemberName("Resource.family", "name", name);
 
-  const memberUnion = Schema.Union(members);
-  const identifier = Schema.Union(members.map((member) => member.identifier));
+  // Members opted out of naming keep the family inline too.
+  const component = members.every((member) => Option.isSome(identifierOf(member)))
+    ? componentName(name)
+    : Option.none();
+  const expected = expectedTypes(members.flatMap(wireTypes));
+  const memberUnion = named(Schema.Union(members), component, expected);
+  const identifier = named(
+    Schema.Union(members.map((member) => member.identifier)),
+    suffixed(component, "Identifier"),
+    expected,
+  );
   const id = base !== undefined ? base.Id : Schema.Union(members.map((member) => member.Id));
   const attributes =
     base !== undefined ? base.fields.attributes : Schema.Struct(intersectAttributes(members));

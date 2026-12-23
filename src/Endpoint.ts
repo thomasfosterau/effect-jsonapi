@@ -104,7 +104,10 @@ import {
   relationshipSelf,
   resourceSelf,
 } from "./internal/linkRoutes.js";
+import { documented } from "./internal/openApi.js";
 import { AtomicOperation, Operation } from "./internal/operation.js";
+import { identifierOf as identifierOfSchema, linkagePayload } from "./internal/components.js";
+import { indefinite, sentence, singular, spaced } from "./internal/words.js";
 import { PathIdentified, ServedTypes } from "./internal/servedTypes.js";
 import { ContentNegotiation, CreatedLocation, SchemaErrors } from "./Middleware.js";
 import * as Query from "./Query.js";
@@ -145,7 +148,7 @@ import type {
   ToManyName,
   WireNameOf,
 } from "./Resource.js";
-import { clientIdPayload, directTargets, memberNames } from "./Resource.js";
+import { clientIdPayload, directTargets, isFamily, memberNames } from "./Resource.js";
 import { refusingClientId } from "./internal/refusedClientId.js";
 import { definedMember, someMember } from "./internal/members.js";
 import { declarationError } from "./internal/errors.js";
@@ -177,6 +180,20 @@ import {
 // its routes: `Resource.make`'s `memberNames`, or the key itself.
 const wireMember = (resource: Any, name: string): string =>
   Option.getOrElse(R.get(memberNames(resource), name), () => name);
+
+// One `resource`, in a sentence: "an article". Its OpenAPI name says what it is
+// where its type doesn't, so `pulls` named `PullRequest` is "a pull request".
+const oneOf = (resource: Schema.Top & { readonly type: string }): string =>
+  indefinite(
+    Option.match(identifierOfSchema(resource), {
+      onNone: () => singular(resource.type),
+      onSome: spaced,
+    }),
+  );
+
+// Relationship `name` of one `resource`, in a sentence: "the tags of an article".
+const relationshipOf = (resource: Any, name: string): string =>
+  `the ${spaced(name)} of ${oneOf(resource)}`;
 
 // ---------------------------------------------------------------------------
 // Error classes
@@ -382,6 +399,8 @@ export interface RelationshipWriteOptions<
    * needs an `Idempotency.layer(store)`.
    */
   readonly idempotency?: Idem;
+  /** The operation's OpenAPI text, as the constructors' `openApi` option (since 0.34.0). */
+  readonly openApi?: OpenApiOptions;
 }
 
 /**
@@ -636,6 +655,23 @@ const identifierOf = (options: IdentifiedBy<string>): string => {
 };
 
 /**
+ * What a generated OpenAPI document says about an operation: every endpoint
+ * constructor's `openApi` option. The `summary` is derived where none is
+ * given, from the operation and the resource type.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface OpenApiOptions {
+  /** A short label, such as "Fetch an article". */
+  readonly summary?: string;
+  /** A longer explanation; CommonMark is allowed. */
+  readonly description?: string;
+  /** Marks the operation as one new clients shouldn't use. */
+  readonly deprecated?: boolean;
+}
+
+/**
  * Options common to all endpoint constructors.
  *
  * @since 0.1.0
@@ -700,6 +736,14 @@ export interface CommonOptions<
    * @since 0.23.0
    */
   readonly profiles?: ReadonlyArray<string>;
+  /**
+   * What a generated OpenAPI document says about this operation: a `summary`
+   * in place of the derived one ("Fetch an article"), a `description`, and
+   * whether it is `deprecated`.
+   *
+   * @since 0.34.0
+   */
+  readonly openApi?: OpenApiOptions;
 }
 
 // The profiles an endpoint's success media type names: its declared ones,
@@ -910,6 +954,21 @@ const defaultDocument = (
     : CollectionDocument(sparseResource(resource), sparse);
 };
 
+// The success of a `create` or an `update`: the written resource's document,
+// at `status` unless the options name one.
+const writtenDocument = (
+  resource: DocumentSource,
+  options?: ErasedWriteOptions,
+  status?: number,
+): Responses =>
+  served(
+    override(Option.fromUndefinedOr(options?.success), () =>
+      defaultDocument(resource, "document", options),
+    ),
+    profilesOf(options),
+    options?.status ?? status,
+  );
+
 // What `get` / `list` read of their resource at runtime: its document
 // constructors, and the `meta` schema those default to.
 interface DocumentSource extends ResourceStruct {
@@ -938,6 +997,7 @@ interface ErasedReadOptions {
   readonly query?: Override<Schema.Top, Schema.Top>;
   readonly success?: Override<Schema.Top, Schema.Top>;
   readonly conditional?: boolean;
+  readonly openApi?: OpenApiOptions;
 }
 
 // The options the write constructors' implementations read, with every type
@@ -1260,32 +1320,36 @@ export function get(resource: DocumentSource, options?: ErasedReadOptions): Http
 
 // `get` with its type parameters erased, which `resource` builds with too.
 function buildGet(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
-  return endpoint("GET")(identifierOr("get", options), options?.path ?? `/${resource.type}/:id`, {
-    ...someMember("headers", withHeaders(options)),
-    params: withParams({ id: resource.Id }, options),
-    query: override(Option.fromUndefinedOr(options?.query), () =>
-      Query.schema(asAny(resource), queryConfig(options)),
-    ),
-    success: conditionalSuccess(
-      asJsonApiProfiled(
-        override(Option.fromUndefinedOr(options?.success), () =>
-          defaultDocument(resource, "document", options),
-        ),
-        profilesOf(options),
+  return documented(
+    endpoint("GET")(identifierOr("get", options), options?.path ?? `/${resource.type}/:id`, {
+      ...someMember("headers", withHeaders(options)),
+      params: withParams({ id: resource.Id }, options),
+      query: override(Option.fromUndefinedOr(options?.query), () =>
+        Query.schema(asAny(resource), queryConfig(options)),
       ),
-      options,
-    ),
-    error: wires(options?.error ?? options?.errors, undefined, conditionalErrors(options)),
-  })
-    .annotate(LinkRoutes, resourceSelf(resource.type))
-    .annotate(Operation, { _tag: "get", type: resource.type })
-    .annotate(ConditionalAnnotation, {
-      resource: asAny(resource),
-      conditional: options?.conditional === true,
-      preconditions: false,
+      success: conditionalSuccess(
+        asJsonApiProfiled(
+          override(Option.fromUndefinedOr(options?.success), () =>
+            defaultDocument(resource, "document", options),
+          ),
+          profilesOf(options),
+        ),
+        options,
+      ),
+      error: wires(options?.error ?? options?.errors, undefined, conditionalErrors(options)),
     })
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+      .annotate(LinkRoutes, resourceSelf(resource.type))
+      .annotate(Operation, { _tag: "get", type: resource.type })
+      .annotate(ConditionalAnnotation, {
+        resource: asAny(resource),
+        conditional: options?.conditional === true,
+        preconditions: false,
+      })
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    `Fetch ${oneOf(resource)}`,
+    options?.openApi,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1535,24 +1599,28 @@ export function list(resource: DocumentSource, options?: ErasedReadOptions): Htt
 
 // `list` with its type parameters erased, which `resource` builds with too.
 function buildList(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
-  return endpoint("GET")(identifierOr("list", options), options?.path ?? `/${resource.type}`, {
-    ...someMember("params", extraParams(options)),
-    ...someMember("headers", withHeaders(options)),
-    query: override(Option.fromUndefinedOr(options?.query), () =>
-      Query.schema(asAny(resource), queryConfig(options)),
-    ),
-    success: asJsonApiProfiled(
-      override(Option.fromUndefinedOr(options?.success), () =>
-        defaultDocument(resource, "collection", options),
+  return documented(
+    endpoint("GET")(identifierOr("list", options), options?.path ?? `/${resource.type}`, {
+      ...someMember("params", extraParams(options)),
+      ...someMember("headers", withHeaders(options)),
+      query: override(Option.fromUndefinedOr(options?.query), () =>
+        Query.schema(asAny(resource), queryConfig(options)),
       ),
-      profilesOf(options),
-    ),
-    error: wires(options?.error ?? options?.errors, options?.page),
-  })
-    .annotate(Operation, { _tag: "list", type: resource.type })
-    .annotate(EndpointPaging, pagingOf(options?.page))
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+      success: asJsonApiProfiled(
+        override(Option.fromUndefinedOr(options?.success), () =>
+          defaultDocument(resource, "collection", options),
+        ),
+        profilesOf(options),
+      ),
+      error: wires(options?.error ?? options?.errors, options?.page),
+    })
+      .annotate(Operation, { _tag: "list", type: resource.type })
+      .annotate(EndpointPaging, pagingOf(options?.page))
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    `List ${spaced(resource.type)}`,
+    options?.openApi,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1872,44 +1940,42 @@ export function create(resource: CreateSource, options?: ErasedWriteOptions): Ht
 function buildCreate(resource: CreateSource, options?: ErasedWriteOptions): HttpApiEndpoint.Top {
   // The endpoint's own policy, else the resource's.
   const clientId = options?.clientId ?? resource.clientId ?? false;
-  return corresponding(
-    Idempotency.applied(
-      endpoint("POST")(identifierOr("create", options), options?.path ?? `/${resource.type}`, {
-        ...someMember("params", extraParams(options)),
-        ...someMember("query", writeQuery(resource, options)),
-        ...someMember("headers", withHeaders(options)),
-        payload: asMediaType(
-          override(Option.fromUndefinedOr(options?.payload), () =>
-            defaultCreatePayload(resource, clientId),
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("POST")(identifierOr("create", options), options?.path ?? `/${resource.type}`, {
+          ...someMember("params", extraParams(options)),
+          ...someMember("query", writeQuery(resource, options)),
+          ...someMember("headers", withHeaders(options)),
+          payload: asMediaType(
+            override(Option.fromUndefinedOr(options?.payload), () =>
+              defaultCreatePayload(resource, clientId),
+            ),
+            options?.payloadMediaType ?? MEDIA_TYPE,
           ),
-          options?.payloadMediaType ?? MEDIA_TYPE,
-        ),
-        success: served(
-          override(Option.fromUndefinedOr(options?.success), () =>
-            defaultDocument(resource, "document", options),
-          ),
-          profilesOf(options),
-          options?.status ?? 201,
-        ),
-        error: wires(options?.error ?? options?.errors),
-      })
-        .annotate(Operation, {
-          _tag: "create",
-          type: resource.type,
-          // A `payload` override declares no policy.
-          ...definedMember("clientId", options?.payload === undefined ? clientId : undefined),
+          success: writtenDocument(resource, options, 201),
+          error: wires(options?.error ?? options?.errors),
         })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors)
-        // Before `Idempotency.applied`, so inside its middleware: the recorded
-        // 201 carries `Location`, and a replay returns it.
-        .middleware(CreatedLocation)
-        // `SchemaErrors` answers a `data.type` of another type with 409.
-        .annotate(ServedTypes, [resource.type]),
-      options?.idempotency,
+          .annotate(Operation, {
+            _tag: "create",
+            type: resource.type,
+            // A `payload` override declares no policy.
+            ...definedMember("clientId", options?.payload === undefined ? clientId : undefined),
+          })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors)
+          // Before `Idempotency.applied`, so inside its middleware: the recorded
+          // 201 carries `Location`, and a replay returns it.
+          .middleware(CreatedLocation)
+          // `SchemaErrors` answers a `data.type` of another type with 409.
+          .annotate(ServedTypes, [resource.type]),
+        options?.idempotency,
+      ),
+      options,
+      { op: "add", resource, clientId },
     ),
-    options,
-    { op: "add", resource, clientId },
+    `Create ${oneOf(resource)}`,
+    options?.openApi,
   );
 }
 
@@ -2161,44 +2227,46 @@ function buildUpdate(
   resource: DocumentSource & { readonly updatePayload: Schema.Top },
   options?: ErasedWriteOptions,
 ): HttpApiEndpoint.Top {
-  return corresponding(
-    Idempotency.applied(
-      endpoint("PATCH")(identifierOr("update", options), options?.path ?? `/${resource.type}/:id`, {
-        params: withParams({ id: resource.Id }, options),
-        ...someMember("query", writeQuery(resource, options)),
-        ...someMember("headers", withHeaders(options)),
-        payload: asMediaType(
-          override(Option.fromUndefinedOr(options?.payload), () => resource.updatePayload),
-          options?.payloadMediaType ?? MEDIA_TYPE,
-        ),
-        success: served(
-          override(Option.fromUndefinedOr(options?.success), () =>
-            defaultDocument(resource, "document", options),
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("PATCH")(
+          identifierOr("update", options),
+          options?.path ?? `/${resource.type}/:id`,
+          {
+            params: withParams({ id: resource.Id }, options),
+            ...someMember("query", writeQuery(resource, options)),
+            ...someMember("headers", withHeaders(options)),
+            payload: asMediaType(
+              override(Option.fromUndefinedOr(options?.payload), () => resource.updatePayload),
+              options?.payloadMediaType ?? MEDIA_TYPE,
+            ),
+            success: writtenDocument(resource, options),
+            error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
+          },
+        )
+          .annotate(Operation, { _tag: "update", type: resource.type })
+          .annotate(ConditionalAnnotation, {
+            resource,
+            conditional: false,
+            preconditions: options?.preconditions ?? false,
+          })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors)
+          // `SchemaErrors` answers a `data.type` of another type with 409, and,
+          // for the resource's own payload, a `data.id` other than `:id`; a
+          // `payload` override's id is the application's.
+          .annotate(ServedTypes, [resource.type])
+          .pipe((endpoint) =>
+            options?.payload === undefined ? endpoint.annotate(PathIdentified, "id") : endpoint,
           ),
-          profilesOf(options),
-          options?.status,
-        ),
-        error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
-      })
-        .annotate(Operation, { _tag: "update", type: resource.type })
-        .annotate(ConditionalAnnotation, {
-          resource,
-          conditional: false,
-          preconditions: options?.preconditions ?? false,
-        })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors)
-        // `SchemaErrors` answers a `data.type` of another type with 409, and,
-        // for the resource's own payload, a `data.id` other than `:id`; a
-        // `payload` override's id is the application's.
-        .annotate(ServedTypes, [resource.type])
-        .pipe((endpoint) =>
-          options?.payload === undefined ? endpoint.annotate(PathIdentified, "id") : endpoint,
-        ),
-      options?.idempotency,
+        options?.idempotency,
+      ),
+      options,
+      { op: "update", resource },
     ),
-    options,
-    { op: "update", resource },
+    `Update ${oneOf(resource)}`,
+    options?.openApi,
   );
 }
 
@@ -2369,34 +2437,38 @@ function buildDelete(
   resource: DocumentSource,
   options?: Omit<ErasedWriteOptions, "success"> & { readonly success?: Responses },
 ): HttpApiEndpoint.Top {
-  return corresponding(
-    Idempotency.applied(
-      endpoint("DELETE")(
-        identifierOr("delete", options),
-        options?.path ?? `/${resource.type}/:id`,
-        {
-          params: withParams({ id: resource.Id }, options),
-          ...someMember("headers", withHeaders(options)),
-          success: noContentSuccess(
-            Option.fromUndefinedOr(options?.success),
-            profilesOf(options),
-            options?.status,
-          ),
-          error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
-        },
-      )
-        .annotate(Operation, { _tag: "delete", type: resource.type })
-        .annotate(ConditionalAnnotation, {
-          resource,
-          conditional: false,
-          preconditions: options?.preconditions ?? false,
-        })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-      options?.idempotency,
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("DELETE")(
+          identifierOr("delete", options),
+          options?.path ?? `/${resource.type}/:id`,
+          {
+            params: withParams({ id: resource.Id }, options),
+            ...someMember("headers", withHeaders(options)),
+            success: noContentSuccess(
+              Option.fromUndefinedOr(options?.success),
+              profilesOf(options),
+              options?.status,
+            ),
+            error: wires(options?.error ?? options?.errors, undefined, preconditionErrors(options)),
+          },
+        )
+          .annotate(Operation, { _tag: "delete", type: resource.type })
+          .annotate(ConditionalAnnotation, {
+            resource,
+            conditional: false,
+            preconditions: options?.preconditions ?? false,
+          })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors),
+        options?.idempotency,
+      ),
+      options,
+      { op: "remove", resource },
     ),
-    options,
-    { op: "remove", resource },
+    `Delete ${oneOf(resource)}`,
+    options?.openApi,
   );
 }
 
@@ -2579,7 +2651,9 @@ const membersDocumentParts = (
   if (options.fields !== true) return { data, included };
   const types = fieldsetTypes(members, options.include);
   return {
-    data: Schema.Union(members.map((member) => sparseMember(member, types))),
+    data: isFamily(data)
+      ? sparseMember(data, types)
+      : Schema.Union(members.map((member) => sparseMember(member, types))),
     included: sparseUnion(included, types),
   };
 };
@@ -2714,6 +2788,13 @@ export function collection<
      * @since 0.23.0
      */
     readonly profiles?: ReadonlyArray<string>;
+    /**
+     * What a generated OpenAPI document says about this operation (see
+     * {@link CommonOptions.openApi}).
+     *
+     * @since 0.34.0
+     */
+    readonly openApi?: OpenApiOptions;
   },
 ): HttpApiEndpoint.HttpApiEndpoint<
   Name,
@@ -2776,14 +2857,18 @@ export function collection(
   resources: ReadonlyArray<Any>,
   options: ErasedCollectionOptions,
 ): HttpApiEndpoint.Top {
-  return endpoint("GET")(identifierOf(options), options.path, {
-    query: Query.schema(resources, queryConfig(options)),
-    success: asJsonApiProfiled(collectionDocument(resources, options), profilesOf(options)),
-    error: wires(options.error ?? options.errors, options.page),
-  })
-    .annotate(EndpointPaging, pagingOf(options.page))
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+  return documented(
+    endpoint("GET")(identifierOf(options), options.path, {
+      query: Query.schema(resources, queryConfig(options)),
+      success: asJsonApiProfiled(collectionDocument(resources, options), profilesOf(options)),
+      error: wires(options.error ?? options.errors, options.page),
+    })
+      .annotate(EndpointPaging, pagingOf(options.page))
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    sentence(spaced(identifierOf(options))),
+    options?.openApi,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2971,15 +3056,19 @@ export function polymorphic(
   family: Family<string, ReadonlyArray<Any>, Any> | Family<string, ReadonlyArray<Any>>,
   options?: ErasedReadOptions,
 ): HttpApiEndpoint.Top {
-  return endpoint("GET")(identifierOr("get", options), options?.path ?? `/${family.type}/:id`, {
-    ...someMember("headers", withHeaders(options)),
-    params: withParams({ id: family.Id }, options),
-    query: Query.schema(family.members, queryConfig(options)),
-    success: asJsonApiProfiled(polymorphicDocument(family, options), profilesOf(options)),
-    error: wires(options?.error ?? options?.errors),
-  })
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+  return documented(
+    endpoint("GET")(identifierOr("get", options), options?.path ?? `/${family.type}/:id`, {
+      ...someMember("headers", withHeaders(options)),
+      params: withParams({ id: family.Id }, options),
+      query: Query.schema(family.members, queryConfig(options)),
+      success: asJsonApiProfiled(polymorphicDocument(family, options), profilesOf(options)),
+      error: wires(options?.error ?? options?.errors),
+    })
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    `Fetch ${oneOf(family)}`,
+    options?.openApi,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3090,7 +3179,7 @@ export function polymorphicCreate(
     | Family<string, ReadonlyArray<CreatableMember>>,
   options?: ErasedWriteOptions,
 ): HttpApiEndpoint.Top {
-  return (
+  return documented(
     endpoint("POST")(identifierOr("create", options), options?.path ?? `/${family.type}`, {
       ...someMember("params", extraParams(options)),
       ...someMember("headers", withHeaders(options)),
@@ -3112,7 +3201,9 @@ export function polymorphicCreate(
       .annotate(
         ServedTypes,
         family.members.map((member) => member.type),
-      )
+      ),
+    `Create ${oneOf(family)}`,
+    options?.openApi,
   );
 }
 
@@ -3731,22 +3822,26 @@ function buildRelated(
     ? DataDocument(Schema.NullOr(data), { included: includedUnion, meta: docMeta })
     : CollectionDocument(data, { included: includedUnion, meta: docMeta });
 
-  return endpoint("GET")(
-    identifierOr(name, options),
-    options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`,
-    {
-      ...someMember("headers", withHeaders(options)),
-      params: withParams({ id: resource.Id }, options),
-      query: Query.schema(target, queryConfig(options)),
-      success: asJsonApiProfiled(success, profilesOf(options)),
-      error: wires(options?.error ?? options?.errors, options?.page),
-    },
-  )
-    .annotate(LinkRoutes, relationshipRelated(resource.type, name))
-    .annotate(Operation, { _tag: "related", type: resource.type, relationship: name })
-    .annotate(EndpointPaging, pagingOf(options?.page))
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+  return documented(
+    endpoint("GET")(
+      identifierOr(name, options),
+      options?.path ?? `/${resource.type}/:id/${wireMember(resource, name)}`,
+      {
+        ...someMember("headers", withHeaders(options)),
+        params: withParams({ id: resource.Id }, options),
+        query: Query.schema(target, queryConfig(options)),
+        success: asJsonApiProfiled(success, profilesOf(options)),
+        error: wires(options?.error ?? options?.errors, options?.page),
+      },
+    )
+      .annotate(LinkRoutes, relationshipRelated(resource.type, name))
+      .annotate(Operation, { _tag: "related", type: resource.type, relationship: name })
+      .annotate(EndpointPaging, pagingOf(options?.page))
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    `${Relationship.isToOne(descriptor) ? "Fetch" : "List"} ${relationshipOf(resource, name)}`,
+    options?.openApi,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3983,38 +4078,42 @@ function buildGetRelationship(
     options,
   );
 
-  return endpoint("GET")(
-    identifierOr(`${name}Relationship`, options),
-    options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
-    {
-      ...someMember("headers", withHeaders(options)),
-      params: withParams({ id: resource.Id }, options),
-      query: Query.schema(
-        // The parent's query: its include paths are rooted at the
-        // relationship, and nothing else it declares depends on the resource
-        // it is built over.
-        base,
-        {
-          include: Option.match(includable, {
-            onNone: () => false,
-            onSome: (paths) => Option.getOrElse(surface, (): IncludeArgument => ({ paths })),
-          }),
-          // An allow-list: the query is the parent's, whose own fieldset
-          // types (the parent, its direct targets) the document never carries.
-          fields: options?.fields === true ? fieldsetNames : false,
-          sort: false,
-          ...definedMember("page", options?.page),
-        },
-      ),
-      success: asJsonApiProfiled(success, profilesOf(options)),
-      error: wires(options?.error ?? options?.errors, options?.page),
-    },
-  )
-    .annotate(LinkRoutes, relationshipSelf(resource.type, name))
-    .annotate(Operation, { _tag: "relationship", type: resource.type, relationship: name })
-    .annotate(EndpointPaging, pagingOf(options?.page))
-    .middleware(ContentNegotiation)
-    .middleware(SchemaErrors);
+  return documented(
+    endpoint("GET")(
+      identifierOr(`${name}Relationship`, options),
+      options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
+      {
+        ...someMember("headers", withHeaders(options)),
+        params: withParams({ id: resource.Id }, options),
+        query: Query.schema(
+          // The parent's query: its include paths are rooted at the
+          // relationship, and nothing else it declares depends on the resource
+          // it is built over.
+          base,
+          {
+            include: Option.match(includable, {
+              onNone: () => false,
+              onSome: (paths) => Option.getOrElse(surface, (): IncludeArgument => ({ paths })),
+            }),
+            // An allow-list: the query is the parent's, whose own fieldset
+            // types (the parent, its direct targets) the document never carries.
+            fields: options?.fields === true ? fieldsetNames : false,
+            sort: false,
+            ...definedMember("page", options?.page),
+          },
+        ),
+        success: asJsonApiProfiled(success, profilesOf(options)),
+        error: wires(options?.error ?? options?.errors, options?.page),
+      },
+    )
+      .annotate(LinkRoutes, relationshipSelf(resource.type, name))
+      .annotate(Operation, { _tag: "relationship", type: resource.type, relationship: name })
+      .annotate(EndpointPaging, pagingOf(options?.page))
+      .middleware(ContentNegotiation)
+      .middleware(SchemaErrors),
+    `Fetch the linkage of ${relationshipOf(resource, name)}`,
+    options?.openApi,
+  );
 }
 
 // What a relationship endpoint that answers with its linkage derives from its
@@ -4228,35 +4327,39 @@ function buildUpdateRelationship(
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = linkageData(descriptor, target);
-  const payload = Schema.Struct({ data });
+  const payload = linkagePayload(data);
   const reading = relationshipReading(resource, name, options);
   const success = reading.success;
 
-  return corresponding(
-    Idempotency.applied(
-      endpoint("PATCH")(
-        options?.identifier ?? options?.name ?? `update${capitalize(name)}Relationship`,
-        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
-        {
-          params: withParams({ id: resource.Id }, options),
-          ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
-          ...someMember("headers", withHeaders(options)),
-          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-          success: served(options?.success ?? success, profilesOf(options), options?.status),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
-        .annotate(Operation, {
-          _tag: "updateRelationship",
-          type: resource.type,
-          relationship: name,
-        })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-      options?.idempotency,
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("PATCH")(
+          options?.identifier ?? options?.name ?? `update${capitalize(name)}Relationship`,
+          options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
+          {
+            params: withParams({ id: resource.Id }, options),
+            ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
+            ...someMember("headers", withHeaders(options)),
+            payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+            success: served(options?.success ?? success, profilesOf(options), options?.status),
+            error: wires(options?.error ?? options?.errors),
+          },
+        )
+          .annotate(Operation, {
+            _tag: "updateRelationship",
+            type: resource.type,
+            relationship: name,
+          })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors),
+        options?.idempotency,
+      ),
+      options,
+      { op: "update", resource, relationship: name },
     ),
-    options,
-    { op: "update", resource, relationship: name },
+    `Replace ${relationshipOf(resource, name)}`,
+    options?.openApi,
   );
 }
 
@@ -4413,31 +4516,35 @@ function buildAddRelationship(
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
   const data = Schema.Array(target.identifier);
-  const payload = Schema.Struct({ data });
+  const payload = linkagePayload(data);
   const reading = relationshipReading(resource, name, options);
   const success = reading.success;
 
-  return corresponding(
-    Idempotency.applied(
-      endpoint("POST")(
-        options?.identifier ?? options?.name ?? `add${capitalize(name)}Relationship`,
-        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
-        {
-          params: withParams({ id: resource.Id }, options),
-          ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
-          ...someMember("headers", withHeaders(options)),
-          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-          success: served(options?.success ?? success, profilesOf(options), options?.status),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
-        .annotate(Operation, { _tag: "addRelationship", type: resource.type, relationship: name })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-      options?.idempotency,
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("POST")(
+          options?.identifier ?? options?.name ?? `add${capitalize(name)}Relationship`,
+          options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
+          {
+            params: withParams({ id: resource.Id }, options),
+            ...someMember("query", relationshipWriteQuery(reading, options?.fields)),
+            ...someMember("headers", withHeaders(options)),
+            payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+            success: served(options?.success ?? success, profilesOf(options), options?.status),
+            error: wires(options?.error ?? options?.errors),
+          },
+        )
+          .annotate(Operation, { _tag: "addRelationship", type: resource.type, relationship: name })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors),
+        options?.idempotency,
+      ),
+      options,
+      { op: "add", resource, relationship: name },
     ),
-    options,
-    { op: "add", resource, relationship: name },
+    `Add to ${relationshipOf(resource, name)}`,
+    options?.openApi,
   );
 }
 
@@ -4569,38 +4676,40 @@ function buildRemoveRelationship(
 ): HttpApiEndpoint.Top {
   const descriptor = descriptorFor(resource, name);
   const target = descriptor.ref();
-  const payload = Schema.Struct({
-    data: Schema.Array(target.identifier),
-  });
+  const payload = linkagePayload(Schema.Array(target.identifier));
 
-  return corresponding(
-    Idempotency.applied(
-      endpoint("DELETE")(
-        options?.identifier ?? options?.name ?? `remove${capitalize(name)}Relationship`,
-        options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
-        {
-          params: withParams({ id: resource.Id }, options),
-          ...someMember("headers", withHeaders(options)),
-          payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
-          success: noContentSuccess(
-            Option.fromUndefinedOr(options?.success),
-            profilesOf(options),
-            options?.status,
-          ),
-          error: wires(options?.error ?? options?.errors),
-        },
-      )
-        .annotate(Operation, {
-          _tag: "removeRelationship",
-          type: resource.type,
-          relationship: name,
-        })
-        .middleware(ContentNegotiation)
-        .middleware(SchemaErrors),
-      options?.idempotency,
+  return documented(
+    corresponding(
+      Idempotency.applied(
+        endpoint("DELETE")(
+          options?.identifier ?? options?.name ?? `remove${capitalize(name)}Relationship`,
+          options?.path ?? `/${resource.type}/:id/relationships/${wireMember(resource, name)}`,
+          {
+            params: withParams({ id: resource.Id }, options),
+            ...someMember("headers", withHeaders(options)),
+            payload: asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+            success: noContentSuccess(
+              Option.fromUndefinedOr(options?.success),
+              profilesOf(options),
+              options?.status,
+            ),
+            error: wires(options?.error ?? options?.errors),
+          },
+        )
+          .annotate(Operation, {
+            _tag: "removeRelationship",
+            type: resource.type,
+            relationship: name,
+          })
+          .middleware(ContentNegotiation)
+          .middleware(SchemaErrors),
+        options?.idempotency,
+      ),
+      options,
+      { op: "remove", resource, relationship: name },
     ),
-    options,
-    { op: "remove", resource, relationship: name },
+    `Remove from ${relationshipOf(resource, name)}`,
+    options?.openApi,
   );
 }
 
@@ -4669,6 +4778,41 @@ const actionPayload = (options?: {
 }): Option.Option<Schema.Top> =>
   Option.map(Option.fromUndefinedOr(options?.payload), (payload) =>
     asMediaType(payload, options?.payloadMediaType ?? MEDIA_TYPE),
+  );
+
+// What `action` and `collectionAction` both build: `target` is where they
+// differ, one resource or the whole collection.
+const buildAction = (
+  resource: DocumentSource,
+  name: string,
+  target: {
+    readonly path: `/${string}`;
+    readonly params: { readonly params?: Schema.Top };
+    /** The operation's object in its derived summary: "an article". */
+    readonly of: string;
+  },
+  options?: ErasedActionOptions,
+): HttpApiEndpoint.Top =>
+  documented(
+    Idempotency.applied(
+      endpoint(options?.method ?? "POST")(name, options?.path ?? target.path, {
+        ...target.params,
+        ...definedMember("query", options?.query),
+        ...someMember("headers", withHeaders(options)),
+        ...someMember("payload", actionPayload(options)),
+        success: served(
+          options?.success ?? resource.document({}),
+          profilesOf(options),
+          options?.status,
+        ),
+        error: wires(options?.error ?? options?.errors),
+      })
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    `${sentence(spaced(name))} ${target.of}`,
+    options?.openApi,
   );
 
 /**
@@ -4780,22 +4924,15 @@ export function action(
   name: string,
   options?: ErasedActionOptions,
 ): HttpApiEndpoint.Top {
-  return Idempotency.applied(
-    endpoint(options?.method ?? "POST")(name, options?.path ?? `/${resource.type}/:id/${name}`, {
-      params: withParams({ id: resource.Id }, options),
-      ...definedMember("query", options?.query),
-      ...someMember("headers", withHeaders(options)),
-      ...someMember("payload", actionPayload(options)),
-      success: served(
-        options?.success ?? resource.document({}),
-        profilesOf(options),
-        options?.status,
-      ),
-      error: wires(options?.error ?? options?.errors),
-    })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return buildAction(
+    resource,
+    name,
+    {
+      path: `/${resource.type}/:id/${name}`,
+      params: { params: withParams({ id: resource.Id }, options) },
+      of: oneOf(resource),
+    },
+    options,
   );
 }
 
@@ -4858,22 +4995,15 @@ export function collectionAction(
   name: string,
   options?: ErasedActionOptions,
 ): HttpApiEndpoint.Top {
-  return Idempotency.applied(
-    endpoint(options?.method ?? "POST")(name, options?.path ?? `/${resource.type}/${name}`, {
-      ...someMember("params", extraParams(options)),
-      ...definedMember("query", options?.query),
-      ...someMember("headers", withHeaders(options)),
-      ...someMember("payload", actionPayload(options)),
-      success: served(
-        options?.success ?? resource.document({}),
-        profilesOf(options),
-        options?.status,
-      ),
-      error: wires(options?.error ?? options?.errors),
-    })
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return buildAction(
+    resource,
+    name,
+    {
+      path: `/${resource.type}/${name}`,
+      params: someMember("params", extraParams(options)),
+      of: spaced(resource.type),
+    },
+    options,
   );
 }
 
@@ -5066,29 +5196,34 @@ export function operations(
   resources: ReadonlyArray<Any>,
   options?: ErasedOperationsOptions,
 ): HttpApiEndpoint.Top {
-  return Idempotency.applied(
-    endpoint("POST")(identifierOr("operations", options), options?.path ?? "/operations", {
-      ...someMember("params", extraParams(options)),
-      ...someMember("headers", withHeaders(options)),
-      payload: asMediaType(
-        options?.payload ??
-          Atomic.RequestDocument(resources, {
-            ...definedMember("clientId", options?.clientId),
-          }),
-        options?.payloadMediaType ?? MEDIA_TYPE,
-      ),
-      success: served(
-        options?.success ?? Atomic.ResultDocument(resources, definedMember("meta", options?.meta)),
-        [],
-        options?.status,
-        (schema, _profiles, status) => asJsonApiAtomic(schema, status),
-      ),
-      error: wires(options?.error ?? options?.errors),
-    })
-      .annotate(EndpointExtensions, [Atomic.EXTENSION_URI])
-      .middleware(ContentNegotiation)
-      .middleware(SchemaErrors),
-    options?.idempotency,
+  return documented(
+    Idempotency.applied(
+      endpoint("POST")(identifierOr("operations", options), options?.path ?? "/operations", {
+        ...someMember("params", extraParams(options)),
+        ...someMember("headers", withHeaders(options)),
+        payload: asMediaType(
+          options?.payload ??
+            Atomic.RequestDocument(resources, {
+              ...definedMember("clientId", options?.clientId),
+            }),
+          options?.payloadMediaType ?? MEDIA_TYPE,
+        ),
+        success: served(
+          options?.success ??
+            Atomic.ResultDocument(resources, definedMember("meta", options?.meta)),
+          [],
+          options?.status,
+          (schema, _profiles, status) => asJsonApiAtomic(schema, status),
+        ),
+        error: wires(options?.error ?? options?.errors),
+      })
+        .annotate(EndpointExtensions, [Atomic.EXTENSION_URI])
+        .middleware(ContentNegotiation)
+        .middleware(SchemaErrors),
+      options?.idempotency,
+    ),
+    "Apply atomic operations",
+    options?.openApi,
   );
 }
 
@@ -5167,6 +5302,8 @@ export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** The operation's OpenAPI text, as the constructors' `openApi` option (since 0.34.0). */
+  readonly openApi?: OpenApiOptions;
   /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
   readonly params?: Schema.Struct.Fields;
   /** Request headers the endpoint decodes (since 0.27.0). */
@@ -5247,6 +5384,8 @@ export interface WriteConfig<Meta extends Schema.Top, Res extends Any = Any> ext
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** The operation's OpenAPI text, as the constructors' `openApi` option (since 0.34.0). */
+  readonly openApi?: OpenApiOptions;
   /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
   readonly params?: Schema.Struct.Fields;
   /** Request headers the endpoint decodes (since 0.27.0). */
@@ -5359,6 +5498,8 @@ export interface DeleteConfig extends AtomicOption {
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /** The operation's OpenAPI text, as the constructors' `openApi` option (since 0.34.0). */
+  readonly openApi?: OpenApiOptions;
   /** Path parameters beyond `:id`, for a custom `path` (since 0.27.0). */
   readonly params?: Schema.Struct.Fields;
   /** Request headers the endpoint decodes (since 0.27.0). */
@@ -5422,6 +5563,16 @@ export interface RelationshipConfig<Res extends Any = Any, Name extends string =
   readonly error?: ErrorOption;
   /** @deprecated Use `error`. */
   readonly errors?: ErrorOption;
+  /**
+   * The OpenAPI text of the generated `related` and `getRelationship`
+   * operations; the writes take theirs in `update`, `add` and `remove`.
+   *
+   * @since 0.34.0
+   */
+  readonly openApi?: {
+    readonly related?: OpenApiOptions;
+    readonly getRelationship?: OpenApiOptions;
+  };
   /**
    * The generated `updateRelationship` endpoint's options, as
    * {@link updateRelationship} takes them: its response (`success`,
@@ -6585,6 +6736,7 @@ const relationshipWriteOpts = (config: Partial<RelationshipWriteConfig> = {}) =>
   ...definedMember("payloadMediaType", config.payloadMediaType),
   ...definedMember("idempotency", config.idempotency),
   ...definedMember("atomic", config.atomic),
+  ...definedMember("openApi", config.openApi),
   ...definedMember("include", config.include),
   ...definedMember("fields", config.fields),
 });
@@ -6612,7 +6764,7 @@ const opConfig = <C extends object>(value: boolean | C, empty: NoInfer<C>): Opti
 // The keys every CRUD op's config shares.
 type CommonConfig = Pick<
   DeleteConfig,
-  "identifier" | "name" | "path" | "error" | "errors" | "params" | "headers"
+  "identifier" | "name" | "path" | "error" | "errors" | "params" | "headers" | "openApi"
 > & { readonly meta?: MetaOption<Schema.Top> };
 
 // `resource`'s options, with the defaults of the ones every endpoint inherits.
@@ -6841,6 +6993,7 @@ const crudEndpoints = (
       ...definedMember("headers", pick(config, "headers", defaults.headers)),
       ...definedMember("identifier", pick(config, "identifier", config.name)),
       ...definedMember("path", config.path),
+      ...definedMember("openApi", config.openApi),
       ...definedMember("meta", meta === undefined ? undefined : resolveMeta(meta)),
     };
   };
@@ -6984,11 +7137,13 @@ const relationshipEndpoints = (
           toMany ? pick(relConfig, "sort", defaults.sort) !== false : undefined,
         ),
         ...definedMember("page", page),
+        ...definedMember("openApi", relConfig.openApi?.related),
         ...shared,
       }),
       buildGetRelationship(resource, name, {
         ...definedMember("page", page),
         ...compoundOpts(relConfig, defaults),
+        ...definedMember("openApi", relConfig.openApi?.getRelationship),
         ...shared,
       }),
       ...writes,

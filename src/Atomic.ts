@@ -60,8 +60,10 @@
  */
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { named } from "./internal/components.js";
 import { AnyMeta, JsonApiObject, TopLevelLinks } from "./Document.js";
 import type { LinksValue, MetaValue, ResourceValue } from "./Handlers.js";
 import { ATOMIC_EXTENSION_URI, ATOMIC_MEDIA_TYPE } from "./internal/media.js";
@@ -1025,11 +1027,16 @@ export const RequestDocument = <
   resources: Resources,
   options?: OperationOptions<ClientId>,
 ): RequestDocument<Resources[number], ClientId> =>
-  Schema.Struct({
-    "atomic:operations": Schema.Array(Operations(resources, options)).check(Schema.isMinLength(1)),
-    meta: Schema.optionalKey(AnyMeta),
-    jsonapi: Schema.optionalKey(JsonApiObject),
-  });
+  named(
+    Schema.Struct({
+      "atomic:operations": Schema.Array(Operations(resources, options)).check(
+        Schema.isMinLength(1),
+      ),
+      meta: Schema.optionalKey(AnyMeta),
+      jsonapi: Schema.optionalKey(JsonApiObject),
+    }),
+    Option.some("AtomicRequestDocument"),
+  );
 
 // ---------------------------------------------------------------------------
 // The result document
@@ -1127,12 +1134,15 @@ export function ResultDocument(
   resources: ReadonlyArray<Any>,
   options?: { readonly meta?: Schema.Top },
 ): Schema.Top {
-  return Schema.Struct({
-    "atomic:results": Schema.Array(Result(resources)),
-    links: Schema.optionalKey(TopLevelLinks),
-    meta: Schema.optionalKey(options?.meta ?? AnyMeta),
-    jsonapi: Schema.optionalKey(JsonApiObject),
-  });
+  return named(
+    Schema.Struct({
+      "atomic:results": Schema.Array(Result(resources)),
+      links: Schema.optionalKey(TopLevelLinks),
+      meta: Schema.optionalKey(options?.meta ?? AnyMeta),
+      jsonapi: Schema.optionalKey(JsonApiObject),
+    }),
+    Option.some("AtomicResultDocument"),
+  );
 }
 
 // ---------------------------------------------------------------------------

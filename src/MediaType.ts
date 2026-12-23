@@ -14,6 +14,7 @@ import { dual } from "effect/Function";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiSchema } from "effect/http-api";
+import { reference } from "./internal/components.js";
 import { MEDIA_TYPE } from "./internal/media.js";
 
 /**
@@ -72,7 +73,7 @@ export const asJsonApi: {
   (args) => Schema.isSchema(args[0]),
   <S extends Schema.Top>(schema: S, status?: number | AsJsonApiOptions) => {
     const code = P.isNumber(status) ? status : status?.status;
-    const body = schema.pipe(HttpApiSchema.asJson({ contentType: MEDIA_TYPE }));
+    const body = reference(schema).pipe(HttpApiSchema.asJson({ contentType: MEDIA_TYPE }));
     return code === undefined ? body : body.pipe(HttpApiSchema.status(code));
   },
 );
@@ -134,5 +135,5 @@ export const asMediaType: {
   (contentType: string): <S extends Schema.Top>(schema: S) => S["Rebuild"];
   <S extends Schema.Top>(schema: S, contentType: string): S["Rebuild"];
 } = dual(2, <S extends Schema.Top>(schema: S, contentType: string): S["Rebuild"] =>
-  schema.pipe(HttpApiSchema.asJson({ contentType })),
+  reference(schema).pipe(HttpApiSchema.asJson({ contentType })),
 );

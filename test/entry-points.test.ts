@@ -44,6 +44,9 @@ const SCHEMA_TIER = [
   "Relationship.ts",
   "Resource.ts",
   "Sort.ts",
+  // Names the resource and document schemas as OpenAPI components, with an
+  // `identifier` annotation; imports only `effect` modules.
+  "internal/components.ts",
   // `DeclarationError`, thrown by the declaration helpers on an invalid
   // definition; a `Schema.TaggedError`, importing only `effect/Schema`.
   "internal/errors.ts",
@@ -68,6 +71,9 @@ const SCHEMA_TIER = [
   // issue `Middleware.SchemaErrors` answers 403; pure schema.
   "internal/refusedClientId.ts",
   "internal/schemaExt.ts",
+  // The model name a resource type gives (`people` → `Person`), and the
+  // sentences the HTTP tier writes with it; plain string functions.
+  "internal/words.ts",
   "schema.ts",
 ];
 
@@ -149,6 +155,7 @@ const HTTP_TIER = [
   "internal/linkage.ts",
   "internal/members.ts",
   "internal/methodOverride.ts",
+  "internal/openApi.ts",
   "internal/operation.ts",
   "internal/pagination.ts",
   "internal/responseBody.ts",

@@ -1136,35 +1136,23 @@ describe("a null member that declares no fields", () => {
   // The message names no OpenAPI component: the empty member stays the inline
   // closed object it now is, with no `noMembers` component.
   it("leaves the member an inline closed object in the OpenAPI document", () => {
-    const RequestBody = Schema.Struct({
-      content: Schema.Record(
-        Schema.String,
-        Schema.Struct({
-          schema: Schema.Struct({
-            properties: Schema.Struct({
-              data: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
-            }),
-          }),
-        }),
-      ),
+    const { schemas } = OpenApi.fromApi(Api).components;
+    const Payload = Schema.Struct({
+      properties: Schema.Struct({
+        data: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
+      }),
     });
-    const spec = OpenApi.fromApi(Api);
-    const members = (path: string, method: "post" | "patch") =>
-      Schema.decodeUnknownSync(RequestBody)(spec.paths[path]?.[method]?.requestBody).content[
-        MEDIA_TYPE
-      ]?.schema.properties.data.properties;
+    const members = (name: string) =>
+      Schema.decodeUnknownSync(Payload)(schemas[name]).properties.data.properties;
     const closed = {
       not: { type: "null" },
       allOf: [{ type: "object", additionalProperties: false }],
     };
-    expect(members("/flags", "post")?.attributes).toEqual(closed);
-    expect(members("/flags/{id}", "patch")?.attributes).toEqual(closed);
-    expect(members("/notes", "post")?.relationships).toEqual(closed);
-    expect(R.keys(spec.components.schemas)).toEqual([
-      "BadRequestEncoded",
-      "UnsupportedMediaTypeEncoded",
-      "NotAcceptableEncoded",
-    ]);
+    expect(members("FlagCreatePayload").attributes).toEqual(closed);
+    expect(members("FlagUpdatePayload").attributes).toEqual(closed);
+    expect(members("NoteCreatePayload").relationships).toEqual(closed);
+    // `closedStruct`'s checks are anonymous, so they add no component.
+    expect(R.keys(schemas).filter((name) => /check|filter|members/i.test(name))).toEqual([]);
   });
 });
 
@@ -1356,39 +1344,32 @@ describe("a closed member keeps its fields and its OpenAPI properties", () => {
 
   it("describes a member that declares fields by its properties, closed", () => {
     const spec = OpenApi.fromApi(Api);
-    const RequestBody = Schema.Struct({
-      content: Schema.Record(Schema.String, Schema.Struct({ schema: Schema.Unknown })),
-    });
     const Envelope = Schema.Struct({
       properties: Schema.Struct({
         data: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
       }),
     });
-    const body = (path: string, method: "post" | "patch") =>
-      Schema.decodeUnknownSync(RequestBody)(spec.paths[path]?.[method]?.requestBody).content[
-        MEDIA_TYPE
-      ]?.schema;
-    const members = (path: string, method: "post" | "patch") =>
-      Schema.decodeUnknownSync(Envelope)(body(path, method)).properties.data.properties;
-    expect(members("/notes", "post").attributes).toEqual({
+    const members = (name: string) =>
+      Schema.decodeUnknownSync(Envelope)(spec.components.schemas[name]).properties.data.properties;
+    expect(members("NoteCreatePayload").attributes).toEqual({
       type: "object",
       properties: { body: { type: "string" } },
       required: ["body"],
       additionalProperties: false,
     });
     // An update attribute is clearable, so `null` is allowed too.
-    expect(members("/notes/{id}", "patch").attributes).toEqual({
+    expect(members("NoteUpdatePayload").attributes).toEqual({
       type: "object",
       properties: { body: { anyOf: [{ type: "string" }, { type: "null" }] } },
       additionalProperties: false,
     });
-    expect(body("/memos", "post")).toEqual({
+    expect(spec.paths["/memos"]?.post?.requestBody?.content[MEDIA_TYPE]?.schema).toEqual({
       type: "object",
       properties: { body: { type: "string" } },
       required: ["body"],
       additionalProperties: false,
     });
-    expect(members("/flags", "post").relationships).toMatchObject({
+    expect(members("FlagCreatePayload").relationships).toMatchObject({
       type: "object",
       properties: { owner: { type: "object" } },
       additionalProperties: false,

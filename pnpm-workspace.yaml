@@ -32,6 +32,8 @@ catalog:
   # Peers `effect` at its own version.
   "@effect/vitest": 4.2.1
   "@enfect/oxlint": 0.10.0
+  # Validates the examples' OpenAPI documents (test/openapi.test.ts).
+  "@seriousme/openapi-schema-validator": ^2.12.0
   # Only its Schema subpaths are imported; none of its types reach our
   # declarations. 0.5.0 onwards peers `effect` ^4.2.0, which sets our floor.
   "@thomasfosterau/effect-ext": ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0

@@ -845,7 +845,41 @@ Every endpoint automatically:
 - declares its errors as **JSON:API error documents** at the right status
 - carries the **content-negotiation middleware** (415 on parameterised request media types, 406 on unacceptable `Accept` headers) and the **schema-error middleware** (malformed params/query/payloads become JSON:API 400 documents; a handler response that fails its own endpoint's schema stays a server defect — reported, and answered with the opaque JSON:API 500 `ServerErrors.SERVER_ERROR`) — and because they're real `HttpApiMiddleware` services, **the api won't build until you provide them**: forgetting is a compile error, not a runtime surprise
 - rejects a **reserved query parameter** it does not process: JSON:API 1.1 reserves parameter names made only of the letters a-z for the specification, so `?unknown=1` (or `?foo[bar]=1` — the family's base name is what counts) is a 400 naming it in `source.parameter`, as is a parameter whose base name is not a legal member name (`?foo!=1`, `?page.limit=1`) or names an extension's parameter (`?ext:param=1`), neither of which follows the specification's naming conventions — except jQuery's `?_=` cache-buster, which the default allow-list admits — while an implementation-specific name, a legal member name carrying a character outside a-z (`?fooBar=1`, `?x-trace=1`), is ignored as before. Any all-lowercase name the endpoint's `query` schema declares is left to that schema. The specification's own families — `include`, `fields[TYPE]`, `sort`, `page` and `filter` — are a 400 too on an endpoint that doesn't declare them, or declares them with an empty vocabulary, under the specification's general rule for a parameter the server doesn't know how to process ([Query parameters](query.md)); see [Reserved query parameters](handlers.md#reserved-query-parameters) for the escape hatch for a host's own lowercase names
-- documents itself in **OpenAPI** (`OpenApi.fromApi(Api)`) with the JSON:API media type, status codes and bracket query parameters
+- documents itself in [**OpenAPI**](#the-openapi-document) (`OpenApi.fromApi(Api)`) with the JSON:API media type, status codes and bracket query parameters
+
+## The OpenAPI document
+
+`OpenApi.fromApi(Api)` gives a document a client generator or a reader can use as it is. Every schema the package derives is a component under one name, so `Article` appears once however many operations return it:
+
+| Schema | Component |
+| --- | --- |
+| The resource, its identifier and its relationships | `Article`, `ArticleIdentifier`, `ArticleRelationships` |
+| Write payloads | `ArticleCreatePayload`, `ArticleUpdatePayload` |
+| Documents | `ArticleDocument`, `ArticleCollectionDocument`, `ArticleLinkageDocument` |
+| With `fields: true` | `SparseArticle` and its documents |
+| Any error | `ErrorDocument` |
+
+The name comes from the resource type, singular and in PascalCase (`people` gives `Person`). Where that is wrong or taken, name it, or write the schemas inline with `false`:
+
+```ts
+const PullRequest = Resource.make("pulls", {
+  description: "A proposed change to a repository.",
+  attributes: { title: Schema.String },
+  openApi: { name: "PullRequest" },
+});
+```
+
+An operation's summary is derived too ("Fetch a pull request"). Every constructor takes `openApi` to replace it, or to add a description or a deprecation:
+
+```ts
+Endpoint.list(Article, {
+  openApi: { summary: "Browse articles", description: "Newest first.", deprecated: true },
+});
+```
+
+The generated relationship endpoints of `Group.resource` take it per operation: `relationships: { author: { openApi: { related: { summary: "…" } } } }`.
+
+`include`, `sort` and `fields[TYPE]` are documented as comma-separated arrays that list the values the endpoint admits. `filter: true` documents one parameter per field and operator (`filter[wordCount][gt]`), plus the group form.
 
 ## Idempotent writes (`Idempotency-Key`)
 

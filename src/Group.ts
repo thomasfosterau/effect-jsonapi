@@ -45,6 +45,7 @@ import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
 import { AnyMeta, JsonApiObject } from "./Document.js";
 import { declarationError } from "./internal/errors.js";
+import { named } from "./internal/components.js";
 import { AtomicOperation, type AtomicKind } from "./internal/operation.js";
 import { definedMember } from "./internal/members.js";
 import type * as InternalEndpoint from "./internal/endpoint.js";
@@ -890,13 +891,16 @@ export function operations(
   // which a resource operation's ref forbids, so decoding is unambiguous.
   const relationshipKinds = Arr.filter(kinds, (kind) => "relationship" in kind);
   const resourceKinds = Arr.filter(kinds, (kind) => !("relationship" in kind));
-  const payload = Schema.Struct({
-    "atomic:operations": Schema.Array(
-      Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
-    ).check(Schema.isMinLength(1)),
-    meta: Schema.optionalKey(AnyMeta),
-    jsonapi: Schema.optionalKey(JsonApiObject),
-  });
+  const payload = named(
+    Schema.Struct({
+      "atomic:operations": Schema.Array(
+        Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
+      ).check(Schema.isMinLength(1)),
+      meta: Schema.optionalKey(AnyMeta),
+      jsonapi: Schema.optionalKey(JsonApiObject),
+    }),
+    Option.some("AtomicRequestDocument"),
+  );
   const derived = Arr.flatMap(corresponding, ({ kind }) => kind.errors);
   const error = Arr.dedupe([
     ...Arr.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),

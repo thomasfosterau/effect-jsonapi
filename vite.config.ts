@@ -26,8 +26,9 @@ export default defineConfig({
     ],
   },
   fmt: {
-    // CHANGELOG.md is written by Changesets; docs/api/ is docgen output.
-    ignorePatterns: ["**/dist/**", "CHANGELOG.md", "docs/api/**"],
+    // CHANGELOG.md is written by Changesets; docs/api/ is docgen output;
+    // test/openapi/ is test/openapi.test.ts's file snapshots.
+    ignorePatterns: ["**/dist/**", "CHANGELOG.md", "docs/api/**", "test/openapi/**"],
     overrides: [
       {
         files: ["**/*.md"],
