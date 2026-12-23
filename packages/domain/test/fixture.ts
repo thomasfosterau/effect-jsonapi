@@ -15,6 +15,7 @@ import {
   Archive,
   Decision,
   FieldRole,
+  Locale as DomainLocale,
   OpenStatement,
   Ontology,
   Read,
@@ -34,7 +35,7 @@ import {
   Registry,
   ResourceService,
 } from "@thomasfosterau/effect-jsonapi";
-import { Commands, Encoding, Service } from "@thomasfosterau/effect-jsonapi-domain";
+import { Commands, Encoding, Locale, Service } from "@thomasfosterau/effect-jsonapi-domain";
 
 // ---------------------------------------------------------------------------
 // The domain
@@ -54,7 +55,7 @@ const Organization = Type.make("Organization", {
 });
 const Work = Type.make("Work", {
   fields: {
-    title: Schema.String,
+    title: FieldRole.translatable(Schema.String),
     year: Schema.Finite,
     slug: FieldRole.writeOnce(Schema.String),
     views: FieldRole.managed(Schema.Finite),
@@ -77,6 +78,7 @@ class AddWork extends Schema.TaggedClass<AddWork, { readonly brand: unique symbo
   slug: Schema.String,
   creator: Schema.String,
   cites: Schema.Array(Schema.String),
+  locale: Schema.Option(DomainLocale.Tag),
 }) {}
 class ReviseWork extends Schema.TaggedClass<ReviseWork, { readonly brand: unique symbol }>()(
   "ReviseWork",
@@ -84,6 +86,7 @@ class ReviseWork extends Schema.TaggedClass<ReviseWork, { readonly brand: unique
     title: Schema.optionalKey(Schema.String),
     year: Schema.optionalKey(Schema.Finite),
     cites: Schema.optionalKey(Schema.Array(Schema.String)),
+    locale: Schema.Option(DomainLocale.Tag),
   },
 ) {}
 class YearInFuture extends Schema.TaggedError<YearInFuture, { readonly brand: unique symbol }>()(
@@ -96,34 +99,56 @@ class YearInFuture extends Schema.TaggedError<YearInFuture, { readonly brand: un
 const checkedYear = (year: number) =>
   year > 2100 ? Effect.fail(new YearInFuture({ year })) : Effect.succeed(year);
 
+const en = DomainLocale.Tag.make("en");
+const fr = DomainLocale.Tag.make("fr");
+
+/** The locale a command writes: the one it names, or else the work's base. */
+const localeFor = (
+  instance: Type.Instance<typeof Work>,
+  given: Option.Option<DomainLocale.Tag>,
+): DomainLocale.Tag =>
+  Option.getOrElse(given, () =>
+    Option.getOrElse(Arr.head(DomainLocale.locales(instance)), () => en),
+  );
+
+const titled = <I extends Type.Instance<typeof Work>>(
+  instance: I,
+  title: string,
+  locale: Option.Option<DomainLocale.Tag>,
+) =>
+  // Without a source locale to translate from, `patch` can't fail.
+  Effect.orDie(DomainLocale.patch(Work, instance, localeFor(instance, locale), { title }));
+
 const Works = Aggregate.forRoot(Work, {
   partition: Aggregate.partition(ontology, { roots: [Work] }),
   id: Schema.String,
   events: [Archive.Archived],
 })
   .creates(AddWork, (command) =>
-    Effect.map(checkedYear(command.year), (year) =>
-      Decision.accept(
-        Type.of(Work, {
-          title: command.title,
-          year,
-          slug: command.slug,
-          views: 0,
-          creator: command.creator,
-          cites: command.cites,
-          archivedAt: Option.none(),
-        }),
-        [],
-      ),
-    ),
+    Effect.gen(function* () {
+      const added = Type.of(Work, {
+        title: command.title,
+        year: yield* checkedYear(command.year),
+        slug: command.slug,
+        views: 0,
+        creator: command.creator,
+        cites: command.cites,
+        archivedAt: Option.none(),
+      });
+      return Decision.accept(yield* titled(added, command.title, command.locale), []);
+    }),
   )
   .handles(ReviseWork, (work, changes) =>
-    Effect.map(checkedYear(changes.year ?? work.fields.year), (checked) =>
-      Decision.accept(
-        Type.patch(work, { ...Struct.pick(changes, ["title", "cites"]), year: checked }),
+    Effect.gen(function* () {
+      const year = yield* checkedYear(changes.year ?? work.fields.year);
+      const revised = Type.patch(work, { ...Struct.pick(changes, ["cites"]), year });
+      return Decision.accept(
+        changes.title === undefined
+          ? revised
+          : yield* titled(revised, changes.title, changes.locale),
         [],
-      ),
-    ),
+      );
+    }),
   )
   .handles(Archive.Archive, Archive.archive);
 
@@ -239,7 +264,8 @@ const Api = HttpApi.make("catalogue")
     ),
   )
   .add(works)
-  .add(Group.operations([works]));
+  .add(Group.operations([works]))
+  .middleware(Locale.Negotiation);
 
 // ---------------------------------------------------------------------------
 // The server
@@ -272,16 +298,18 @@ const workService = Commands.service(catalog, WorkResource, {
   aggregate: Works,
   create: {
     id: (fields) => Effect.succeed(fields.slug ?? ""),
-    command: (fields) =>
+    command: (fields, _id, locale) =>
       new AddWork({
         title: fields.title ?? "",
         year: fields.year ?? 0,
         slug: fields.slug ?? "",
         creator: fields.creator ?? "",
         cites: fields.cites ?? [],
+        locale,
       }),
   },
-  update: (_id, changes) => new ReviseWork(Struct.pick(changes, ["title", "year", "cites"])),
+  update: (_id, changes, locale) =>
+    new ReviseWork({ ...Struct.pick(changes, ["title", "year", "cites"]), locale }),
   delete: () => new Archive.Archive({}),
   rejection: (rejection) =>
     new ApiError.UnprocessableEntity({ detail: `${rejection.year} is in the future` }),
@@ -324,6 +352,16 @@ const babbage = Type.of(Person, { name: "Charles Babbage", email: "charles@examp
 const society = Type.of(Organization, { name: "Royal Society", founded: 1660 });
 const anon = Type.of(Agent, { name: "Anonymous" });
 
+/** `instance` with its title in English, its base, and in French. */
+const translated = (instance: Type.Instance<typeof Work>, title: string) => ({
+  ...instance,
+  localisation: {
+    base: en,
+    revision: 0,
+    facets: { [fr]: { fields: { title }, revision: 0, lineage: Option.none() } },
+  },
+});
+
 const work = (title: string, year: number, creator: string, cites: ReadonlyArray<string> = []) =>
   Type.of(Work, {
     title,
@@ -353,8 +391,8 @@ export const BackendLive = Layer.mergeAll(
       }),
       Testing.repository(Works, {
         given: [
-          ["notes", work("Notes", 1843, "ada")],
-          ["engine", work("Engine", 1837, "babbage")],
+          ["notes", translated(work("Notes", 1843, "ada"), "Annotations")],
+          ["engine", translated(work("Engine", 1837, "babbage"), "Machine")],
           ["transactions", work("Transactions", 1665, "society", ["engine"])],
           ["ballads", work("Ballads", 1700, "anon", ["notes", "engine"])],
         ],
@@ -367,6 +405,7 @@ export const BackendLive = Layer.mergeAll(
 export const AppLive = HttpApiBuilder.layer(Api).pipe(
   Layer.provide(GroupsLive),
   Layer.provide(BackendLive),
+  Layer.provide(Locale.layer),
   Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
   Layer.provide(Registry.layerPlatform),
 );

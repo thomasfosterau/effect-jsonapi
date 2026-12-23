@@ -31,3 +31,10 @@ export * as Service from "./Service.js";
  * @since 0.1.0
  */
 export * as Commands from "./Commands.js";
+
+/**
+ * Locale negotiation: `Accept-Language` on reads, `Content-Language` on writes.
+ *
+ * @since 0.1.0
+ */
+export * as Locale from "./Locale.js";

@@ -13,12 +13,15 @@ import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import type { HttpServerResponse } from "effect/http";
 import * as Query from "@thomasfosterau/effect-ext/Query";
+import { Locale as DomainLocale } from "@thomasfosterau/effect-domain";
 import type { Errors, OpenStatement, Read, Type } from "@thomasfosterau/effect-domain";
 import { Handlers, Resource, type ResourceService } from "@thomasfosterau/effect-jsonapi";
 import * as Encoding from "./Encoding.js";
 import * as Filter from "./Filter.js";
+import * as Locale from "./Locale.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -151,6 +154,12 @@ const isRow = (value: unknown): value is Row =>
   P.hasProperty(value, "type") &&
   P.isString(value.type);
 
+/** The locale a row's translatable fields were served in, for a type that has any. */
+const localeOf = (row: Row): Option.Option<DomainLocale.Tag> =>
+  Option.filter(Option.fromUndefinedOr(row["locale"]), isServedLocale).pipe(Option.flatten);
+
+const isServedLocale = Schema.is(Schema.Option(Schema.toType(DomainLocale.Tag)));
+
 const idIn = (ids: ReadonlyArray<string>): Query.Expr => ({ _tag: "In", field: "id", values: ids });
 
 const unwindowed = (query: Query.Query<unknown>): Query.Query<unknown> => ({
@@ -215,7 +224,11 @@ export function make(
           read as Read.Read<string, Type.Any, Record<never, never>, Record<never, never>>
         ).Implementation.use(
           (implementation): Effect.Effect<ReadonlyArray<unknown>, Errors.TransientFailure> =>
-            implementation.run({}, query as Query.Query<Record<never, never>>),
+            Effect.flatMap(Effect.service(Locale.Request), ({ preferences }) =>
+              implementation.run({}, query as Query.Query<Record<never, never>>, {
+                locales: preferences,
+              }),
+            ),
         ),
       ),
       Arr.filter(isRow),
@@ -250,6 +263,8 @@ export function make(
   /** One resource's values for its rows, in row order. */
   const valuesOf = (encoding: Encoding.Encoded, rows: ReadonlyArray<Row>): Erased<Array<Value>> =>
     Effect.gen(function* () {
+      const { served } = yield* Effect.service(Locale.Request);
+      yield* Effect.forEach(Arr.getSomes(Arr.map(rows, localeOf)), served, { discard: true });
       const resource = encoding.resource;
       const attributeKeys = Resource.attributeKeys(resource);
       const linked = R.toEntries(encoding.relationships);
@@ -441,7 +456,12 @@ export function make(
               op: "eq",
               value: id,
             });
-            return Effect.flatMap(find(encoding, id), () =>
+            // The owner isn't in the document, so its locale isn't one served.
+            const owner = Effect.updateService(find(encoding, id), Locale.Request, (request) => ({
+              ...request,
+              served: () => Effect.void,
+            }));
+            return Effect.flatMap(owner, () =>
               page(Encoding.encodingOrThrow(subjects), Query.where(Filter.toQuery(query), through)),
             );
           },
