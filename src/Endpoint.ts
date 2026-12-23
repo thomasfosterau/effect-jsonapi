@@ -1614,7 +1614,7 @@ function buildList(resource: DocumentSource, options?: ErasedReadOptions): HttpA
       ),
       error: wires(options?.error ?? options?.errors, options?.page),
     })
-      .annotate(Operation, { _tag: "list", type: resource.type })
+      .annotate(Operation, { _tag: "list", type: resource.type, resource })
       .annotate(EndpointPaging, pagingOf(options?.page))
       .middleware(ContentNegotiation)
       .middleware(SchemaErrors),

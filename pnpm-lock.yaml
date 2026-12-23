@@ -224,6 +224,9 @@ catalogs:
     '@vitest/coverage-istanbul':
       specifier: 5.1.1
       version: 5.1.1
+    ajv:
+      specifier: ^8.20.0
+      version: 8.20.0
     alchemy:
       specifier: 2.0.0-beta.88
       version: 2.0.0-beta.88
@@ -300,6 +303,9 @@ importers:
       '@vitest/coverage-istanbul':
         specifier: 'catalog:'
         version: 5.1.1(vitest@5.1.1)
+      ajv:
+        specifier: 'catalog:'
+        version: 8.20.0
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.0))(effect@4.2.1)(ws@8.23.4)
@@ -4084,7 +4090,7 @@ snapshots:
     dependencies:
       ajv: 8.20.0
       ajv-draft-04: 1.0.0(ajv@8.20.0)
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       yaml: 2.9.1
 
   '@testing-library/dom@10.4.2':
@@ -4430,8 +4436,8 @@ snapshots:
     optionalDependencies:
       ajv: 8.20.0
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:

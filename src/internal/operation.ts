@@ -9,7 +9,13 @@ import * as Context from "effect/Context";
 
 /** @internal */
 export type Kind =
-  | { readonly _tag: "get" | "list" | "update" | "delete"; readonly type: string }
+  | { readonly _tag: "get" | "update" | "delete"; readonly type: string }
+  | {
+      readonly _tag: "list";
+      readonly type: string;
+      /** The listed resource; absent when annotated by hand. */
+      readonly resource?: import("../Resource.js").Any;
+    }
   | {
       readonly _tag: "create";
       readonly type: string;

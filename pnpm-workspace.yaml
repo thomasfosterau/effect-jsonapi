@@ -13,6 +13,8 @@ catalog:
   "@alchemy.run/github": 2.0.0-beta.88
   # alchemy.run.ts's security settings.
   "@thomasfosterau/alchemy-github": ^0.1.1
+  # The tests validate MCP tool results against their advertised output schemas.
+  ajv: ^8.20.0
   alchemy: 2.0.0-beta.88
   # The alchemy CLI's peer for alchemy.run.ts; moves with `effect`.
   "@effect/platform-node": 4.2.1
