@@ -159,7 +159,7 @@ export type Body = Option.Option<Schema.Json>;
  *
  * @internal
  */
-export const objectIn = (json: Schema.Json | undefined): Readonly<Record<string, Schema.Json>> =>
+export const objectIn = (json?: Schema.Json): Readonly<Record<string, Schema.Json>> =>
   isJsonObject(json) ? json : {};
 
 /**

@@ -380,6 +380,17 @@ type ErasedRequest = Parameters<HttpApiEndpoint.Handler<HttpApiEndpoint.Top, nev
 // One handler of an erased group, wrapped in the boundary.
 type ErasedHandler<R> = (request: ErasedRequest) => Effect.Effect<unknown, never, R>;
 
+// A family's handler, as the builder calls it.
+function routed<R>(
+  handler: RawHandler<R>,
+): (request: ErasedRequest) => Effect.Effect<unknown, unknown, R>;
+// Erased: `checkFamily` matched every handler name to an endpoint of the group,
+// and the builder hands each handler only requests decoded by the endpoint
+// registered under its own name, the request it was declared over.
+function routed<R>(handler: RawHandler<R>): RawHandler<R> {
+  return handler;
+}
+
 /**
  * Registers one family's handlers with its `HttpApiBuilder` group, each
  * wrapped in the boundary, after {@link checkFamily}. The generic fold
@@ -405,10 +416,7 @@ export const layerFamily = <ApiId extends string, Groups extends HttpApiGroup.Co
   const wrapped: { readonly [endpoint: string]: ErasedHandler<R> } = R.map(
     family.handlers,
     (handler) => {
-      // SAFETY: `checkFamily` matched every handler name to an endpoint of the
-      // group, and the builder hands each handler only requests decoded by the
-      // endpoint registered under its own name — the request it was declared over.
-      const dispatch = handler as (request: ErasedRequest) => Effect.Effect<unknown, unknown, R>;
+      const dispatch = routed(handler);
       return (request: ErasedRequest) => respond(dispatch(request));
     },
   );

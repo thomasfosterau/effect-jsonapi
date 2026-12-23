@@ -468,15 +468,15 @@ const failedRules = (options: Conformance.Options) =>
     tiers: ["spec"],
     ids: { articles: "1", people: "1" },
     ...options,
-  })
-    .pipe(Effect.provide(Layer.mergeAll(live, layerPlatform)), Effect.scoped)
-    .pipe(
-      Effect.map((report) =>
-        report.outcomes
-          .filter((outcome) => P.isTagged(outcome, "Failed"))
-          .map((outcome) => outcome.rule.id),
-      ),
-    );
+  }).pipe(
+    Effect.provide(Layer.mergeAll(live, layerPlatform)),
+    Effect.scoped,
+    Effect.map((report) =>
+      report.outcomes
+        .filter((outcome) => P.isTagged(outcome, "Failed"))
+        .map((outcome) => outcome.rule.id),
+    ),
+  );
 
 describe("SqlService under the conformance kit", () => {
   it.effect("passes every spec read rule", () =>

@@ -82,7 +82,6 @@ export default defineConfig({
       // is a defect, not headroom: flip a rule back to `error` (delete its
       // line) when its count reaches zero.
       "effect/require-safety-comment-for-type-assertion": "warn",
-      "typescript/no-unsafe-type-assertion": "warn",
       "typescript/no-unnecessary-type-parameters": "warn",
       "typescript/no-generated-empty-object-type": "warn",
       "effecttsgo/any-unknown-in-error-context": "warn",
@@ -124,10 +123,22 @@ export default defineConfig({
       "promise/valid-params": "off",
       // `expect(value, message)` is Vitest API (two args), and the suites
       // assert through named helpers and `@effect/vitest` runners.
-      // Staged rollout: kept at "warn" site-wide; the `**/*.test.ts` override
-      // below carries the same level until pre-existing suites comply.
-      "vitest/valid-expect": "warn",
-      "vitest/expect-expect": "warn",
+      "vitest/valid-expect": ["error", { maxArgs: 2 }],
+      "vitest/expect-expect": [
+        "error",
+        {
+          assertFunctionNames: [
+            "expect",
+            "expectTypeOf",
+            "assert",
+            "assertType",
+            "expectFieldsets",
+            "expectHtmlFallthrough",
+            "expectSameMembers",
+            "expectSameUnion",
+          ],
+        },
+      ],
       // Test titles are computed (`it(name, …)` in table-driven helpers).
       "vitest/valid-title": "off",
       // Many `toThrow()` assertions pin only that a sync decode throws; the
@@ -142,6 +153,7 @@ export default defineConfig({
         {
           additionalTestBlockFunctions: [
             "it",
+            "it.prop",
             "it.effect",
             "it.live",
             "it.layer",
@@ -202,8 +214,10 @@ export default defineConfig({
         rules: {
           "eslint/no-unused-vars": "off",
           // Runtime-error rules are meaningless in files that never execute.
-          "effect/avoid-non-null-assertion": "warn",
-          "effect/avoid-untagged-errors": "warn",
+          "effect/avoid-non-null-assertion": "off",
+          // An assertion such as `Equal<A, B>` is made of type parameters.
+          "typescript/no-unnecessary-type-parameters": "off",
+          "effect/avoid-untagged-errors": "off",
         },
       },
       // Run in bare Node, outside any Effect runtime.
@@ -234,50 +248,12 @@ export default defineConfig({
           "eslint/no-await-in-loop": "off",
           "eslint/no-extend-native": "off",
           "effect/avoid-ts-ignore": "off",
-          // Staged rollout: these fire on pre-existing suites that assert
-          // through helpers the rules cannot see into. Flip to "error" (delete
-          // the line) as each file is brought into compliance.
-          "vitest/expect-expect": "warn",
-          "vitest/no-conditional-expect": "warn",
-          "vitest/no-standalone-expect": "warn",
-          "effect/avoid-untagged-errors": "warn",
-          "effect/avoid-try-catch": "warn",
-          "effect/throw-in-effect-gen": "warn",
-          "effect/no-unknown-parameters": "warn",
-          "effect/avoid-non-null-assertion": "warn",
-          "typescript/consistent-return": "warn",
         },
       },
       {
         files: ["test/declaration-emit.test.ts"],
         rules: {
           "effect/use-temp-file-scoped": "off",
-        },
-      },
-      // Staged rollout for source files with pre-existing violations.
-      {
-        files: [
-          "src/internal/conformance/core.ts",
-          "src/internal/conformance/crawl.ts",
-          "src/internal/responseBody.ts",
-          "src/ResourceHandlers.ts",
-        ],
-        rules: {
-          "effect/prefer-option-over-null": "warn",
-          "effect/no-unknown-parameters": "warn",
-        },
-      },
-      {
-        files: ["src/ResourceService.ts"],
-        rules: {
-          "effecttsgo/schema-number": "warn",
-          "typescript/no-unnecessary-type-arguments": "warn",
-        },
-      },
-      {
-        files: ["src/Resource.test.ts"],
-        rules: {
-          "effecttsgo/prefer-typed-schema-decoder": "warn",
         },
       },
     ],

@@ -110,10 +110,12 @@ const serve = (
     );
     return {
       status: response.status,
-      body: response.status === 204 ? null : ((await response.json()) as Schema.Json),
+      body: response.status === 204 ? null : decodeJson(await response.json()),
     };
   };
 };
+
+const decodeJson = Schema.decodeUnknownSync(Schema.Json);
 
 const policy = ResourceService.authorize(
   Person,
@@ -138,12 +140,7 @@ describe("ResourceService.includeTarget", () => {
         ...raw,
         find: (id: ResourceService.IdOf<typeof Person>, query: ResourceService.ReadQuery) =>
           Effect.flatMap(raw.find(id, query), (value) =>
-            Effect.flatMap(visible(value), (seen) =>
-              Option.match(seen, {
-                onNone: () => Effect.fail(notFound(id)),
-                onSome: Effect.succeed,
-              }),
-            ),
+            Effect.flatMap(visible(value), (seen) => Effect.fromOption(seen, () => notFound(id))),
           ),
       };
       const loaded = yield* ResourceService.includeTarget(wrapped)(["1", "2"]);
@@ -158,8 +155,10 @@ describe("ResourceService.includeTarget", () => {
     const request = serve((raw) => ({
       ...raw,
       find: (id, query) =>
-        Effect.flatMap(raw.find(id, query), (value) =>
-          value.attributes.private ? Effect.fail(notFound(id)) : Effect.succeed(value),
+        Effect.filterOrFail(
+          raw.find(id, query),
+          (value) => !value.attributes.private,
+          () => notFound(id),
         ),
     }));
     expect((await request("GET", "/people/2")).status).toBe(404);

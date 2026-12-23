@@ -950,7 +950,7 @@ const filterGenerator = (seed: number) => {
   const int = (max: number): number => Math.floor(random() * max);
   const pick = <A>(items: ReadonlyArray<A>): A => {
     const item = items[int(items.length)];
-    if (item === undefined) throw new Error("pick: empty");
+    assert(item !== undefined, "pick: empty");
     return item;
   };
 

@@ -316,15 +316,15 @@ const failedRules = (options: Conformance.Options, policy?: JsonApiConfig.Policy
       tiers: ["spec"],
       ids: { articles: "1", people: "1" },
       ...options,
-    })
-      .pipe(Effect.provide(Layer.mergeAll(layer, layerPlatform)), Effect.scoped)
-      .pipe(
-        Effect.map((report) =>
-          report.outcomes
-            .filter((outcome) => P.isTagged(outcome, "Failed"))
-            .map((outcome) => outcome.rule.id),
-        ),
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layer, layerPlatform)),
+      Effect.scoped,
+      Effect.map((report) =>
+        report.outcomes
+          .filter((outcome) => P.isTagged(outcome, "Failed"))
+          .map((outcome) => outcome.rule.id),
       ),
+    ),
   );
 
 describe("ResourceService.layer under the conformance kit", () => {
@@ -414,7 +414,7 @@ describe("create with a client-generated id", () => {
     );
     const { dispose, handler } = HttpRouter.toWebHandler(app);
     onTestFinished(() => dispose());
-    return async (body: unknown) => {
+    return async (body: Schema.Json) => {
       const response = await handler(
         new Request("http://localhost/articles", {
           method: "POST",

@@ -596,9 +596,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             const client = yield* buildClient;
             const articleId = Article.Id.make("1");
             const [firstComment, secondComment] = sampleComments;
-            if (firstComment === undefined || secondComment === undefined) {
-              return yield* Effect.die("sample comments missing");
-            }
+            assert(firstComment !== undefined && secondComment !== undefined);
 
             // Detach one comment
             yield* client.articles.removeCommentsRelationship({

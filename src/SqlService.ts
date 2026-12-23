@@ -304,8 +304,7 @@ function planOf(
       descriptor.kind === "paginated"
         ? Result.succeed({
             name,
-            // SAFETY: a relationship's target is a resource definition.
-            target: descriptor.ref() as ResourceService.Definition,
+            target: targetOf(descriptor),
             order: Option.getOrElse(descriptor.order, (): ReadonlyArray<Sort.Term> => []),
             storage: Option.filter(Option.fromUndefinedOr(storage[name]), isPaginated),
           })
@@ -313,6 +312,13 @@ function planOf(
     ),
     operators: options.operators ?? {},
   };
+}
+
+// The resource a relationship points at.
+function targetOf(descriptor: Relationship.Descriptor): ResourceService.Definition;
+// Erased: a descriptor's `ref` is typed at the supertype of every definition.
+function targetOf(descriptor: Relationship.Descriptor): Resource.Any {
+  return descriptor.ref();
 }
 
 // The column a filter or sort field names: an attribute's, or a to-one
@@ -657,10 +663,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
 
   const find = (id: string): Effect.Effect<Stored, E> =>
     Effect.flatMap(Effect.orDie(Effect.flatMap(rowsById([id]), values)), (found) =>
-      Option.match(Arr.head(found), {
-        onNone: () => Effect.fail(options.notFound(id)),
-        onSome: Effect.succeed,
-      }),
+      Effect.fromOption(Arr.head(found), () => options.notFound(id)),
     );
 
   // Whether the table holds `id`: the pre-check a write runs before it

@@ -195,8 +195,8 @@ describe("a component", () => {
 });
 
 describe("a component's name", () => {
-  const messageOf = (schema: Schema.Codec<unknown, unknown>, input: unknown) =>
-    Result.match(Schema.decodeUnknownResult(Schema.toCodecJson(schema))(input), {
+  const messageOf = (schema: Schema.Codec<unknown, unknown>, input: Schema.Json) =>
+    Result.match(Schema.decodeResult(Schema.toCodecJson(schema))(input), {
       onFailure: (error) => String(error),
       onSuccess: () => "decoded",
     });

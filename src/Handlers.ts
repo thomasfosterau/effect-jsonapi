@@ -2027,30 +2027,31 @@ export const withSelfLink =
   <A, E, R>(
     self: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R | HttpServerRequest.HttpServerRequest> =>
-    Effect.flatMap(self, (document) =>
-      P.isObject(document)
-        ? Effect.map(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
-            Option.match(
-              fillLinks(
-                Option.filter(
-                  Option.fromUndefinedOr(
-                    P.hasProperty(document, "links") ? document.links : undefined,
-                  ),
-                  P.isObject,
+    Effect.filterOrElse(
+      self,
+      (document) => !P.isObject(document),
+      (document) =>
+        Effect.map(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
+          Option.match(
+            fillLinks(
+              Option.filter(
+                Option.fromUndefinedOr(
+                  P.hasProperty(document, "links") ? document.links : undefined,
                 ),
-                {
-                  self: Option.some(`${(options?.base ?? "").replace(/\/$/, "")}${request.url}`),
-                },
+                P.isObject,
               ),
               {
-                onNone: () => document,
-                // SAFETY: only the `links` member changes, gaining a `self`
-                // the document's own `links` schema declares.
-                onSome: (links): A => Object.assign({}, document, { links }),
+                self: Option.some(`${(options?.base ?? "").replace(/\/$/, "")}${request.url}`),
               },
             ),
-          )
-        : Effect.succeed(document),
+            {
+              onNone: () => document,
+              // SAFETY: only the `links` member changes, gaining a `self`
+              // the document's own `links` schema declares.
+              onSome: (links): A => Object.assign({}, document, { links }),
+            },
+          ),
+        ),
     );
 
 /**

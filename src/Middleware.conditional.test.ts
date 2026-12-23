@@ -204,7 +204,7 @@ describe("weak body validators", () => {
     expect(first.vary).toBe("Accept");
 
     const revalidated = await read("GET", "/articles/1?fields[articles]=title", {
-      "if-none-match": first.etag!,
+      "if-none-match": first.etag ?? "",
     });
     expect(revalidated.status).toBe(304);
     expect(revalidated.text).toBe("");
@@ -229,7 +229,9 @@ describe("weak body validators", () => {
     const head = await read("HEAD", "/articles/1");
     expect(head.status).toBe(200);
     expect(head.etag).toBe(get.etag);
-    expect((await read("HEAD", "/articles/1", { "if-none-match": head.etag! })).status).toBe(304);
+    expect((await read("HEAD", "/articles/1", { "if-none-match": head.etag ?? "" })).status).toBe(
+      304,
+    );
     expect((await read("GET", "/articles/1", { "if-none-match": "not-a-tag" })).status).toBe(200);
   });
 
@@ -238,7 +240,7 @@ describe("weak body validators", () => {
     const first = await read("GET", "/articles/1");
     const response = await read("GET", "/articles/1", {
       "if-match": '"stale"',
-      "if-none-match": first.etag!,
+      "if-none-match": first.etag ?? "",
     });
     expect(response.status).toBe(412);
     expect(response.json).toMatchObject({
@@ -267,7 +269,7 @@ describe("resource version validators", () => {
     expect(
       (
         await read("GET", "/articles/1?include=author", {
-          "if-none-match": compound.etag!,
+          "if-none-match": compound.etag ?? "",
         })
       ).status,
     ).toBe(304);
@@ -336,7 +338,7 @@ describe("per-endpoint policy overrides", () => {
     expect(first.status).toBe(200);
     expect(first.etag).toMatch(/^W\//);
     expect(
-      (await off("GET", "/articles/1", undefined, { "if-none-match": first.etag! })).status,
+      (await off("GET", "/articles/1", undefined, { "if-none-match": first.etag ?? "" })).status,
     ).toBe(304);
 
     const version = overrideServer("version");

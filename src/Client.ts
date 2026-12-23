@@ -665,13 +665,19 @@ type EndpointFunction = (request?: {
   readonly responseMode?: string;
 }) => Effect.Effect<unknown, unknown, unknown>;
 
+const isDecodedAndResponse = <A>(
+  result: A,
+): result is A & readonly [unknown, HttpClientResponse.HttpClientResponse] =>
+  Array.isArray(result) && P.hasProperty(result[1], HttpClientResponse.TypeId);
+
 const wrapEndpoint =
   (endpoint: EndpointFunction): EndpointFunction =>
   (request) => {
     if (request?.responseMode === "response-only") return endpoint(request);
     const mode = request?.responseMode;
     return Effect.map(endpoint({ ...request, responseMode: "decoded-and-response" }), (result) => {
-      const [value, response] = result as [unknown, HttpClientResponse.HttpClientResponse];
+      if (!isDecodedAndResponse(result)) return result;
+      const [value, response] = result;
       const etag = response.headers["etag"];
       if (etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
         documentValidators.set(value, etag);
@@ -680,27 +686,20 @@ const wrapEndpoint =
     });
   };
 
-const wrapValidators = <A>(client: A): A => {
-  const wrap = <Value>(value: Value): Value => {
-    if (P.isFunction(value)) return wrapEndpoint(value as EndpointFunction) as Value;
-    if (P.isObject(value)) {
-      return R.fromEntries(
-        R.toEntries(value as R.ReadonlyRecord<string, unknown>).map(([key, member]) => [
-          key,
-          wrap(member),
-        ]),
-      ) as Value;
-    }
-    return value;
-  };
-  return wrap(client);
-};
+const isEndpoint = <A>(value: A): value is A & EndpointFunction => P.isFunction(value);
+
+function wrapValidators<A>(client: A): A;
+// Erased: every endpoint is wrapped in one of its own type.
+function wrapValidators<A>(client: A) {
+  if (P.isObject(client)) return R.map(client, (member) => wrapValidators(member));
+  return isEndpoint(client) ? wrapEndpoint(client) : client;
+}
 
 const withValidators = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
   options?: WithOptions,
 ): Effect.Effect<A, E, R> =>
-  options?.conditional === true ? Effect.map(effect, wrapValidators) : effect;
+  options?.conditional === true ? Effect.map(effect, (client) => wrapValidators(client)) : effect;
 
 class MissingDocumentValidator extends Schema.TaggedError<
   MissingDocumentValidator,

@@ -1769,9 +1769,9 @@ const versionValidator = (
   const primary = Version.fromWire(declaration.resource, data);
   if (Option.isNone(primary)) return Effect.succeedNone;
   const included = document.value["included"];
-  if (included === undefined) return Effect.succeed(Option.some(primary.value));
+  if (included === undefined) return Effect.succeedSome(primary.value);
   if (!Array.isArray(included)) return Effect.succeedNone;
-  if (Arr.isReadonlyArrayEmpty(included)) return Effect.succeed(Option.some(primary.value));
+  if (Arr.isReadonlyArrayEmpty(included)) return Effect.succeedSome(primary.value);
   const graph = resourceGraph(declaration.resource);
   const versions = Option.all(
     included.map((member) => {
@@ -1783,12 +1783,11 @@ const versionValidator = (
   if (Option.isNone(versions)) return Effect.succeedNone;
   const primaryVersion = Version.wire(declaration.resource, data);
   if (Option.isNone(primaryVersion)) return Effect.succeedNone;
-  return Effect.map(
+  return Effect.asSome(
     digestValidator(
       digest,
       render([primaryVersion.value, query, versions.value.map((tag) => tag.value)]),
     ),
-    Option.some,
   );
 };
 
@@ -1806,7 +1805,7 @@ const currentValidator = (
   }
   return Option.match(bodyText(response), {
     onNone: () => Effect.succeedNone,
-    onSome: (text) => Effect.map(digestValidator(digest, text), Option.some),
+    onSome: (text) => Effect.asSome(digestValidator(digest, text)),
   });
 };
 

@@ -49,7 +49,7 @@ describe("Client constructors", () => {
     Effect.gen(function* () {
       const client = yield* Client.make(Api, { baseUrl: "http://localhost", decodeErrors: true });
       const status = yield* client.articles.get({ params: { id }, query: {} }).pipe(
-        Effect.map(() => 200),
+        Effect.as(200),
         Effect.catchTag("ErrorResponse", (error) => Effect.succeed(error.status)),
       );
       expect(status).toBe(404);
@@ -87,7 +87,7 @@ describe("Client constructors", () => {
         decodeErrors: true,
       });
       const status = yield* get({ params: { id }, query: {} }).pipe(
-        Effect.map(() => 200),
+        Effect.as(200),
         Effect.catchTag("ErrorResponse", (error) => Effect.succeed(error.status)),
       );
       expect([sent[1]?.headers["accept"], status]).toEqual([MEDIA_TYPE, 404]);
