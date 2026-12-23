@@ -234,17 +234,22 @@ export interface McpTools<E, R, RequestServices> {
 // The api, read
 // ---------------------------------------------------------------------------
 
+type Headers = R.ReadonlyRecord<string, string>;
+
 // The options with their group names erased.
-interface ErasedOptions {
+interface Choices {
   readonly groups?: ReadonlyArray<string>;
   readonly list?: "byType" | "combined";
   readonly maxPageSize?: number;
   readonly include?: { readonly maxDepth: number };
   readonly writes?: Partial<R.ReadonlyRecord<string, ReadonlyArray<string>>>;
-  readonly headers?: Effect.Effect<R.ReadonlyRecord<string, string>, never, unknown>;
-  readonly rollback?: Effect.Effect<Rollback, unknown, unknown>;
   readonly scope?: Options<HttpApiGroup.Top>["scope"];
   readonly templates?: R.ReadonlyRecord<string, string>;
+}
+
+interface ErasedOptions<HeaderServices, E, RollbackServices> extends Choices {
+  readonly headers?: Effect.Effect<Headers, never, HeaderServices>;
+  readonly rollback?: Effect.Effect<Rollback, E, RollbackServices>;
 }
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -343,16 +348,17 @@ const endpointDescription = (endpoint: HttpApiEndpoint.Top): string =>
 // ---------------------------------------------------------------------------
 
 // What a call runs with: the api, the caller's headers and the rollback.
-interface Runtime {
-  readonly app: App<unknown>;
-  readonly headers: Effect.Effect<R.ReadonlyRecord<string, string>, never, unknown>;
+interface Runtime<E, R> {
+  readonly app: App<E, R>;
+  readonly headers: Effect.Effect<Headers, never, R>;
   readonly rollback: Option.Option<Rollback>;
 }
 
-type Run = (runtime: Runtime, args: Arguments) => Effect.Effect<Success, Failure, unknown>;
+// A tool is derived before its runtime is built, so it runs with any.
+type Run = <E, R>(runtime: Runtime<E, R>, args: Arguments) => Effect.Effect<Success, Failure, R>;
 
 interface Definition {
-  readonly tool: DerivedTool<unknown>;
+  readonly tool: DerivedTool;
   readonly run: Run;
 }
 
@@ -365,7 +371,10 @@ const failureOf = (answer: Answer): Failure =>
     refusal(answer.status, "Request Failed", `The api answered ${answer.status}`),
   );
 
-const request = ({ app, headers }: Runtime, call: Call): Effect.Effect<Answer, Failure, unknown> =>
+const request = <E, R>(
+  { app, headers }: Runtime<E, R>,
+  call: Call,
+): Effect.Effect<Answer, Failure, R> =>
   Effect.filterOrFail(
     Effect.flatMap(headers, (own) => send(app, own, call)),
     ({ status }) => status < 300,
@@ -423,7 +432,7 @@ interface Spec {
   readonly destructive: boolean;
 }
 
-function makeTool(spec: Spec): DerivedTool<unknown>;
+function makeTool(spec: Spec): DerivedTool;
 // Erased: the services a call needs come from the api, not from the tool.
 function makeTool(spec: Spec): Tool.Any {
   return (
@@ -457,7 +466,7 @@ const Id = Schema.String.annotate({ description: "The resource's id." });
 // The include paths of at most `maxDepth` hops, for the reads that admit any.
 const includeField = (
   endpoints: ReadonlyArray<HttpApiEndpoint.Top>,
-  { include }: ErasedOptions,
+  { include }: Choices,
 ): Schema.Struct.Fields => {
   const maxDepth = include?.maxDepth ?? 0;
   const paths = Arr.dedupe(
@@ -650,7 +659,10 @@ const readOne =
     );
 
 interface Reading {
-  readonly options: ErasedOptions;
+  readonly options: Choices;
+  // Whether a write tool can tell callers apart, and can undo a write.
+  readonly identified: boolean;
+  readonly undoable: boolean;
   readonly maxPageSize: number;
   readonly scope: (type: string, access: "read" | "write") => string;
 }
@@ -660,7 +672,7 @@ const readTool = (
     readonly parameters: Schema.Struct.Fields;
     readonly success: Schema.Struct.Fields;
   },
-): DerivedTool<unknown> =>
+): DerivedTool =>
   makeTool({
     ...spec,
     parameters: parametersOf(spec.parameters),
@@ -715,7 +727,7 @@ const sharedTool = (
     readonly parameters: Schema.Struct.Fields;
     readonly success: Schema.Struct.Fields;
   },
-): DerivedTool<unknown> => {
+): DerivedTool => {
   const types = Arr.dedupe(served.map(({ operation }) => operation.type));
   return readTool({
     name: spec.name,
@@ -897,18 +909,18 @@ const dataOf = (answer: Answer): Schema.Json =>
     : null;
 
 // A write inside the rollback, and the resource before and after it.
-const dryRun = (
-  runtime: Runtime,
+const dryRun = <E, R>(
+  runtime: Runtime<E, R>,
   rollback: Rollback,
   call: Call,
   get: Option.Option<HttpApiEndpoint.Top>,
 ): Effect.Effect<
   { readonly answer: Answer; readonly changes: JsonPatch.JsonPatch },
   Failure,
-  unknown
+  R
 > => {
   const { args } = call;
-  const stored: Effect.Effect<Option.Option<Schema.Json>, never, unknown> = args.id === undefined
+  const stored: Effect.Effect<Option.Option<Schema.Json>, never, R> = args.id === undefined
     ? Effect.succeedNone
     : Option.match(get, {
         onNone: () => Effect.succeedNone,
@@ -965,7 +977,7 @@ const writeTool = (
   const IfMatch = Schema.String.check(Schema.isPattern(/^[\x20-\x7e]+$/)).annotate({
     description: "The `etag` the change is based on; the write is refused if it is out of date.",
   });
-  const rehearsable = !readOnly && reading.options.rollback !== undefined;
+  const rehearsable = !readOnly && reading.undoable;
   const parameters = {
     ...fieldsWhen(pathParameters(endpoint).includes("id"), { id: Id }),
     ...fieldsWhen(Arr.isReadonlyArrayNonEmpty(others), {
@@ -1030,9 +1042,9 @@ const writeDefinitions = (
   gets: ReadonlyArray<Served>,
   reading: Reading,
 ): ReadonlyArray<Definition> => {
-  const { headers, writes = {} } = reading.options;
+  const { writes = {} } = reading.options;
   if (
-    headers === undefined &&
+    !reading.identified &&
     R.values(writes)
       .flatMap((names) => names ?? [])
       .some(() => true)
@@ -1077,11 +1089,11 @@ const templateSegments = (uri: string): ReadonlyArray<string> => {
     : fail(`the template "${uri}" must contain \`{id}\` once`);
 };
 
-const templateLayer = (
-  runtime: Runtime,
+const templateLayer = <E, R>(
+  runtime: Runtime<E, R>,
   { endpoint, operation }: Served,
   segments: ReadonlyArray<string>,
-): Layer.Layer<never, never, unknown> => {
+) => {
   const id = McpSchema.param("id", Schema.String);
   return McpServer.resource(
     Object.assign([...segments], { raw: segments }),
@@ -1107,8 +1119,11 @@ const templateLayer = (
 // The derivation
 // ---------------------------------------------------------------------------
 
-// The runtime, built once for the tools and the templates together.
-class Live extends Context.Service<Live, Runtime>()("effect-jsonapi/McpTools/Live") {}
+// Identifies the runtime of one derivation, built once for its tools and its
+// templates together.
+interface Live {
+  readonly _: unique symbol;
+}
 
 /**
  * Derives MCP tools from a JSON:API `HttpApi` and the layer that serves it
@@ -1195,11 +1210,11 @@ export function fromApi<
 >;
 // Erased: the api's groups are folded dynamically, and the services its
 // requests need are only ever passed through.
-export function fromApi(
+export function fromApi<A, E, R, HeaderServices, RollbackError, RollbackServices>(
   api: HttpApi.Top,
-  layer: Layer.Layer<unknown, unknown, unknown>,
-  options: ErasedOptions = {},
-): McpTools<unknown, unknown, unknown> {
+  layer: Layer.Layer<A, E, R>,
+  options: ErasedOptions<HeaderServices, RollbackError, RollbackServices> = {},
+) {
   const maxPageSize = options.maxPageSize ?? DEFAULT_PAGE_SIZE;
   if (!Number.isInteger(maxPageSize) || maxPageSize < 1) {
     fail(`\`maxPageSize\` must be a positive integer, got ${String(maxPageSize)}`);
@@ -1212,6 +1227,8 @@ export function fromApi(
   if (Option.isSome(unknown)) fail(`the api has no group "${unknown.value}"`);
   const reading: Reading = {
     options,
+    identified: options.headers !== undefined,
+    undoable: options.rollback !== undefined,
     maxPageSize,
     scope: (type, access) => options.scope?.({ type, access }) ?? `${type}:${access}`,
   };
@@ -1239,19 +1256,34 @@ export function fromApi(
     ),
   }));
 
+  const app = HttpRouter.toHttpEffect(layer);
+  type App = Effect.Success<typeof app>;
+  type RequestServices =
+    | HttpRouter.Request.Only<"Requires", R>
+    | HttpRouter.Request.Only<"GlobalRequires", R>
+    | HeaderServices;
+  /**
+   * What each request needs is the caller's to provide, per request.
+   *
+   * @effect-expect-leaking HeaderServices | Only<"GlobalRequires", R> | Only<"Requires", R>
+   */
+  const Live = Context.Service<Live, Runtime<Effect.Error<App>, RequestServices>>(
+    "effect-jsonapi/McpTools/Live",
+  );
   const live = Layer.effect(
     Live,
     Effect.gen(function* () {
-      const app = yield* HttpRouter.toHttpEffect(layer);
       const rollback = options.rollback === undefined ? undefined : yield* options.rollback;
       return {
-        app,
+        app: yield* app,
         headers: options.headers ?? Effect.succeed({}),
         rollback: Option.fromUndefinedOr(rollback),
       };
     }),
   );
-  const toolkit = Toolkit.make(...definitions.map(({ tool }) => tool));
+  const toolkit = Toolkit.make(
+    ...definitions.map(({ tool }): DerivedTool<RequestServices> => tool),
+  );
   const handlers = toolkit.toLayer(
     Effect.map(Live, (runtime) =>
       R.fromIterableWith(definitions, ({ run, tool }) => [
@@ -1261,13 +1293,14 @@ export function fromApi(
     ),
   );
   const resources = Layer.unwrap(
-    Effect.map(Live, (runtime) =>
-      templates.reduce<Layer.Layer<never, never, unknown>>(
-        (merged, { entry, segments }) =>
-          Layer.merge(merged, templateLayer(runtime, entry, segments)),
+    Effect.map(Live, (runtime) => {
+      const template = ({ entry, segments }: (typeof templates)[number]) =>
+        templateLayer(runtime, entry, segments);
+      return templates.reduce<ReturnType<typeof template>>(
+        (merged, next) => Layer.merge(merged, template(next)),
         Layer.empty,
-      ),
-    ),
+      );
+    }),
   );
   return {
     toolkit,

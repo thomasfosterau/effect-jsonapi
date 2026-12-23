@@ -9,6 +9,7 @@
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { identity } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
@@ -40,6 +41,7 @@ import { serviceFree } from "./internal/schemaExt.js";
 import { Completes } from "./internal/jobs.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
+import { type ErasedGroup, type ErasedRequest, erase } from "./internal/erasedGroup.js";
 import { batchesFind, forResource, type Loaders, pairBatch } from "./internal/erasedService.js";
 import * as Pagination from "./Pagination.js";
 import * as Query from "./Query.js";
@@ -416,10 +418,9 @@ export function includeTarget<A extends Handlers.ResourceValue, E, R>(service: {
 }): Handlers.IncludeTarget<A, E, R>;
 // Erased over the id's brand: the include walk hands a loader the ids its own
 // type's linkage carries, which the router decoded through the same `Id`.
-export function includeTarget(service: {
-  readonly find: (id: string, query: ReadQuery) => Erased<Handlers.ResourceValue>;
-  readonly findMany?: (ids: ReadonlyArray<string>) => Erased<ReadonlyArray<Handlers.ResourceValue>>;
-}): Handlers.IncludeTarget<Handlers.ResourceValue, unknown, unknown> {
+export function includeTarget<E, R>(
+  service: Loaders<E, R>,
+): Handlers.IncludeTarget<Handlers.ResourceValue, E, R> {
   return Option.getOrElse(
     Option.filter(Option.fromUndefinedOr(service.findMany), (findMany) =>
       batchesFind(service.find, findMany),
@@ -622,11 +623,11 @@ export function authorize<
 ): Effect.Effect<Service<Res, E | AuthorizeError<O>, R | AuthorizeServices<O>>, LE, LR>;
 // Erased: the policy reads and writes the values and arguments the service
 // itself answers and takes.
-export function authorize(
+export function authorize<E, R, LE, LR>(
   _resource: Definition,
-  service: Members | Erased<Members>,
-  options: ErasedAuthorizeOptions<unknown>,
-): Members | Erased<Members> {
+  service: Members<E, R> | Effect.Effect<Members<E, R>, LE, LR>,
+  options: ErasedAuthorizeOptions<E, R>,
+): Members<E, R> | Effect.Effect<Members<E, R>, LE, LR> {
   return Effect.isEffect(service)
     ? Effect.map(service, (built) => authorized(built, options))
     : authorized(service, options);
@@ -634,22 +635,34 @@ export function authorize(
 
 // A service's members as function-valued properties, which the wrapper
 // passes around unbound.
-interface Members extends Loaders {
-  readonly list?: (query: ListQuery) => Erased<Page<Value>>;
-  readonly create?: (data: WriteData) => Erased<Value>;
-  readonly update?: (id: string, data: WriteData, options?: WriteOptions) => Erased<Value>;
-  readonly delete?: (id: string, options?: WriteOptions) => Erased<void>;
-  readonly related?: (id: string, relationship: string, query: ListQuery) => Erased<Page<Value>>;
+interface Members<E, R> extends Loaders<E, R> {
+  readonly list?: (query: ListQuery) => Effect.Effect<Page<Value>, E, R>;
+  readonly create?: (data: WriteData) => Effect.Effect<Value, E, R>;
+  readonly update?: (
+    id: string,
+    data: WriteData,
+    options?: WriteOptions,
+  ) => Effect.Effect<Value, E, R>;
+  readonly delete?: (id: string, options?: WriteOptions) => Effect.Effect<void, E, R>;
+  readonly related?: (
+    id: string,
+    relationship: string,
+    query: ListQuery,
+  ) => Effect.Effect<Page<Value>, E, R>;
   readonly count?: (
     ids: ReadonlyArray<string>,
     relationship: string,
-  ) => Erased<R.ReadonlyRecord<string, number>>;
-  readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue>;
-  readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
-  readonly removeFromRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
+  ) => Effect.Effect<R.ReadonlyRecord<string, number>, E, R>;
+  readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue, E, R>;
+  readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>, E, R>;
+  readonly removeFromRelationship?: RelationshipWrite<ReadonlyArray<Identifier>, E, R>;
 }
 
-type RelationshipWrite<D> = (id: string, relationship: string, data: D) => Erased<void>;
+type RelationshipWrite<D, E, R> = (
+  id: string,
+  relationship: string,
+  data: D,
+) => Effect.Effect<void, E, R>;
 
 interface ErasedWriteRequest {
   readonly _tag: WriteRequest<Definition>["_tag"];
@@ -660,36 +673,49 @@ interface ErasedWriteRequest {
 
 // Method signatures, whose parameters compare bivariantly, so every
 // `AuthorizeOptions<Res, E, R>` is one; called through `?.`, never unbound.
-interface ErasedAuthorizeOptions<E> {
+interface ErasedAuthorizeOptions<E, R> {
   readonly read?: {
-    visible(value: Value): Erased<Option.Option<Value>>;
+    visible(value: Value): Effect.Effect<Option.Option<Value>, E, R>;
     hidden(id: string): E;
   };
-  related?(value: Value, relationship: string): Erased<Option.Option<Value>>;
-  write?(request: ErasedWriteRequest): Erased<void>;
+  related?(value: Value, relationship: string): Effect.Effect<Option.Option<Value>, E, R>;
+  write?(request: ErasedWriteRequest): Effect.Effect<void, E, R>;
 }
 
 // `wrap` over a member the service may lack.
 const around = <F, G>(member: Option.Option<F>, wrap: (member: F) => G): Option.Option<G> =>
   Option.map(member, wrap);
 
-const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>): Members => {
-  const visible = (value: Value): Erased<Option.Option<Value>> =>
-    Option.match(Option.fromUndefinedOr(options.read), {
+const authorized = <E, R>(
+  service: Members<E, R>,
+  options: ErasedAuthorizeOptions<E, R>,
+): Members<E, R> => {
+  const policy = Option.fromUndefinedOr(options.read);
+  const visible = (value: Value): Effect.Effect<Option.Option<Value>, E, R> =>
+    Option.match(policy, {
       onNone: () => Effect.succeedSome(value),
       onSome: (read) => read.visible(value),
     });
-  const shown = (id: string) => (value: Value) =>
-    Effect.flatMap(visible(value), (seen) =>
-      Effect.fromOption(seen, () => options.read?.hidden(id)),
-    );
+  const shown =
+    (id: string) =>
+    (value: Value): Effect.Effect<Value, E, R> =>
+      Option.match(policy, {
+        onNone: () => Effect.succeed(value),
+        onSome: (read) =>
+          Effect.flatMap(read.visible(value), (seen) =>
+            Effect.fromOption(seen, () => read.hidden(id)),
+          ),
+      });
   const keepVisible = (values: ReadonlyArray<Value>) =>
     Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Arr.getSomes);
   const find = (id: string, query: ReadQuery) => Effect.flatMap(service.find(id, query), shown(id));
   // A write may touch only a resource the read policy shows.
-  const seen = (id: string): Erased<void> =>
-    P.isUndefined(options.read) ? Effect.void : Effect.asVoid(find(id, {}));
-  const guarded = <A>(request: ErasedWriteRequest, write: Erased<A>): Erased<A> =>
+  const seen = (id: string): Effect.Effect<void, E, R> =>
+    Option.isNone(policy) ? Effect.void : Effect.asVoid(find(id, {}));
+  const guarded = <A>(
+    request: ErasedWriteRequest,
+    write: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
     Effect.andThen(
       Effect.andThen(
         Option.match(Option.fromUndefinedOr(request.id), {
@@ -704,11 +730,16 @@ const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>):
     options.related?.(value, relationship) ?? Effect.succeedSome(value);
   const load = includeTarget(service);
   const relationshipWrite =
-    <D>(tag: ErasedWriteRequest["_tag"], write: RelationshipWrite<D>): RelationshipWrite<D> =>
+    <D>(
+      tag: ErasedWriteRequest["_tag"],
+      write: RelationshipWrite<D, E, R>,
+    ): RelationshipWrite<D, E, R> =>
     (id, relationship, data) =>
       guarded({ _tag: tag, id, relationship, data }, write(id, relationship, data));
-  const member = <K extends keyof Members>(key: K, wrapped: Option.Option<Members[K]>) =>
-    definedMember(key, Option.getOrUndefined(wrapped));
+  const member = <K extends keyof Members<E, R>>(
+    key: K,
+    wrapped: Option.Option<Members<E, R>[K]>,
+  ) => definedMember(key, Option.getOrUndefined(wrapped));
   return pairBatch({
     find,
     findMany: (ids: ReadonlyArray<string>) => Effect.flatMap(load(ids), keepVisible),
@@ -810,7 +841,6 @@ export type GroupError<
 
 type Identifier = Handlers.ResourceIdentifierValue;
 type Value = Handlers.ResourceValue;
-type Erased<A = unknown> = Effect.Effect<A, unknown, unknown>;
 
 // The service member each operation calls, beyond `find`.
 const requiredMember: R.ReadonlyRecord<Kind["_tag"], Option.Option<keyof ErasedService>> = {
@@ -826,9 +856,6 @@ const requiredMember: R.ReadonlyRecord<Kind["_tag"], Option.Option<keyof ErasedS
   removeRelationship: Option.some("removeFromRelationship"),
 };
 
-// The request an erased group's builder hands every handler.
-type ErasedRequest = Parameters<HttpApiEndpoint.Handler<HttpApiEndpoint.Top, never, never>>[0];
-
 // The request the router hands each handler, as the endpoints declare it.
 interface Request extends ErasedRequest {
   readonly params: { readonly id: string };
@@ -837,13 +864,24 @@ interface Request extends ErasedRequest {
   readonly headers: { readonly "if-match"?: string };
 }
 
-type Handler = (request: Request) => Erased;
+// What a handler fails with beyond its service's own failures.
+type WriteFailure = ApiError.PreconditionFailed | ApiError.PreconditionRequired;
+
+type Handler<E, R> = (request: Request) => Effect.Effect<unknown, E | WriteFailure, R>;
+
+// A group's handlers as its builder takes them. An index signature, as the
+// erased group's endpoint map is, so the builder sees every endpoint handled.
+interface Routes<E, R> {
+  readonly [endpoint: string]: (request: ErasedRequest) => Effect.Effect<unknown, E, R>;
+}
 
 // A handler as the router calls it.
-function routed(handler: Handler): (request: ErasedRequest) => Erased;
+function routed<E, R>(
+  handler: Handler<E, R>,
+): (request: ErasedRequest) => Effect.Effect<unknown, E | WriteFailure, R>;
 // Erased: the router hands a handler only requests its own endpoint decoded,
 // and an `Endpoint.*` operation declares them in `Request`'s shape.
-function routed(handler: Handler): Handler {
+function routed<E, R>(handler: Handler<E, R>): Handler<E, R> {
   return handler;
 }
 
@@ -873,10 +911,10 @@ const keyOf = (identifier: Identifier): string => `${identifier.type}:${identifi
 // by `(type, id)` — the first load of an identifier wins, as a linear scan
 // would. Building the index once keeps matching an identifier a lookup
 // instead of a scan over every loaded row.
-const loadIndex = (
+const loadIndex = <E, R>(
   identifiers: ReadonlyArray<Identifier>,
-  targets: Handlers.IncludeTargets,
-): Erased<MutableHashMap.MutableHashMap<string, Value>> =>
+  targets: Handlers.IncludeTargets<E, R>,
+): Effect.Effect<MutableHashMap.MutableHashMap<string, Value>, E, R> =>
   Effect.map(
     Effect.forEach(
       Arr.dedupe(Arr.map(identifiers, (identifier) => identifier.type)),
@@ -910,10 +948,10 @@ const loadIndex = (
 
 // The resources the identifiers name, loaded through the targets, in order;
 // identifiers no target returns are left out.
-const loadAll = (
+const loadAll = <E, R>(
   identifiers: ReadonlyArray<Identifier>,
-  targets: Handlers.IncludeTargets,
-): Erased<ReadonlyArray<Value>> =>
+  targets: Handlers.IncludeTargets<E, R>,
+): Effect.Effect<ReadonlyArray<Value>, E, R> =>
   Effect.map(loadIndex(identifiers, targets), (index) =>
     Arr.getSomes(
       Arr.map(identifiers, (identifier) => MutableHashMap.get(index, keyOf(identifier))),
@@ -992,11 +1030,9 @@ const fieldLinks = (
 };
 
 // The page a collection endpoint's strategy resolves the request to, added to
-// the query as `pagination`; the query unchanged without a strategy.
-const resolvedPage = (
-  endpoint: HttpApiEndpoint.Top,
-  query: ListQuery,
-): Effect.Effect<ListQuery, unknown> =>
+// the query as `pagination`; the query unchanged without a strategy. The
+// strategy's own errors, which the endpoint declares, are erased with it.
+const resolvedPage = (endpoint: HttpApiEndpoint.Top, query: ListQuery): Effect.Effect<ListQuery> =>
   Option.match(strategyOf(endpoint), {
     onNone: () => Effect.succeed(query),
     onSome: (strategy) =>
@@ -1043,12 +1079,12 @@ const pagedMembers = (
 };
 
 // What every handler of one endpoint closes over.
-interface Wiring {
+interface Wiring<E, R> {
   readonly endpoint: HttpApiEndpoint.Top;
   readonly resource: Definition;
-  readonly service: ErasedService;
-  readonly targets: Handlers.IncludeTargets;
-  readonly options: LayerOptions<Handlers.IncludeTargets, unknown>;
+  readonly service: ErasedService<E, R>;
+  readonly targets: Handlers.IncludeTargets<E, R>;
+  readonly options: LayerOptions<Handlers.IncludeTargets<E, R>, E>;
   readonly conditionalRequests: ConditionalRequests;
   // The path of each relationship's related endpoint the group declares.
   readonly related: R.ReadonlyRecord<string, string>;
@@ -1059,7 +1095,7 @@ interface Wiring {
 
 // The `included` member of a read's document: absent without `?include=`.
 const includedFor =
-  ({ targets, resolve }: Wiring) =>
+  <E, R>({ targets, resolve }: Wiring<E, R>) =>
   (primary: Parameters<typeof Handlers.resolveIncluded>[0], query: ReadQuery) =>
     Effect.map(
       Handlers.resolveIncluded(primary, Option.fromUndefinedOr(query.include), targets, resolve),
@@ -1073,11 +1109,11 @@ const includedFor =
 const project = (query: ReadQuery) => Handlers.project(query.fields);
 
 // The `jsonapi` member of every document, when the layer was given one.
-const versionOf = ({ options }: Wiring) => definedMember("jsonapi", options.jsonapi);
+const versionOf = <E, R>({ options }: Wiring<E, R>) => definedMember("jsonapi", options.jsonapi);
 
 const caller =
-  (service: ErasedService) =>
-  <K extends keyof ErasedService>(key: K) =>
+  <E, R>(service: ErasedService<E, R>) =>
+  <K extends keyof ErasedService<E, R>>(key: K) =>
     // `layer` checked, when it was built, that the service has every member
     // the group's endpoints call.
     Option.getOrThrowWith(Option.fromUndefinedOr(service[key]), () =>
@@ -1085,11 +1121,11 @@ const caller =
     );
 
 // Fails with `missingTarget` for the first identifier no target loads.
-const missingChecked = (
-  targets: Handlers.IncludeTargets,
-  missingTarget: Option.Option<NonNullable<Wiring["options"]["missingTarget"]>>,
+const missingChecked = <E, R>(
+  targets: Handlers.IncludeTargets<E, R>,
+  missingTarget: Option.Option<(identifier: Identifier, pointer: string) => E>,
   pointed: ReadonlyArray<Pointed>,
-): Erased<void> =>
+): Effect.Effect<void, E, R> =>
   Option.match(missingTarget, {
     onNone: () => Effect.void,
     onSome: (missing) =>
@@ -1114,7 +1150,10 @@ const missingChecked = (
         : Effect.void,
   });
 
-const checked = ({ targets, options }: Wiring, pointed: ReadonlyArray<Pointed>): Erased<void> =>
+const checked = <E, R>(
+  { targets, options }: Wiring<E, R>,
+  pointed: ReadonlyArray<Pointed>,
+): Effect.Effect<void, E, R> =>
   missingChecked(targets, Option.fromUndefinedOr(options.missingTarget), pointed);
 
 // The identifiers of a resource object's relationships, `pointer` being the
@@ -1124,10 +1163,10 @@ const payloadIdentifiers = (data: WriteData, pointer: string): ReadonlyArray<Poi
     pointedLinkage(relationship.data, `${pointer}/relationships/${name}/data`),
   );
 
-const writeOptions = (
-  wiring: Wiring,
+const writeOptions = <E, R>(
+  wiring: Wiring<E, R>,
   header: Option.Option<string>,
-): Result.Result<WriteOptions, ApiError.PreconditionFailed | ApiError.PreconditionRequired> => {
+): Result.Result<WriteOptions, WriteFailure> => {
   const declaration = Context.getOption(wiring.endpoint.annotations, Conditional.Annotation);
   if (
     wiring.conditionalRequests.validators !== "version" ||
@@ -1189,8 +1228,8 @@ const withCount = (
 // The primary resources of a read with the counts its request asks for: one
 // service call per relationship, for all of them together.
 const counted =
-  ({ endpoint, resource, service }: Wiring) =>
-  (values: ReadonlyArray<Value>, query: ReadQuery): Erased<ReadonlyArray<Value>> => {
+  <E, R>({ endpoint, resource, service }: Wiring<E, R>) =>
+  (values: ReadonlyArray<Value>, query: ReadQuery): Effect.Effect<ReadonlyArray<Value>, E, R> => {
     const requested = Arr.filterMap(requestedCounts(endpoint, query), (name) =>
       Result.fromOption(
         Option.map(
@@ -1230,16 +1269,16 @@ const counted =
   };
 
 // The handlers of the resource operations.
-const resourceHandler = (
+const resourceHandler = <E, R>(
   tag: "get" | "list" | "create" | "update" | "delete",
-  wiring: Wiring,
-): Handler => {
+  wiring: Wiring<E, R>,
+): Handler<E, R> => {
   const { endpoint, service } = wiring;
   const included = includedFor(wiring);
   const counts = counted(wiring);
   const version = versionOf(wiring);
   const call = caller(service);
-  const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
+  const handlers: R.ReadonlyRecord<typeof tag, Handler<E, R>> = {
     get: ({ params, query }) =>
       Effect.flatMap(service.find(params.id, query), (value) =>
         Effect.map(
@@ -1305,11 +1344,11 @@ const resourceHandler = (
 };
 
 // The handlers of the relationship operations.
-const relationshipHandler = (
+const relationshipHandler = <E, R>(
   tag: "related" | "relationship" | "updateRelationship" | "addRelationship" | "removeRelationship",
   relationship: string,
-  wiring: Wiring,
-): Handler => {
+  wiring: Wiring<E, R>,
+): Handler<E, R> => {
   const { endpoint, resource, service, targets } = wiring;
   const included = includedFor(wiring);
   const version = versionOf(wiring);
@@ -1415,7 +1454,7 @@ const relationshipHandler = (
       },
     );
 
-  const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
+  const handlers: R.ReadonlyRecord<typeof tag, Handler<E, R>> = {
     related: ({ params, query }) =>
       Effect.flatMap(page(params.id, query), (members) =>
         Effect.map(included(members.items, query), (compound) => {
@@ -1485,11 +1524,13 @@ const declaresCounts = (endpoint: HttpApiEndpoint.Top): boolean =>
   );
 
 // One endpoint's handler, after the checks `layer` makes when it is built.
-const endpointHandler = (
+const endpointHandler = <E, R>(
   group: string,
   endpoint: HttpApiEndpoint.Top,
-  wiring: Omit<Wiring, "endpoint" | "resolve">,
-): Effect.Effect<readonly [string, (request: ErasedRequest) => Erased]> => {
+  wiring: Omit<Wiring<E, R>, "endpoint" | "resolve">,
+): Effect.Effect<
+  readonly [string, (request: ErasedRequest) => Effect.Effect<unknown, E | WriteFailure, R>]
+> => {
   const defect = (message: string) =>
     Effect.die(
       declarationError(
@@ -1630,14 +1671,14 @@ export function layer<
   | Handlers.IncludeTargetServices<Targets>
   | Exclude<HttpApiBuilder.Handlers.Context<Return>, Scope.Scope>
 >;
-export function layer(
+export function layer<E, R, LE, LR, HE, HR>(
   api: HttpApi.Top,
   group: string,
   resource: Definition,
-  service: ErasedService | Erased<ErasedService>,
-  options?: LayerOptions<Handlers.IncludeTargets, unknown> &
-    HandlersOption<HttpApiGroup.Top, unknown>,
-): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> {
+  service: ErasedService<E, R> | Effect.Effect<ErasedService<E, R>, LE, LR>,
+  options?: LayerOptions<Handlers.IncludeTargets<E, R>, E> &
+    HandlersOption<ErasedGroup, ErasedHandlers | Effect.Effect<ErasedHandlers, HE, HR>>,
+) {
   return Layer.unwrap(
     Effect.gen(function* () {
       const resolved = Effect.isEffect(service) ? yield* service : service;
@@ -1667,11 +1708,11 @@ export function layer(
           ),
         ),
       );
-      const targets: Handlers.IncludeTargets = {
+      const targets: Handlers.IncludeTargets<E, R> = {
         ...options?.include,
         [resource.type]: includeTarget(resolved),
       };
-      return HttpApiBuilder.group(api, group, (builder) =>
+      return HttpApiBuilder.group(erase(api), group, (builder) =>
         Effect.gen(function* () {
           const handled = MutableHashSet.empty<string>();
           if (options?.handlers !== undefined) {
@@ -1692,8 +1733,7 @@ export function layer(
               }),
             { concurrency: "unbounded" },
           );
-          const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } =
-            R.fromEntries(handlers);
+          const all: Routes<E | WriteFailure, R> = R.fromEntries(handlers);
           return builder.handleAll(all);
         }),
       );
@@ -1701,7 +1741,7 @@ export function layer(
   );
 }
 
-type ErasedHandlers = HttpApiBuilder.Handlers.FromGroup<HttpApiGroup.Top>;
+type ErasedHandlers = HttpApiBuilder.Handlers.FromGroup<ErasedGroup>;
 
 // The group's handlers, noting each endpoint the `handlers` option implements
 // so the generic handlers leave it alone.
@@ -2269,25 +2309,31 @@ class DuplicateLid extends ApiError.make<DuplicateLid>()("DuplicateLid", {
   source: (e) => ({ pointer: `${Atomic.operationPointer(e.index)}/data/lid` }),
 }) {}
 
-// The application's transaction function: a method type, whose parameter
-// TypeScript compares both ways. `transaction` declares its parameter
+// The operations run in the application's transaction, or as they are.
+function transactional<TE, TR>(
+  transaction: OperationsLayerOptions<Handlers.IncludeTargets, never, TE, TR>["transaction"],
+): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | TE, R | TR>;
+// Erased: a transaction answers its effect's own value, and adds its failures
+// and services to the effect's. `transaction` declares its parameter
 // `Effect<never>` so that a generic function is assignable to it.
-type Transaction = { run(effect: Erased): Erased }["run"];
-
-function transactional(
-  transaction?: Transaction,
-): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-// Erased: a transaction answers its effect's own value.
-function transactional(transaction: Transaction = (effect) => effect): Transaction {
+function transactional<TE, TR>(
+  transaction: (effect: Effect.Effect<never>) => Effect.Effect<unknown, TE, TR> = identity,
+) {
   return transaction;
 }
 
+// The written resources' services, by type.
+type Services<E, R> = R.ReadonlyRecord<string, Partial<ErasedService<E, R>>>;
+
+// What an operation fails with beyond its service's own failures.
+type OperationFailure = ApiError.BadRequest | ApiError.PreconditionFailed | DuplicateLid;
+
 // The handler of an atomic operations endpoint over the given writes.
-const operationsHandler = (
+const operationsHandler = <E, R>(
   endpoint: HttpApiEndpoint.Top,
-  services: R.ReadonlyRecord<string, Partial<ErasedService>>,
-  targets: Handlers.IncludeTargets,
-  options: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
+  services: Services<E, R>,
+  targets: Handlers.IncludeTargets<E, R>,
+  options: OperationsLayerOptions<Handlers.IncludeTargets<E, R>, E, E, R>,
 ) => {
   const noContent = Arr.some(Array.from(endpoint.success), (schema) =>
     HttpApiSchema.isNoContent(schema.ast),
@@ -2301,7 +2347,11 @@ const operationsHandler = (
         `ResourceService.operationsLayer: operation ${index} needs the \`${member}\` of the "${type}" service`,
       ),
     );
-  return ({ payload }: { readonly payload: unknown }): Erased => {
+  return ({
+    payload,
+  }: {
+    readonly payload: unknown;
+  }): Effect.Effect<unknown, E | OperationFailure, R> => {
     // The ids the request's `add` operations assigned, keyed by type then
     // lid: a `lid` uniquely identifies a resource *by type* within the
     // document, so the same lid string may name one article and one person.
@@ -2324,7 +2374,10 @@ const operationsHandler = (
           );
     const identifierOf = (index: number, ref: ErasedRef) =>
       Effect.map(idOf(index, ref), (id): Identifier => ({ type: ref.type, id }));
-    const linkageOf = (index: number, data?: ErasedLinkage): Erased<Handlers.LinkageValue> =>
+    const linkageOf = (
+      index: number,
+      data?: ErasedLinkage,
+    ): Effect.Effect<Handlers.LinkageValue, ApiError.BadRequest> =>
       P.isNullish(data)
         ? Effect.succeed(null)
         : "type" in data
@@ -2347,18 +2400,21 @@ const operationsHandler = (
             (entries) => ({ relationships: R.fromEntries(entries) }),
           ),
       });
-    const check = (pointed: ReadonlyArray<Pointed>): Erased<void> =>
+    const check = (pointed: ReadonlyArray<Pointed>): Effect.Effect<void, E, R> =>
       missingChecked(targets, Option.fromUndefinedOr(options.missingTarget), pointed);
-    const call = <K extends keyof ErasedService>(type: string, key: K) =>
+    const call = <K extends keyof ErasedService<E, R>>(type: string, key: K) =>
       Option.match(
         Option.flatMap(R.get(services, type), (service) => Option.fromUndefinedOr(service[key])),
         {
-          onNone: () => Option.none<NonNullable<ErasedService[K]>>(),
-          onSome: (member: NonNullable<ErasedService[K]>) => Option.some(member),
+          onNone: () => Option.none<NonNullable<ErasedService<E, R>[K]>>(),
+          onSome: (member: NonNullable<ErasedService<E, R>[K]>) => Option.some(member),
         },
       );
 
-    const apply = (operation: ErasedOperation, index: number): Erased<Atomic.ResultValue> => {
+    const apply = (
+      operation: ErasedOperation,
+      index: number,
+    ): Effect.Effect<Atomic.ResultValue, E | OperationFailure, R> => {
       const ref = operation.ref;
       if (ref?.relationship !== undefined) {
         const relationship = ref.relationship;
@@ -2367,10 +2423,10 @@ const operationsHandler = (
         >(
           key: K,
           run: (
-            member: NonNullable<ErasedService[K]>,
+            member: NonNullable<ErasedService<E, R>[K]>,
             id: string,
             linkage: Handlers.LinkageValue,
-          ) => Erased<void>,
+          ) => Effect.Effect<void, E | ApiError.PreconditionFailed, R>,
         ) =>
           Option.match(call(ref.type, key), {
             onNone: () => missing(index, key, ref.type),
@@ -2580,12 +2636,12 @@ export function operationsLayer<
   | TR
   | Handlers.IncludeTargetServices<Targets>
 >;
-export function operationsLayer(
+export function operationsLayer<E, R, LE>(
   api: HttpApi.Top,
   group: string,
-  writes: ReadonlyArray<Writes<unknown, unknown, unknown>>,
-  options?: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
-): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> {
+  writes: ReadonlyArray<Writes<E, R, LE>>,
+  options?: OperationsLayerOptions<Handlers.IncludeTargets<E, R>, E, E, R>,
+) {
   return Layer.unwrap(
     Effect.map(
       Effect.forEach(
@@ -2599,13 +2655,13 @@ export function operationsLayer(
 }
 
 // The operations group's layer over the resolved services, by type.
-const servedOperations = (
+const servedOperations = <E, R>(
   api: HttpApi.Top,
   group: string,
-  services: R.ReadonlyRecord<string, Partial<ErasedService>>,
-  options: OperationsLayerOptions<Handlers.IncludeTargets, unknown, unknown, unknown>,
-): Layer.Layer<HttpApiGroup.Service<string, string>, unknown, unknown> => {
-  const targets: Handlers.IncludeTargets = {
+  services: Services<E, R>,
+  options: OperationsLayerOptions<Handlers.IncludeTargets<E, R>, E, E, R>,
+) => {
+  const targets: Handlers.IncludeTargets<E, R> = {
     ...R.fromEntries(
       Arr.filterMap(R.toEntries(services), ([type, service]) =>
         P.isUndefined(service.find)
@@ -2627,12 +2683,12 @@ const servedOperations = (
       () => ({}),
     ),
   );
-  const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } = R.fromEntries(
+  const all: Routes<E | OperationFailure, R> = R.fromEntries(
     Arr.map(endpoints, (endpoint) => [
       endpoint.identifier,
       // The router hands the handler the request its endpoint decoded.
       operationsHandler(endpoint, services, targets, options),
     ]),
   );
-  return HttpApiBuilder.group(api, group, (builder) => builder.handleAll(all));
+  return HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(all));
 };

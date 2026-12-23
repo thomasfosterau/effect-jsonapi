@@ -1001,8 +1001,8 @@ export type IncludeTarget<A extends ResourceValue = ResourceValue, E = never, Re
  * @since 0.15.0
  * @category models
  */
-export interface IncludeTargets {
-  readonly [type: string]: IncludeTarget<ResourceValue, unknown, unknown>;
+export interface IncludeTargets<E = unknown, Req = unknown> {
+  readonly [type: string]: IncludeTarget<ResourceValue, E, Req>;
 }
 
 // The `(resource, error, services)` triple a target's Effect carries.
@@ -1123,13 +1123,13 @@ interface Level {
   readonly parents: ReadonlyArray<ResourceValue>;
 }
 
-const resolve = (
+const resolve = <E, Req>(
   primary: ReadonlyArray<ResourceValue>,
   paths: ReadonlyArray<string>,
-  targets: IncludeTargets,
+  targets: IncludeTargets<E, Req>,
   concurrency: number | "unbounded",
   depth: number,
-): Effect.Effect<ReadonlyArray<ResourceValue>, unknown, unknown> =>
+): Effect.Effect<ReadonlyArray<ResourceValue>, E, Req> =>
   Effect.gen(function* () {
     // Every resource the document already holds, keyed `type\0id`. Seeded with
     // the primary data: a resource already in `data` is never loaded again and
@@ -1183,7 +1183,7 @@ const resolve = (
           // already have. A type with no target is not loadable: its references are
           // dropped here.
           const batches: Array<{
-            readonly load: IncludeTarget<ResourceValue, unknown, unknown>;
+            readonly load: IncludeTarget<ResourceValue, E, Req>;
             readonly ids: Array<string>;
           }> = [];
           const byType = MutableHashMap.empty<string, Array<string>>();
@@ -1384,7 +1384,7 @@ const resolve = (
  * @since 0.15.0
  * @category constructors
  */
-export const resolveIncluded = <Targets extends IncludeTargets>(
+export function resolveIncluded<Targets extends IncludeTargets>(
   primary: Schema.NullOr<Schema.Schema<ResourceValue | ReadonlyArray<ResourceValue>>>["Type"],
   paths: Option.Option<ReadonlyArray<string>>,
   targets: Targets,
@@ -1393,8 +1393,16 @@ export const resolveIncluded = <Targets extends IncludeTargets>(
   Option.Option<ReadonlyArray<IncludeTargetResource<Targets>>>,
   IncludeTargetError<Targets>,
   IncludeTargetServices<Targets>
-> =>
-  Option.match(paths, {
+>;
+// The implementation is typed over the loaders' errors and services alone: the
+// resources they load are the ones `Targets` types as the caller's own.
+export function resolveIncluded<E, Req>(
+  primary: Schema.NullOr<Schema.Schema<ResourceValue | ReadonlyArray<ResourceValue>>>["Type"],
+  paths: Option.Option<ReadonlyArray<string>>,
+  targets: IncludeTargets<E, Req>,
+  options?: ResolveIncludedOptions,
+): Effect.Effect<Option.Option<ReadonlyArray<ResourceValue>>, E, Req> {
+  return Option.match(paths, {
     onNone: () => Effect.succeedNone,
     onSome: (paths) =>
       Arr.isReadonlyArrayEmpty(paths)
@@ -1409,6 +1417,7 @@ export const resolveIncluded = <Targets extends IncludeTargets>(
             ),
           ),
   });
+}
 
 /**
  * A top-level JSON:API document *value* — the shape {@link data} and

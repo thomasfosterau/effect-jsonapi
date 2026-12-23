@@ -100,6 +100,7 @@
  *
  * @since 0.1.0
  */
+import { flow } from "effect/Function";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -585,12 +586,10 @@ export type DecodedErrors<Options> = Options extends { readonly decodeErrors: tr
 // `transformResponse`, after `decodeErrors`' `failWithErrorResponse`.
 const responseTransform = (options?: WithOptions): MakeOptions["transformResponse"] => {
   const transformResponse = options?.transformResponse;
-  return options?.decodeErrors === true
-    ? (effect) => {
-        const decoded = failWithErrorResponse(effect);
-        return transformResponse === undefined ? decoded : transformResponse(decoded);
-      }
-    : transformResponse;
+  if (options?.decodeErrors !== true) return transformResponse;
+  return transformResponse === undefined
+    ? failWithErrorResponse
+    : flow(failWithErrorResponse, transformResponse);
 };
 
 // The client's half of the override: a `PATCH` travels as a `POST` naming the
@@ -699,11 +698,11 @@ const conditionalClient = <E, R>(
 };
 
 const documentValidators = new WeakMap<object, string>();
-const acceptedWork = new WeakMap<object, Waiting>();
+const acceptedWork = new WeakMap<object, Waiting<unknown, unknown>>();
 
-type EndpointFunction = (request?: {
+type EndpointFunction<E = unknown, R = unknown> = (request?: {
   readonly responseMode?: string;
-}) => Effect.Effect<unknown, unknown, unknown>;
+}) => Effect.Effect<unknown, E, R>;
 
 const isDecodedAndResponse = <A>(
   result: A,
@@ -713,11 +712,11 @@ const isDecodedAndResponse = <A>(
 // What the client keeps of an answer beside the value it decoded: a
 // conditional client the document's `ETag`, and any client how to wait for
 // the job behind a 202.
-const wrapEndpoint = (
-  call: EndpointFunction,
+const wrapEndpoint = <E, R>(
+  call: EndpointFunction<E, R>,
   conditional: boolean,
   accepts: Option.Option<Asynchronous>,
-): EndpointFunction => {
+): EndpointFunction<E, R> => {
   if (!conditional && Option.isNone(accepts)) return call;
   return (request) => {
     if (request?.responseMode === "response-only") return call(request);
@@ -740,7 +739,10 @@ const wrapEndpoint = (
 };
 
 // A call that names the extensions its endpoint declares the members of.
-const negotiating = (call: EndpointFunction, declared?: Declared): EndpointFunction => {
+const negotiating = <E, R>(
+  call: EndpointFunction<E, R>,
+  declared?: Declared,
+): EndpointFunction<E, R> => {
   const uris =
     declared !== undefined && isDeclaredEndpoint(declared)
       ? declaredExtensions(declared).map(({ uri }) => uri)
@@ -750,12 +752,11 @@ const negotiating = (call: EndpointFunction, declared?: Declared): EndpointFunct
     : (request) => Effect.provideService(call(request), CallExtensions, uris);
 };
 
-const isAccepted = Schema.is(
-  Schema.Struct({
-    body: Schema.Unknown,
-    headers: Schema.Struct({ "content-location": Schema.String }),
-  }),
-);
+const Accepted = Schema.Struct({
+  body: Schema.Unknown,
+  headers: Schema.Struct({ "content-location": Schema.String }),
+});
+const isAccepted = Schema.is(Accepted);
 
 const isEndpoint = <A>(value: A): value is A & EndpointFunction => P.isFunction(value);
 
@@ -1549,35 +1550,49 @@ export function awaitCompletion<A, E, R, SE = never, SR = never>(
   | (CompletionTimeout & { readonly job: JobOf<A> }),
   R | SR
 >;
-// Erased: the job is asked through the client `create` came from, so what it
-// needs and fails with is among what `create` does, and the finished work is
-// decoded with the create's own 201.
-export function awaitCompletion(
-  create: Effect.Effect<unknown, unknown, unknown>,
-  options: AwaitCompletionOptions<unknown, unknown>,
-): Effect.Effect<unknown, unknown, unknown> {
-  return Effect.flatMap(create, (result) => {
-    if (!isAccepted(result)) return Effect.succeed(result);
-    const waiting = acceptedWork.get(result);
-    return waiting === undefined
-      ? Effect.die(
-          new UntrackedJob({
-            message:
-              "Client.awaitCompletion: this 202 did not come from a client built with Client.make, makeWith, group or endpoint",
-          }),
-        )
-      : finished(waiting, options.schedule);
-  });
+export function awaitCompletion<A, E, R, SE, SR>(
+  create: Effect.Effect<A, E, R>,
+  options: AwaitCompletionOptions<SE, SR>,
+) {
+  return Effect.flatMap(create, (result) =>
+    Option.match(Option.liftPredicate(isAccepted)(result), {
+      onNone: () => Effect.succeed(result),
+      onSome: (accepted) =>
+        Option.match(waitingOn(create, accepted), {
+          onNone: () =>
+            Effect.die(
+              new UntrackedJob({
+                message:
+                  "Client.awaitCompletion: this 202 did not come from a client built with Client.make, makeWith, group or endpoint",
+              }),
+            ),
+          onSome: (waiting) => finished(waiting, options.schedule),
+        }),
+    }),
+  );
+}
+
+function waitingOn<A, E, R>(
+  create: Effect.Effect<A, E, R>,
+  accepted: typeof Accepted.Type,
+): Option.Option<Waiting<E, R>>;
+// The job is asked through the client `create` came from, so what that needs
+// and fails with is among what `create` does.
+function waitingOn(
+  _create: Effect.Effect<unknown, unknown, unknown>,
+  accepted: typeof Accepted.Type,
+): Option.Option<Waiting<unknown, unknown>> {
+  return Option.fromUndefinedOr(acceptedWork.get(accepted));
 }
 
 const isUnfinished = Schema.is(Unfinished);
 
 // Asks the job on `schedule` until it finishes. The 202 is the first answer,
 // so the schedule's first delay comes before the first request.
-const finished = (
-  { accepted, ask, location }: Waiting,
-  schedule: Schedule.Schedule<unknown, unknown, unknown, unknown>,
-): Effect.Effect<unknown, unknown, unknown> =>
+const finished = <E, R, SE, SR>(
+  { accepted, ask, location }: Waiting<E, R>,
+  schedule: Schedule.Schedule<unknown, unknown, SE, SR>,
+) =>
   Effect.gen(function* () {
     const first = yield* Ref.make(true);
     const attempt = Effect.flatMap(Ref.getAndSet(first, false), (isFirst) =>
@@ -1801,12 +1816,23 @@ export interface PagedDocument {
  * @since 0.24.0
  * @category constructors
  */
-export const pages = <Query extends Schema.Top, Doc extends PagedDocument, E, R>(
+export function pages<Query extends Schema.Top, Doc extends PagedDocument, E, R>(
   endpoint: PagedEndpoint<Query>,
   request: (query: Query["Type"]) => Effect.Effect<Doc, E, R>,
   query: Query["Type"],
   options?: PagesOptions,
-): Stream.Stream<Doc, E | Schema.SchemaError, R | Query["DecodingServices"]> => {
+): Stream.Stream<Doc, E | Schema.SchemaError, R | Query["DecodingServices"]>;
+// Typed over what the query's schema decodes to and needs, not the schema.
+export function pages<A, RD, Doc extends PagedDocument, E, R>(
+  endpoint: {
+    readonly query: Schema.UndefinedOr<
+      Schema.Schema<Schema.Codec<A, unknown, RD, unknown>>
+    >["Type"];
+  },
+  request: (query: A) => Effect.Effect<Doc, E, R>,
+  query: A,
+  options?: PagesOptions,
+): Stream.Stream<Doc, E | Schema.SchemaError, R | RD> {
   const schema = endpoint.query;
   const decodeNext = (href: string) =>
     schema === undefined
@@ -1818,16 +1844,16 @@ export const pages = <Query extends Schema.Top, Doc extends PagedDocument, E, R>
             ),
           ),
         );
-  const walk = Stream.paginate(query, (current: Query["Type"]) =>
+  const walk = Stream.paginate(query, (current: A) =>
     Effect.flatMap(request(current), (document) =>
       Option.match(nextHref(document), {
-        onNone: () => Effect.succeed([[document], Option.none<Query["Type"]>()] as const),
+        onNone: () => Effect.succeed([[document], Option.none<A>()] as const),
         onSome: (href) => Effect.map(decodeNext(href), (next) => [[document], next] as const),
       }),
     ),
   );
   return options?.maxPages === undefined ? walk : Stream.take(walk, options.maxPages);
-};
+}
 
 /**
  * The resources of every page of a paginated collection, in order: {@link pages}

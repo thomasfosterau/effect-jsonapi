@@ -77,11 +77,9 @@ export function forResource(
  *
  * @internal
  */
-export interface Loaders {
-  readonly find: (id: string, query: ReadQuery) => Of<ResourceValue, unknown, unknown>;
-  readonly findMany?: (
-    ids: ReadonlyArray<string>,
-  ) => Of<ReadonlyArray<ResourceValue>, unknown, unknown>;
+export interface Loaders<E = unknown, R = unknown> {
+  readonly find: (id: string, query: ReadQuery) => Of<ResourceValue, E, R>;
+  readonly findMany?: (ids: ReadonlyArray<string>) => Of<ReadonlyArray<ResourceValue>, E, R>;
 }
 
 type Find = Loaders["find"];

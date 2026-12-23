@@ -217,12 +217,12 @@ describe("Client.make", () => {
       const bare: Array<HttpClientRequest.HttpClientRequest> = [];
       const negotiated: Array<HttpClientRequest.HttpClientRequest> = [];
 
-      const read = (client: {
+      const read = <E>(client: {
         readonly articles: {
           readonly get: (request: {
             readonly params: { readonly id: typeof Article.Id.Type };
             readonly query: object;
-          }) => Effect.Effect<unknown, unknown>;
+          }) => Effect.Effect<unknown, E>;
         };
       }) => client.articles.get({ params: { id: Article.Id.make("1") }, query: {} });
 
@@ -253,11 +253,11 @@ describe("Client.make", () => {
       const bare: Array<HttpClientRequest.HttpClientRequest> = [];
       const negotiated: Array<HttpClientRequest.HttpClientRequest> = [];
 
-      const remove = (client: {
+      const remove = <E>(client: {
         readonly articles: {
           readonly delete: (request: {
             readonly params: { readonly id: typeof Article.Id.Type };
-          }) => Effect.Effect<unknown, unknown>;
+          }) => Effect.Effect<unknown, E>;
         };
       }) => client.articles.delete({ params: { id: Article.Id.make("1") } });
 

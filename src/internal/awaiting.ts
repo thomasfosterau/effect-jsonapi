@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { Asynchronous } from "./jobs.js";
@@ -28,13 +29,17 @@ export class Unfinished extends Schema.TaggedError<Unfinished, { readonly brand:
   },
 ) {}
 
-/** An accepted creation. */
-export interface Waiting {
+/** An accepted creation, whose client fails with `E` and needs `R`. */
+export interface Waiting<E, R> {
   readonly location: string;
   /** What the 202 itself said. */
   readonly accepted: Effect.Effect<never, Unfinished>;
   /** Asks the job once: the finished work's document, or `Unfinished`. */
-  readonly ask: Effect.Effect<unknown, unknown, unknown>;
+  readonly ask: Effect.Effect<
+    unknown,
+    E | Unfinished | HttpClientError.HttpClientError | Schema.SchemaError,
+    R
+  >;
 }
 
 // `Retry-After` is a number of seconds or an HTTP date (RFC 9110 §10.2.3);
@@ -74,9 +79,7 @@ const OF_THE_CREATION = [
   "if-none-match",
 ];
 
-type Ask = (
-  location: string,
-) => Effect.Effect<HttpClientResponse.HttpClientResponse, unknown, unknown>;
+type Ask<E, R> = (location: string) => Effect.Effect<HttpClientResponse.HttpClientResponse, E, R>;
 
 // Asks for `location` through `client`, as `sent`, the creation, was sent. The
 // URL is resolved already, so whatever base the client prepends is put aside;
@@ -86,7 +89,7 @@ const asking =
   <E, R>(
     client: HttpClient.HttpClient.With<E, R>,
     sent: HttpClientRequest.HttpClientRequest,
-  ): Ask =>
+  ): Ask<E, R> =>
   (location) => {
     const url = URL.canParse(location, sent.url) ? new URL(location, sent.url).href : location;
     const sameOrigin =
@@ -106,7 +109,9 @@ const asking =
     return client.postprocess(request);
   };
 
-const accepted = new WeakMap<HttpClientResponse.HttpClientResponse, Ask>();
+// Keyed by response, so what a client fails with and needs is no longer known
+// here: `Client.awaitCompletion` takes it from the creation's own effect.
+const accepted = new WeakMap<HttpClientResponse.HttpClientResponse, Ask<unknown, unknown>>();
 
 /**
  * Notes, for each 202 a client receives, how to ask for the job it accepted
@@ -125,29 +130,37 @@ export const noting = <E, R>(
 
 const PrimaryType = Schema.Struct({ data: Schema.Struct({ type: Schema.String }) });
 
+// How to wait for the job at `location`, through `ask`.
+const waiting = <E, R>(
+  { document, job, jobDocument }: Asynchronous,
+  location: string,
+  ask: Ask<E, R>,
+  accepted: Effect.Effect<never, Unfinished>,
+): Waiting<E, R> => ({
+  location,
+  accepted,
+  ask: Effect.gen(function* () {
+    const answer = yield* Effect.flatMap(ask(location), HttpClientResponse.filterStatusOk);
+    const body = yield* answer.json;
+    const { data } = yield* Schema.decodeUnknownEffect(PrimaryType)(body);
+    const decode = (schema: Schema.Top) =>
+      Schema.decodeEffect(serviceFree(Schema.toCodecJson(schema)))(body);
+    return data.type === job
+      ? yield* unfinished({ body: yield* decode(jobDocument) }, answer)
+      : yield* decode(document);
+  }),
+});
+
 /** How to wait for the work a 202 accepted, or none for any other answer. */
 export const waitingFor = (
-  { document, job, jobDocument }: Asynchronous,
+  asynchronous: Asynchronous,
   value: { readonly body: unknown },
   response: HttpClientResponse.HttpClientResponse,
-): Option.Option<Waiting> =>
+): Option.Option<Waiting<unknown, unknown>> =>
   Option.map(
     Option.all({
       ask: Option.fromUndefinedOr(accepted.get(response)),
       location: Option.fromUndefinedOr(response.headers["content-location"]),
     }),
-    ({ ask, location }): Waiting => ({
-      location,
-      accepted: unfinished(value, response),
-      ask: Effect.gen(function* () {
-        const answer = yield* Effect.flatMap(ask(location), HttpClientResponse.filterStatusOk);
-        const body = yield* answer.json;
-        const { data } = yield* Schema.decodeUnknownEffect(PrimaryType)(body);
-        const decode = (schema: Schema.Top) =>
-          Schema.decodeEffect(serviceFree(Schema.toCodecJson(schema)))(body);
-        return data.type === job
-          ? yield* unfinished({ body: yield* decode(jobDocument) }, answer)
-          : yield* decode(document);
-      }),
-    }),
+    ({ ask, location }) => waiting(asynchronous, location, ask, unfinished(value, response)),
   );

@@ -937,13 +937,13 @@ function walk<V, Targets extends Handlers.IncludeTargets>(
 >;
 // The implementation is typed over the erased registry: what it resolves are the
 // loaders' resources, which `Targets` types as the caller's own.
-function walk(
+function walk<E, R>(
   primary: ReadonlyArray<ResourceLike>,
-  options: Options<unknown, Handlers.IncludeTargets>,
+  options: Options<unknown, Handlers.IncludeTargets<E, R>>,
 ): Effect.Effect<
   Option.Option<ReadonlyArray<Handlers.ResourceIdentifierValue>>,
-  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
-  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
+  IncludeError | E,
+  R
 > {
   const include = options.include;
   if (include === undefined) return Effect.succeedNone;
@@ -1020,14 +1020,10 @@ export function resource<
 // The implementation is typed over the erased resource and registry: the document
 // is the wired, stamped resource, the walk's `included` and the `jsonapi` member,
 // which `ResourceDocument` spells.
-export function resource(
+export function resource<E, R>(
   resource: ResourceLike,
-  options: Options<unknown, Handlers.IncludeTargets> = {},
-): Effect.Effect<
-  AssembledDocument,
-  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
-  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
-> {
+  options: Options<unknown, Handlers.IncludeTargets<E, R>> = {},
+): Effect.Effect<AssembledDocument, IncludeError | E, R> {
   const wired = stringifyLinks(resource);
   return walk([wired], options).pipe(
     Effect.map((included) => {
@@ -1085,15 +1081,11 @@ function assembleCollection<D, V, Targets extends Handlers.IncludeTargets, X ext
 >;
 // The implementation is typed over the erased document and registry; see the
 // `D` its callers declare.
-function assembleCollection(
+function assembleCollection<E, R>(
   resources: ReadonlyArray<ResourceLike>,
-  options: CollectionOptions<unknown, Handlers.IncludeTargets, ResourceLike>,
+  options: CollectionOptions<unknown, Handlers.IncludeTargets<E, R>, ResourceLike>,
   top: CollectionTop,
-): Effect.Effect<
-  AssembledDocument,
-  Handlers.IncludeTargetError<Handlers.IncludeTargets>,
-  Handlers.IncludeTargetServices<Handlers.IncludeTargets>
-> {
+): Effect.Effect<AssembledDocument, IncludeError | E, R> {
   const wired = resources.map(stringifyLinks);
   return walk(wired, options).pipe(
     Effect.map((resolved) => {

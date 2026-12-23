@@ -155,6 +155,7 @@ const HTTP_TIER = [
   "internal/declaredQuery.ts",
   "internal/define.ts",
   "internal/endpoint.ts",
+  "internal/erasedGroup.ts",
   "internal/erasedService.ts",
   "internal/errorMeta.ts",
   "internal/extensions.ts",
