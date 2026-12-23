@@ -1,5 +1,53 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.34.0
+
+### Minor Changes
+
+- f771a93: A create can be accepted now and finished later, by the JSON:API [asynchronous processing](https://jsonapi.org/recommendations/#asynchronous-processing) recommendation.
+  
+  - `Resource.job(type)` declares the job that tracks the work, with read-only `status`, `createdAt` and `finishedAt`.
+  - `Endpoint.create(Report, { async: ExportJob })` also declares a 202 with the job and its `Content-Location`. `Endpoint.get(ExportJob, { completion: Report })` answers 200 while the work runs and 303 to the report once it is done. Both are in the OpenAPI document.
+  - `Handlers.accepted`, `Handlers.pending` and `Handlers.completed` build those answers, with an optional `Retry-After`.
+  - `Client.awaitCompletion(create, { schedule })` runs the create and waits for the resource. It honours `Retry-After`, and fails with `Client.JobFailed` or `Client.CompletionTimeout`.
+  - Conformance rules `profile/async/accepted-content-location` and `profile/async/see-other-target`.
+  - An MCP tool that reads a finished job answers with what the job produced.
+  
+  `Endpoint.get` and `Endpoint.create` have a new type parameter, which matters only where you write their type arguments out.
+- b9bdf4c: `Extension.make` declares a JSON:API [extension](https://jsonapi.org/format/1.1/#extensions) of your own: its URI, namespace, and typed members and query parameters.
+  
+  - `Resource.make(type, { extensions: [Versioning] })` adds its members to the resource object, its relationship objects, the create and update payloads, and the atomic `add` and `update` operations. `Document.extend(derived, { extensions })` adds its document members, and `Query.extend(derived, Versioning.query)` its parameters.
+  - `Middleware.layer` negotiates it on every endpoint whose schemas carry it. Its members are sent only to a request whose `Accept` asks for the extension, with the URI in the response's `ext`. A request that uses one without naming the extension is a 400 for each.
+  - A client from `Client.make` names the extensions of the endpoint it calls. `Client.mediaType` and the other `extensions` options also take an `Extension`.
+  - Conformance rules `spec/content-negotiation/applied-extension-named` and `spec/content-negotiation/unsupported-content-type-extension`. The second runs against every api with a write endpoint, so a server that accepts an unsupported `ext` in `Content-Type` now fails the kit.
+  
+  `Resource.make` and `Resource.extend` have a new type parameter, which matters only where you write their type arguments out.
+- f1b7099: `McpTools.fromApi` (from `@thomasfosterau/effect-jsonapi/McpTools`) derives MCP tools and resource templates from an api: `list_<type>`, `get_resource` and `follow_relationship`, and opt-in write tools with idempotency keys and dry runs. A tool call runs through the api's own router, so its policies and validation apply as they do over HTTP.
+  
+  `SqlService.rollback` runs a write in a transaction and undoes it, for the tools' dry runs.
+- 1f0795d: `OpenApi.fromApi` now gives a named, documented OpenAPI document.
+  
+  **Every consumer's OpenAPI document changes**, so regenerate anything built from it. What a server accepts and sends does not change.
+  
+  - Derived schemas are components named after their resource type (`Article`, `ArticleCreatePayload`, `ArticleDocument`, …) instead of being written out at each use. Every error response refers to one `ErrorDocument`. Rename a resource's components with `Resource.make(type, { openApi: { name } })`, or keep them inline with `openApi: false`.
+  - `Resource.make` and `Resource.extend` take a `description`.
+  - Every operation has a derived `summary` ("Fetch an article"). Every endpoint constructor takes `openApi: { summary, description, deprecated }`.
+  - `include`, `sort` and `fields[TYPE]` are documented as comma-separated arrays that list the values the endpoint admits, and `filter: true` as one parameter per field and operator.
+  
+  Two decode messages are different. An error document whose `status` isn't a string fails with "Expected string", where it named the expected literal. An entry of `included` that fits no member names a nested family (`Agent`), where it listed the family's types.
+- 457e924: A client can ask how many members a to-many relationship has: `?withCount=comments,tags`.
+  
+  - `countable` on `Relationship.many`, `paginated` and `toMany` says which relationships may be counted. The count is a typed member of the relationship's `meta`: `count`, or the name `countable` gives.
+  - `withCount` on `Endpoint.get`, `Endpoint.list` and `Query.schema` turns the parameter on, for every countable relationship or an allow-list, under another parameter name if you like. Any other relationship is a 400 whose `meta.countableRelationships` lists the ones to choose from.
+  - `ResourceService.Service` has an optional `count`, which an endpoint with `withCount` needs. `SqlService.make` counts with one `GROUP BY` per relationship. `ResourceService.Complete` now requires `count`, so a hand-written `Complete` has to add it.
+  - The related collection of a countable relationship has the count in its top-level `meta`.
+  
+  `Endpoint.get`, `Endpoint.list` and some `Relationship` types have a new type parameter, which matters only where you write their type arguments out.
+
+### Patch Changes
+
+- 01533ef: Accept `@thomasfosterau/effect-ext` 0.13, so an application that also uses effect-domain 0.2 installs one copy.
+
 ## 0.33.0
 
 ### Minor Changes
