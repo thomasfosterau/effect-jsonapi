@@ -18,6 +18,7 @@
  *
  * @since 0.1.0
  */
+import * as Arr from "effect/Array";
 import * as R from "effect/Record";
 import * as JsonPointer from "effect/JsonPointer";
 import * as Option from "effect/Option";
@@ -25,6 +26,7 @@ import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
+import type * as Extension from "./Extension.js";
 import { document, linkageDocument, named } from "./internal/components.js";
 
 // ---------------------------------------------------------------------------
@@ -733,7 +735,8 @@ export function DataDocument(
 
 /**
  * The top-level members {@link extend} can set on a document schema: the
- * document's `meta` and `links`, each optional on the wire.
+ * document's `meta` and `links`, and its extensions' own members, each
+ * optional on the wire.
  *
  * @since 0.23.0
  * @category models
@@ -741,6 +744,13 @@ export function DataDocument(
 export interface TopLevelMembers {
   readonly meta?: Schema.Top;
   readonly links?: Schema.Top;
+  /**
+   * The JSON:API extensions (`Extension.make`) whose document members the
+   * document carries, each optional and sent only when negotiated.
+   *
+   * @since 0.34.0
+   */
+  readonly extensions?: ReadonlyArray<Extension.Any>;
 }
 
 // The fields of a document `extend` set members on; the conditional
@@ -748,15 +758,19 @@ export interface TopLevelMembers {
 type ExtendedFields<Fields extends Schema.Struct.Fields, Members> =
   Types.Simplify<
     Omit<Fields, keyof Members> & {
-      readonly [K in keyof Members]: Schema.optionalKey<Members[K] & Schema.Top>;
-    }
+      readonly [K in Exclude<keyof Members, "extensions">]: Schema.optionalKey<
+        Members[K] & Schema.Top
+      >;
+    } & (Members extends { readonly extensions: ReadonlyArray<infer E extends Extension.Any> }
+        ? Extension.MembersOf<E, "document">
+        : unknown)
   > extends infer T extends Schema.Struct.Fields
     ? T
     : never;
 
 /**
- * Sets a document schema's top-level `meta` and / or `links`, keeping every
- * other member as derived (`data`, `included` and its partial fieldsets) —
+ * Sets a document schema's top-level `meta` and / or `links`, and adds the
+ * document members of its `extensions`, keeping every other member as derived (`data`, `included` and its partial fieldsets) —
  * what an endpoint's `success: (derived) => Document.extend(derived, { meta })`
  * does to step one member off its default document. Each member stays
  * optional, as the specification has it.
@@ -793,7 +807,10 @@ export function extend(
     const set: Types.Mutable<Schema.Struct.Fields> = {};
     if (members.meta !== undefined) set.meta = Schema.optionalKey(members.meta);
     if (members.links !== undefined) set.links = Schema.optionalKey(members.links);
-    return { ...fields, ...set };
+    return Arr.reduce(members.extensions ?? [], { ...fields, ...set }, (extended, extension) => ({
+      ...extended,
+      ...extension.members.document,
+    }));
   });
 }
 

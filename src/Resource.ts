@@ -61,6 +61,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { AnyMeta, CollectionDocument, DataDocument, ResourceLinks } from "./Document.js";
+import type * as Extension from "./Extension.js";
 import * as Filter from "./Filter.js";
 import { resolveOperators } from "./internal/operators.js";
 import { refusingClientId } from "./internal/refusedClientId.js";
@@ -1130,6 +1131,74 @@ export type NamedMembers<Members, Names> = [Names] extends [never]
       };
 
 /**
+ * The key {@link WithExtensions} marks a resource's `meta` schema with, at the
+ * type level only.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type ExtensionsKey = "~@thomasfosterau/effect-jsonapi/extensions";
+
+/**
+ * A resource's `Meta` parameter carrying the extensions {@link make}'s
+ * `extensions` option gave it. Name it where a resource needs an explicit
+ * interface (see {@link make} on mutually-recursive definitions):
+ * `Resource<"articles", Attributes, Rels, WithExtensions<typeof Document.AnyMeta,
+ * readonly [typeof Versioning]>>`.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type WithExtensions<
+  Meta extends Schema.Top,
+  Extensions extends ReadonlyArray<Extension.Any>,
+> = Extensions extends readonly []
+  ? Meta
+  : Meta & {
+      readonly [K in ExtensionsKey]: {
+        readonly [E in Extensions[number] as E["namespace"]]: E;
+      };
+    };
+
+/**
+ * The members a resource's extensions define at one level, read off its `Meta`
+ * parameter: `unknown`, which adds nothing, for a resource with none.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type ExtensionMembers<Meta, L extends Extension.Level> = Meta extends {
+  readonly [K in ExtensionsKey]: infer Extensions;
+}
+  ? Extension.MembersOf<Extract<Extensions[keyof Extensions], Extension.Any>, L>
+  : unknown;
+
+// A `Meta` replaced by `extend` keeps the extensions of the one it replaces.
+type InheritExtensions<Meta extends Schema.Top, BaseMeta> = BaseMeta extends {
+  readonly [K in ExtensionsKey]: infer Extensions;
+}
+  ? Meta & { readonly [K in ExtensionsKey]: Extensions }
+  : Meta;
+
+// Relationship object schemas with the members `Meta`'s extensions define on
+// a relationship.
+type WithRelationshipMembers<Fields extends Schema.Struct.Fields, Meta> = [
+  keyof ExtensionMembers<Meta, "relationship">,
+] extends [never]
+  ? Fields
+  : AsFields<{
+      readonly [K in keyof Fields]: Fields[K] extends Schema.optionalKey<infer S>
+        ? Schema.optionalKey<RelationshipWith<S, ExtensionMembers<Meta, "relationship">>>
+        : RelationshipWith<Fields[K], ExtensionMembers<Meta, "relationship">>;
+    }>;
+
+type RelationshipWith<S extends Schema.Constraint, Members> = S extends {
+  readonly fields: infer Fields;
+}
+  ? Schema.Struct<AsFields<Fields & Members>>
+  : S;
+
+/**
  * The field map of a resource object schema. `attributes` is the
  * {@link ResourceAttributes} projection of the declared map: input-only
  * attributes (`resource: false`) are not on the resource object.
@@ -1148,11 +1217,11 @@ export type ResourceFields<
   readonly id: IdSchema;
   readonly attributes: WireStruct<Schema.Struct<ResourceAttributes<Attributes>>, Attributes>;
   readonly relationships: Schema.optionalKey<
-    WireStruct<Schema.Struct<RelationshipFields<Rels>>, Rels>
+    WireStruct<Schema.Struct<WithRelationshipMembers<RelationshipFields<Rels>, Meta>>, Rels>
   >;
   readonly links: Schema.optionalKey<typeof ResourceLinks>;
   readonly meta: Schema.optionalKey<Meta>;
-};
+} & ExtensionMembers<Meta, "resource">;
 
 /**
  * The union of resource definitions referenced by a relationship record —
@@ -1235,10 +1304,18 @@ export type CreateRelationshipFields<Rels extends Relationships> = {
  * @since 0.1.0
  * @category type-level
  */
-export type CreateRelationshipsMember<Rels extends Relationships> =
+export type CreateRelationshipsMember<Rels extends Relationships, Meta = unknown> =
   HasRequiredRelationship<Rels> extends true
-    ? WireStruct<Schema.Struct<AsFields<CreateRelationshipFields<Rels>>>, Rels>
-    : Schema.optionalKey<WireStruct<Schema.Struct<AsFields<CreateRelationshipFields<Rels>>>, Rels>>;
+    ? WireStruct<
+        Schema.Struct<WithRelationshipMembers<AsFields<CreateRelationshipFields<Rels>>, Meta>>,
+        Rels
+      >
+    : Schema.optionalKey<
+        WireStruct<
+          Schema.Struct<WithRelationshipMembers<AsFields<CreateRelationshipFields<Rels>>, Meta>>,
+          Rels
+        >
+      >;
 
 /**
  * The relationship fields of an update payload: every writable relationship
@@ -1286,13 +1363,16 @@ export interface CreatePayload<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
+  Meta = unknown,
 > extends Schema.Struct<{
-  readonly data: Schema.Struct<{
-    readonly type: Schema.tag<Type>;
-    readonly lid: Schema.optionalKey<Schema.String>;
-    readonly attributes: WireStruct<Schema.Struct<CreateAttributes<Attributes>>, Attributes>;
-    readonly relationships: CreateRelationshipsMember<Rels>;
-  }>;
+  readonly data: Schema.Struct<
+    {
+      readonly type: Schema.tag<Type>;
+      readonly lid: Schema.optionalKey<Schema.String>;
+      readonly attributes: WireStruct<Schema.Struct<CreateAttributes<Attributes>>, Attributes>;
+      readonly relationships: CreateRelationshipsMember<Rels, Meta>;
+    } & ExtensionMembers<Meta, "resource">
+  >;
 }> {}
 
 /**
@@ -1309,13 +1389,14 @@ export type ResourceCreatePayload<
   Rels extends Relationships,
   IdSchema extends Schema.Codec<unknown, string>,
   ClientId extends false | ClientIdPresence,
+  Meta = unknown,
 > = ClientId extends ClientIdPresence
   ? ClientIdPayload<
-      CreatePayload<Type, Attributes, Rels>["fields"]["data"]["fields"],
+      CreatePayload<Type, Attributes, Rels, Meta>["fields"]["data"]["fields"],
       ClientId,
       IdSchema
     >
-  : CreatePayload<Type, Attributes, Rels>;
+  : CreatePayload<Type, Attributes, Rels, Meta>;
 
 /**
  * The `clientId` policy of a resource definition: what {@link make}'s
@@ -1386,17 +1467,23 @@ export interface UpdatePayload<
   Attributes extends Schema.Struct.Fields,
   Rels extends Relationships,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
+  Meta = unknown,
 > extends Schema.Struct<{
-  readonly data: Schema.Struct<{
-    readonly type: Schema.tag<Type>;
-    readonly id: IdSchema;
-    readonly attributes: Schema.optionalKey<
-      WireStruct<Schema.Struct<UpdateAttributes<Attributes>>, Attributes>
-    >;
-    readonly relationships: Schema.optionalKey<
-      WireStruct<Schema.Struct<AsFields<UpdateRelationshipFields<Rels>>>, Rels>
-    >;
-  }>;
+  readonly data: Schema.Struct<
+    {
+      readonly type: Schema.tag<Type>;
+      readonly id: IdSchema;
+      readonly attributes: Schema.optionalKey<
+        WireStruct<Schema.Struct<UpdateAttributes<Attributes>>, Attributes>
+      >;
+      readonly relationships: Schema.optionalKey<
+        WireStruct<
+          Schema.Struct<WithRelationshipMembers<AsFields<UpdateRelationshipFields<Rels>>, Meta>>,
+          Rels
+        >
+      >;
+    } & ExtensionMembers<Meta, "resource">
+  >;
 }> {}
 
 /**
@@ -1534,7 +1621,7 @@ export interface Resource<
    * With {@link make}'s `clientId` option, `data.id` is accepted instead,
    * decoded with the resource's `Id` schema, as {@link clientIdPayload}'s.
    */
-  readonly createPayload: ResourceCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>;
+  readonly createPayload: ResourceCreatePayload<Type, Attributes, Rels, IdSchema, ClientId, Meta>;
   /**
    * Whether a create accepts a client-generated `data.id`: {@link make}'s
    * `clientId` option, `false` when it isn't given. `createPayload`, the
@@ -1550,7 +1637,7 @@ export interface Resource<
    * decoding and when encoding, every member they don't declare, except an
    * @-member, which is dropped.
    */
-  readonly updatePayload: UpdatePayload<Type, Attributes, Rels, IdSchema>;
+  readonly updatePayload: UpdatePayload<Type, Attributes, Rels, IdSchema, Meta>;
   /**
    * Flat ("command-style") create request schema: the attributes struct alone,
    * without the JSON:API `{ data: { type, attributes } }` envelope — for
@@ -3547,6 +3634,7 @@ interface Definition {
   readonly maxUndeclaredMemberErrors: number;
   readonly clientId: false | ClientIdPresence;
   readonly memberNames: R.ReadonlyRecord<string, string>;
+  readonly extensions: ReadonlyArray<Extension.Any>;
 }
 
 const definitions = new WeakMap<object, Definition>();
@@ -3569,6 +3657,42 @@ export const versionDefinition = (
 
 const versionDeclaration = (resource: Any): Option.Option<VersionDeclaration> =>
   Option.map(versionDefinition(resource), (definition) => definition.declaration);
+
+// The extensions a definition was built with; a family has none of its own.
+const extensionsOf = (resource: Any): ReadonlyArray<Extension.Any> =>
+  definitions.get(resource)?.extensions ?? [];
+
+/**
+ * The members a resource's extensions define on its resource object.
+ *
+ * @internal
+ */
+export const extensionMembers = (resource: Any): Schema.Struct.Fields =>
+  membersAt(extensionsOf(resource), "resource");
+
+const membersAt = (
+  extensions: ReadonlyArray<Extension.Any>,
+  level: Extension.Level,
+): Schema.Struct.Fields =>
+  Arr.reduce(extensions, {}, (fields: Schema.Struct.Fields, extension) => ({
+    ...fields,
+    ...extension.members[level],
+  }));
+
+// One resource can't tell two extensions apart by a namespace they share.
+const checkExtensions = (where: string, extensions: ReadonlyArray<Extension.Any>): void => {
+  const clash = Arr.findFirst(extensions, (extension, index) =>
+    Arr.some(
+      extensions.slice(0, index),
+      (other) => other !== extension && other.namespace === extension.namespace,
+    ),
+  );
+  if (Option.isSome(clash)) {
+    throw declarationError(
+      `${where}: two extensions share the namespace "${clash.value.namespace}"`,
+    );
+  }
+};
 
 const wireNamesCache = new WeakMap<object, R.ReadonlyRecord<string, string>>();
 
@@ -3714,6 +3838,7 @@ export function make<
   // the whole union reads as "no option" (`NamedMembers`).
   const Names extends MemberNames = MemberNames,
   const ClientId extends false | ClientIdPresence = false,
+  const Extensions extends ReadonlyArray<Extension.Any> = readonly [],
 >(
   type: Type,
   options: {
@@ -3800,7 +3925,7 @@ export function make<
         Type,
         NamedMembers<Attributes, Names>,
         NamedMembers<Rels, Names>,
-        Meta,
+        WithExtensions<Meta, Extensions>,
         IdSchema,
         ClientId
       >["Type"],
@@ -3841,12 +3966,22 @@ export function make<
      * @since 0.34.0
      */
     readonly openApi?: false | { readonly name?: string };
+    /**
+     * The JSON:API extensions whose members this resource carries, each built
+     * by `Extension.make`: its resource members on the resource object and on
+     * create and update bodies, its relationship members on every relationship
+     * object. All are optional, and `Middleware` puts them on the wire only for
+     * a request that negotiates the extension. {@link extend} inherits them.
+     *
+     * @since 0.34.0
+     */
+    readonly extensions?: Extensions;
   },
 ): Resource<
   Type,
   NamedMembers<Attributes, Names>,
   NamedMembers<Rels, Names>,
-  Meta,
+  WithExtensions<Meta, Extensions>,
   IdSchema,
   ClientId
 >;
@@ -3976,6 +4111,7 @@ export function job(type: string, options?: Partial<ErasedDeclaration>): Any {
 
 // The declaration `makeNamed` builds from, with its members erased.
 interface ErasedDeclaration {
+  readonly extensions?: ReadonlyArray<Extension.Any>;
   readonly id?: Schema.Codec<unknown, string>;
   readonly attributes: Schema.Struct.Fields;
   readonly relationships?: Relationships;
@@ -4027,6 +4163,7 @@ function makeNamed<
     readonly clientId?: ClientId;
     readonly description?: string;
     readonly openApi?: ComponentOption;
+    readonly extensions?: ReadonlyArray<Extension.Any>;
   },
   memberNames: Option.Option<MemberNames>,
 ): Resource<Type, Attributes, Rels, Meta, IdSchema, ClientId>;
@@ -4055,6 +4192,10 @@ function makeNamed(
     ...R.keys(options.attributes),
     ...R.keys(relationships),
   ]);
+  const extensions = Arr.dedupe(options.extensions ?? []);
+  checkExtensions(`Resource.make("${type}")`, extensions);
+  const resourceMembers = membersAt(extensions, "resource");
+  const relationshipMembers = membersAt(extensions, "relationship");
   const meta = options.meta ?? AnyMeta;
   const id = options.id ?? Id(type);
   const annotations: Schema.Annotations.Annotations = {
@@ -4064,7 +4205,7 @@ function makeNamed(
   const component = resourceComponent(type, annotations, options.openApi);
   const identifier = named(Identifier(type, id), suffixed(component, "Identifier"));
   const localIdentifier = named(LocalIdentifier(type), suffixed(component, "LocalIdentifier"));
-  const relationshipSchemas = Relationship.makeRelationshipFields(relationships);
+  const relationshipSchemas = Relationship.extendedFields(relationships, relationshipMembers);
   // The resource object carries the declared attributes minus the input-only
   // ones (`resource: false`); a descriptor that declares nothing anywhere, or
   // declares an input-only attribute filterable / sortable, is refused here.
@@ -4110,6 +4251,7 @@ function makeNamed(
     relationships: Schema.optionalKey(relationshipsStruct),
     links: Schema.optionalKey(ResourceLinks),
     meta: Schema.optionalKey(meta),
+    ...resourceMembers,
   };
 
   // Resource-level annotations ride the definition itself: it *is* a schema, so
@@ -4132,7 +4274,7 @@ function makeNamed(
   const relationshipEntries = R.toEntries(relationships);
   Arr.forEach(relationshipEntries, ([key, descriptor]) => {
     if (!descriptor.writable) return;
-    const schema = Relationship.writeSchemaFor(descriptor);
+    const schema = Relationship.extendedWriteSchema(descriptor, relationshipMembers);
     createRelationshipFields[key] = descriptor.kind === "one" ? schema : Schema.optionalKey(schema);
   });
   const hasRequiredRelationship = Arr.some(
@@ -4152,6 +4294,7 @@ function makeNamed(
     relationships: hasRequiredRelationship
       ? createRelationshipsStruct
       : Schema.optionalKey(createRelationshipsStruct),
+    ...resourceMembers,
   };
   const clientId = options.clientId ?? false;
   const createEnvelope = Schema.Struct({
@@ -4172,7 +4315,9 @@ function makeNamed(
   const updateRelationshipFields: Record<string, Schema.Top> = {};
   Arr.forEach(R.toEntries(relationships), ([key, descriptor]) => {
     if (!descriptor.writable) return;
-    updateRelationshipFields[key] = Schema.optionalKey(Relationship.writeSchemaFor(descriptor));
+    updateRelationshipFields[key] = Schema.optionalKey(
+      Relationship.extendedWriteSchema(descriptor, relationshipMembers),
+    );
   });
 
   // The update payload's attributes are the tri-state `Schema.optional`
@@ -4186,6 +4331,7 @@ function makeNamed(
       relationships: Schema.optionalKey(
         wireStruct(updateRelationshipFields, wire, maxUndeclaredMemberErrors),
       ),
+      ...resourceMembers,
     }),
   });
   const updatePayload = named(updateEnvelope, suffixed(component, "UpdatePayload"));
@@ -4260,6 +4406,7 @@ function makeNamed(
     maxUndeclaredMemberErrors,
     clientId,
     memberNames: wire,
+    extensions,
   });
   wireNamesCache.set(resource, wire);
 
@@ -4405,6 +4552,7 @@ export function annotate(resource: Any, annotationsToAdd: Schema.Annotations.Ann
       maxUndeclaredMemberErrors: definition.maxUndeclaredMemberErrors,
       ...versionMember(versionDeclaration(resource)),
       clientId: definition.clientId,
+      extensions: definition.extensions,
     },
     Option.some(definition.memberNames),
   );
@@ -4544,6 +4692,13 @@ const extendedDocumentation = (
   };
 };
 
+const extendedExtensionsMember = (
+  base: Any,
+  options?: Pick<ErasedDeclaration, "extensions">,
+): Pick<ErasedDeclaration, "extensions"> => ({
+  extensions: [...extensionsOf(base), ...(options?.extensions ?? [])],
+});
+
 const extendedVersionMember = (base: Any, options?: { readonly version?: VersionDeclaration }) =>
   versionMember(
     Option.orElse(Option.fromUndefinedOr(options?.version), () => versionDeclaration(base)),
@@ -4634,6 +4789,7 @@ export function extend<
   // the whole union reads as "no option" (`NamedMembers`).
   const Names extends MemberNames = MemberNames,
   const ClientId extends false | ClientIdPresence = false,
+  const Extensions extends ReadonlyArray<Extension.Any> = readonly [],
 >(
   base: Parameter<BaseType, BaseAttributes, BaseRels, BaseMeta, BaseId>,
   type: Type,
@@ -4699,7 +4855,7 @@ export function extend<
         Type,
         ExtendedAttributes<BaseAttributes, NamedMembers<ExtraAttributes, Names>>,
         ExtendedRelationships<BaseRels, NamedMembers<ExtraRels, Names>>,
-        Meta,
+        WithExtensions<InheritExtensions<Meta, BaseMeta>, Extensions>,
         ExtendedId<BaseId, Type, InheritId, IdSchema>,
         ClientId
       >["Type"],
@@ -4728,12 +4884,19 @@ export function extend<
      * @since 0.34.0
      */
     readonly openApi?: false | { readonly name?: string };
+    /**
+     * The JSON:API extensions this resource adds to the base's, exactly as
+     * {@link make}'s `extensions` option.
+     *
+     * @since 0.34.0
+     */
+    readonly extensions?: Extensions;
   },
 ): Resource<
   Type,
   ExtendedAttributes<BaseAttributes, NamedMembers<ExtraAttributes, Names>>,
   ExtendedRelationships<BaseRels, NamedMembers<ExtraRels, Names>>,
-  Meta,
+  WithExtensions<InheritExtensions<Meta, BaseMeta>, Extensions>,
   ExtendedId<BaseId, Type, InheritId, IdSchema>,
   ClientId
 >;
@@ -4781,6 +4944,7 @@ export function extend(
     ...extendedVersionMember(base, options),
     // Not inherited: the child's own policy, `false` by default.
     clientId: options?.clientId ?? false,
+    ...extendedExtensionsMember(base, options),
   };
   // The base's wire names for the members this call doesn't redeclare, then
   // this call's for those it does; `makeNamed` checks them all together.

@@ -20,7 +20,8 @@ import { declaredKeys } from "../canonical.js";
 import { escape } from "../filter.js";
 import { stringify } from "../json.js";
 import { isJsonArray, isJsonObject, unlinkedIncluded } from "../linkage.js";
-import { MEDIA_TYPE } from "../media.js";
+import { declaredExtensions } from "../appliedExtensions.js";
+import { acceptPreferring, mediaTypeWith } from "../media.js";
 import { definedMember } from "../members.js";
 import { bodyText } from "../responseBody.js";
 import { filterVocabulary } from "../vocabulary.js";
@@ -125,12 +126,16 @@ export const send = <R>(
 ): Effect.Effect<Answer, never, R> => {
   const search = new URLSearchParams(call.query).toString();
   const path = pathOf(call);
+  const extensions = declaredExtensions(call.endpoint).map(({ uri }) => uri);
   const request = new Request(`http://localhost${path}${search === "" ? "" : `?${search}`}`, {
     method: call.endpoint.method,
     headers: {
       ...headers,
-      accept: MEDIA_TYPE,
-      ...definedMember("content-type", call.body === undefined ? undefined : MEDIA_TYPE),
+      accept: acceptPreferring(extensions),
+      ...definedMember(
+        "content-type",
+        call.body === undefined ? undefined : mediaTypeWith(extensions),
+      ),
       ...definedMember("if-match", call.args.ifMatch),
       ...definedMember(IDEMPOTENCY_KEY, call.idempotencyKey),
     },

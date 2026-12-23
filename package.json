@@ -81,6 +81,10 @@
       "types": "./dist/Endpoint.d.ts",
       "default": "./dist/Endpoint.js"
     },
+    "./Extension": {
+      "types": "./dist/Extension.d.ts",
+      "default": "./dist/Extension.js"
+    },
     "./Filter": {
       "types": "./dist/Filter.d.ts",
       "default": "./dist/Filter.js"

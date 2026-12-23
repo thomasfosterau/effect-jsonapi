@@ -363,7 +363,8 @@ const conformantServe = (request: {
   };
 
   if (contentType !== "" && (contentType.split(";")[0] ?? "").trim() === MEDIA_TYPE) {
-    if (mediaTypeParameters(contentType).some((name) => name !== "ext" && name !== "profile")) {
+    // §Extensions: this fixture supports no extension, so any `ext` is unsupported.
+    if (mediaTypeParameters(contentType).some((name) => name !== "profile")) {
       return {
         status: 415,
         body: { errors: [{ status: "415", title: "Unsupported Media Type" }] },
@@ -4162,7 +4163,9 @@ describe("Conformance: the write fixture", () => {
   });
 
   const parameterised = (request: CannedRequest): boolean =>
-    /;\s*(?!ext=|profile=)[a-z]+=/i.test(request.headers.get("content-type") ?? "");
+    /;\s*(?!ext="https:\/\/jsonapi\.org\/ext\/atomic"|profile=)[a-z]+=/i.test(
+      request.headers.get("content-type") ?? "",
+    );
 
   /**
    * A server that implements create / update / delete / `add` correctly, over

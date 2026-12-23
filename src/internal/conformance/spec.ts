@@ -26,7 +26,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { declaresName } from "../declaredQuery.js";
 import * as Linkage from "../linkage.js";
-import { MEDIA_TYPE, variesOnAccept } from "../media.js";
+import { MEDIA_TYPE, mediaTypeWith, variesOnAccept } from "../media.js";
 import { counted, listed } from "./crawl.js";
 import {
   relatedDereferences,
@@ -117,6 +117,7 @@ import {
   viaCreateEndpoint,
   withCreated,
 } from "./write.js";
+import { unnegotiatedMembers } from "../appliedExtensions.js";
 import { render } from "../json.js";
 
 const SPEC = "https://jsonapi.org/format/1.1";
@@ -248,14 +249,9 @@ const varyAccept: RuleImpl = {
     }),
 };
 
-const contentTypeParameters: RuleImpl = {
-  rule: rule(
-    "spec/content-negotiation/request-content-type-parameters",
-    "Content Negotiation",
-    "content-negotiation-servers",
-    "MUST",
-    "Servers MUST respond with a 415 Unsupported Media Type status code if a request specifies the header `Content-Type: application/vnd.api+json` with any media type parameters other than `ext` or `profile`.",
-  ),
+// A write whose `Content-Type` carries `parameter` is a 415.
+const contentTypeRefused = (rule: Rule, parameter: string, what: string): RuleImpl => ({
+  rule,
   run: (ctx) =>
     Effect.gen(function* () {
       const roles = ["create", "update", "relationshipWrite"] as const;
@@ -271,13 +267,13 @@ const contentTypeParameters: RuleImpl = {
         ),
       ).pipe(Option.getOrUndefined);
       if (target === undefined) {
-        return skip(contentTypeParameters.rule, noProbeReason("write endpoint", unresolved));
+        return skip(rule, noProbeReason("write endpoint", unresolved));
       }
       const findings: Array<Finding> = [];
       const observation = yield* ctx.request({
         method: target.endpoint.method,
         url: target.path,
-        headers: { accept: MEDIA_TYPE, "content-type": `${MEDIA_TYPE};charset=utf-8` },
+        headers: { accept: MEDIA_TYPE, "content-type": `${MEDIA_TYPE};${parameter}` },
         // A body no endpoint can apply: the rule decides on the media type
         // alone, and this probe runs without `mutating: true`, so a server that
         // reads the body before the Content-Type must find nothing to write.
@@ -285,15 +281,121 @@ const contentTypeParameters: RuleImpl = {
       });
       if (observation.status !== 415) {
         findings.push(
-          finding(contentTypeParameters.rule, {
-            detail: `a \`charset\` parameter on the request Content-Type was not rejected at ${target.endpoint.method} ${target.path}`,
+          finding(rule, {
+            detail: `${what} on the request Content-Type was not rejected at ${target.endpoint.method} ${target.path}`,
             expected: "415 Unsupported Media Type",
             observed: describe(observation),
             probe: observation.probe,
           }),
         );
       }
-      return settle(contentTypeParameters.rule, 1, findings);
+      return settle(rule, 1, findings);
+    }),
+});
+
+const contentTypeParameters = contentTypeRefused(
+  rule(
+    "spec/content-negotiation/request-content-type-parameters",
+    "Content Negotiation",
+    "content-negotiation-servers",
+    "MUST",
+    "Servers MUST respond with a 415 Unsupported Media Type status code if a request specifies the header `Content-Type: application/vnd.api+json` with any media type parameters other than `ext` or `profile`.",
+  ),
+  "charset=utf-8",
+  "a `charset` parameter",
+);
+
+const unsupportedContentTypeExtension = contentTypeRefused(
+  rule(
+    "spec/content-negotiation/unsupported-content-type-extension",
+    "Content Negotiation",
+    "content-negotiation-servers",
+    "MUST",
+    "If a request specifies the `Content-Type` header with the JSON:API media type, servers MUST respond with a 415 Unsupported Media Type status code if that media type contains an `ext` parameter that contains an unsupported extension URI.",
+  ),
+  'ext="https://example.com/unsupported-extension"',
+  "an unsupported `ext` URI",
+);
+
+/** The document of an answer whose extension members its media type leaves out. */
+const unnamedMembers = (endpoint: Discovered, observation: Observation): ReadonlyArray<string> =>
+  Option.match(documentOf(observation.body), {
+    onNone: () => [],
+    onSome: (document) =>
+      unnegotiatedMembers(document, {
+        declared: endpoint.extensions,
+        sent: namedExtensions(observation),
+        requested: [],
+      }).map(({ pointer }) => pointer),
+  });
+
+const namedExtensions = (observation: Observation): ReadonlyArray<string> =>
+  Option.match(observation.contentType, {
+    onNone: () => [],
+    onSome: (header) =>
+      Arr.flatMap(parseMediaType(header).parameters, ([name, value]) =>
+        name === "ext" ? value.split(/\s+/) : [],
+      ),
+  });
+
+const appliedExtensionNamed: RuleImpl = {
+  rule: rule(
+    "spec/content-negotiation/applied-extension-named",
+    "Content Negotiation",
+    "content-negotiation-all",
+    "MUST",
+    "Clients and servers MUST specify the `ext` media type parameter in the `Content-Type` header when they have applied one or more extensions to a JSON:API document. So an endpoint answers a request for an extension it declares with the extension's URI in `ext`, and carries none of the extension's members without it.",
+  ),
+  run: (ctx) =>
+    Effect.gen(function* () {
+      const { rule } = appliedExtensionNamed;
+      const { resolved, unresolved } = readable({
+        ...ctx,
+        endpoints: ctx.endpoints.filter(({ extensions }) =>
+          Arr.isReadonlyArrayNonEmpty(extensions),
+        ),
+      });
+      if (Arr.isReadonlyArrayEmpty(resolved))
+        return skip(rule, noProbeReason("read endpoint declaring an extension", unresolved));
+      const findings = yield* Effect.forEach(
+        resolved,
+        ({ endpoint, path }) =>
+          Effect.gen(function* () {
+            const uris = endpoint.extensions.map(({ uri }) => uri);
+            const asked = yield* ctx.request({
+              url: path,
+              headers: { accept: mediaTypeWith(uris) },
+            });
+            const plain = yield* ctx.request({ url: path, headers: jsonApiAccept });
+            const missing = uris.filter((uri) => !namedExtensions(asked).includes(uri));
+            const unnamed = unnamedMembers(endpoint, plain);
+            const refused = asked.status === 406 || asked.status === 415;
+            return [
+              ...((succeeded(asked) || refused) && Arr.isReadonlyArrayNonEmpty(missing)
+                ? [
+                    finding(rule, {
+                      detail: `${path} declares ${missing.join(", ")} and did not apply it when \`Accept\` asked for it`,
+                      expected: `Content-Type: ${mediaTypeWith(uris)}`,
+                      observed: describe(asked),
+                      probe: asked.probe,
+                    }),
+                  ]
+                : []),
+              ...(succeeded(plain) && Arr.isReadonlyArrayNonEmpty(unnamed)
+                ? [
+                    finding(rule, {
+                      detail: `${path} answered with an extension's members and no \`ext\` naming it`,
+                      expected: "no member of an extension the Content-Type does not name",
+                      observed: unnamed.join(", "),
+                      probe: plain.probe,
+                    }),
+                  ]
+                : []),
+            ];
+          }),
+        { concurrency: 1 },
+      );
+      return settle(rule, resolved.length * 2, Arr.flatten(findings), coverageNote(unresolved));
     }),
 };
 
@@ -3087,6 +3189,8 @@ export const rules: ReadonlyArray<RuleImpl> = [
   acceptWeightZero,
   unknownProfileIgnored,
   unsupportedExtension,
+  unsupportedContentTypeExtension,
+  appliedExtensionNamed,
   topLevelMembers,
   dataAndErrorsExclusive,
   includedRequiresData,

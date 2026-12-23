@@ -149,9 +149,11 @@ export const unlinkedLabels = (
   fields?: Parameters<typeof unlinkedIncluded>[1],
 ): ReadonlyArray<string> => unlinkedIncluded(document, fields).map(label);
 
-// The content type a body carries, which a response built by the router keeps
-// there rather than in its headers.
-const bodyContentType = (body: HttpBody.HttpBody): Option.Option<string> =>
+/**
+ * The content type a body carries, which a response built by the router keeps
+ * there rather than in its headers.
+ */
+export const bodyContentType = (body: HttpBody.HttpBody): Option.Option<string> =>
   P.hasProperty(body, "contentType") && P.isString(body.contentType)
     ? Option.some(body.contentType)
     : Option.none();

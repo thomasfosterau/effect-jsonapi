@@ -1763,13 +1763,14 @@ type DefaultCreatePayload<
   Rels extends Relationships,
   IdSchema extends Schema.Codec<unknown, string>,
   ClientId extends false | ClientIdPresence,
+  Meta,
 > = [ClientId] extends [ClientIdPresence]
   ? ClientIdPayload<
-      CreatePayload<Type, Attributes, Rels>["fields"]["data"]["fields"],
+      CreatePayload<Type, Attributes, Rels, Meta>["fields"]["data"]["fields"],
       ClientId,
       IdSchema
     >
-  : CreatePayload<Type, Attributes, Rels>;
+  : CreatePayload<Type, Attributes, Rels, Meta>;
 
 const defaultCreatePayload = (
   resource: {
@@ -1921,7 +1922,14 @@ export function create<
   >,
   DocMeta extends Schema.Top = Meta,
   const ClientId extends false | ClientIdPresence = ResClientId,
-  Payload extends Schema.Top = DefaultCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>,
+  Payload extends Schema.Top = DefaultCreatePayload<
+    Type,
+    Attributes,
+    Rels,
+    IdSchema,
+    ClientId,
+    Meta
+  >,
   Success extends Responses = DefaultDocument<
     Type,
     Attributes,
@@ -1979,7 +1987,7 @@ export function create<
        * the derived payload extends it instead (since 0.23.0).
        */
       readonly payload?: Override<
-        DefaultCreatePayload<Type, Attributes, Rels, IdSchema, ClientId>,
+        DefaultCreatePayload<Type, Attributes, Rels, IdSchema, ClientId, Meta>,
         Payload
       >;
       /**
@@ -6187,7 +6195,14 @@ type GeneratedCreate<
           EffClientId<C, ResClientId>,
           EffPayload<
             C,
-            DefaultCreatePayload<Type, Attributes, Rels, IdSchema, EffClientId<C, ResClientId>>
+            DefaultCreatePayload<
+              Type,
+              Attributes,
+              Rels,
+              IdSchema,
+              EffClientId<C, ResClientId>,
+              Meta
+            >
           >,
           EffSuccess<
             C,

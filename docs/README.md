@@ -6,6 +6,7 @@
 | [Errors and endpoints](endpoints.md) | `ApiError`, `Endpoint`, `Group`, relationship endpoints, asynchronous creation, atomic operations, idempotency |
 | [Handlers](handlers.md) | Document builders, serving a group from a `ResourceService`, `included` resolution, middleware, sparse fieldsets |
 | [Query parameters](query.md) | `include`, `fields`, `sort`, `page`, `filter`, the canonical query string |
+| [Extensions](extensions.md) | `Extension.make`: your own namespaced members and query parameters, negotiated with `ext` |
 | [The client](client.md) | `Client.make`, include narrowing, error documents, hydration, page cursors, waiting for asynchronous creates |
 | [The server skeleton](server.md) | **Opt-in layer.** Flat contracts, the error seam, negotiation, the assembler and registry |
 | [MCP tools](mcp.md) | `McpTools.fromApi`: read, write and dry-run tools, scopes, resource templates |
@@ -101,11 +102,11 @@ Consumers that only want JSON:API's **wire types without the server** — a clie
 import { Document, Resource } from "@thomasfosterau/effect-jsonapi/schema";
 ```
 
-`/schema` re-exports `Document`, `Filter`, `FlatQuery`, `Include`, `Relationship`, `Resource`, `Sort` and `MEDIA_TYPE` — the modules whose import graph reaches only `effect`'s core and those effect-ext subpaths. Every symbol is the same object under both imports. Which modules are in the tier, and why `Query` (whose `Query.validateIncludePaths` fails with `HttpApi`-bound error classes) and `Client` are not: see the `/schema` module doc.
+`/schema` re-exports `Document`, `Extension`, `Filter`, `FlatQuery`, `Include`, `Relationship`, `Resource`, `Sort` and `MEDIA_TYPE` — the modules whose import graph reaches only `effect`'s core and those effect-ext subpaths. Every symbol is the same object under both imports. Which modules are in the tier, and why `Query` (whose `Query.validateIncludePaths` fails with `HttpApi`-bound error classes) and `Client` are not: see the `/schema` module doc.
 
 ## Module subpaths
 
-Every module is also published as a subpath of its own, as `effect` publishes `effect/Schema`: `@thomasfosterau/effect-jsonapi/Resource`, `…/Endpoint`, `…/Group`, and so on for each namespace the root exports. A subpath is the same module as the root's namespace, not a copy, so `Resource.make` and the error classes are identical whichever way they are imported, and the schema-tier modules (`Document`, `Filter`, `FlatQuery`, `Include`, `Relationship`, `Resource`, `Sort`) keep the same dependencies under their subpaths too: `effect`'s core and effect-ext's Schema subpaths.
+Every module is also published as a subpath of its own, as `effect` publishes `effect/Schema`: `@thomasfosterau/effect-jsonapi/Resource`, `…/Endpoint`, `…/Group`, and so on for each namespace the root exports. A subpath is the same module as the root's namespace, not a copy, so `Resource.make` and the error classes are identical whichever way they are imported, and the schema-tier modules (`Document`, `Extension`, `Filter`, `FlatQuery`, `Include`, `Relationship`, `Resource`, `Sort`) keep the same dependencies under their subpaths too: `effect`'s core and effect-ext's Schema subpaths.
 
 ```ts
 import * as Endpoint from "@thomasfosterau/effect-jsonapi/Endpoint";
@@ -151,6 +152,7 @@ Every module is a namespace export of the package root (`import { Resource } fro
 | `Relationship` | Relationship constructors (`Relationship.one`, `Relationship.many`, …). |
 | `Document` | Document-level schemas: links, meta, error objects, document shapes. |
 | `ApiError` | One-shot error declarations (`ApiError.make`) and the standard errors every endpoint supports. |
+| `Extension` | Your own [JSON:API extensions](extensions.md) (`Extension.make`). |
 | `Endpoint` | Endpoint constructors (`Endpoint.get`, `Endpoint.list`, …) with the JSON:API conventions baked in. |
 | `Group` | Resource groups (`Group.make`, `Group.flat`). |
 | `Query` | Typed query parameters (`Query.schema`, `Query.Page`, `Query.canonical`, …). |
