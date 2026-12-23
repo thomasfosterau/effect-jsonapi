@@ -12,16 +12,19 @@ import { layer } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
+import { TestClock } from "effect/testing";
 import { ApiError, Client, MEDIA_TYPE, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
 import {
   blogClient,
   describeFailure,
+  exportArticles,
   negotiation,
   Offline,
   servedOffline,
@@ -53,6 +56,18 @@ const gateway = (body: string, status: number, contentType: string): HttpClient.
 
 // Every test gets a fresh in-memory application.
 layer(Provided, { buildPerTest: true })((it) => {
+  describe("blog client: exports", () => {
+    it.effect("waits for the export the server writes after it has answered", () =>
+      run(
+        Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(exportArticles("csv"));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* Fiber.join(waiting)).toBe('title\r\n"JSON:API paints my bikeshed!"');
+        }),
+      ),
+    );
+  });
+
   describe("blog client: negotiation", () => {
     it.effect("round-trips a document against the blog server", () =>
       Effect.gen(function* () {

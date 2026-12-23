@@ -3,10 +3,10 @@
 | Guide | Covers |
 | --- | --- |
 | [Resources](resources.md) | `Resource.make`, relationships, payloads, families, metadata |
-| [Errors and endpoints](endpoints.md) | `ApiError`, `Endpoint`, `Group`, relationship endpoints, atomic operations, idempotency |
+| [Errors and endpoints](endpoints.md) | `ApiError`, `Endpoint`, `Group`, relationship endpoints, asynchronous creation, atomic operations, idempotency |
 | [Handlers](handlers.md) | Document builders, serving a group from a `ResourceService`, `included` resolution, middleware, sparse fieldsets |
 | [Query parameters](query.md) | `include`, `fields`, `sort`, `page`, `filter`, the canonical query string |
-| [The client](client.md) | `Client.make`, include narrowing, error documents, hydration, page cursors |
+| [The client](client.md) | `Client.make`, include narrowing, error documents, hydration, page cursors, waiting for asynchronous creates |
 | [The server skeleton](server.md) | **Opt-in layer.** Flat contracts, the error seam, negotiation, the assembler and registry |
 | [MCP tools](mcp.md) | `McpTools.fromApi`: read, write and dry-run tools, scopes, resource templates |
 | [Conformance kit](conformance.md) | Running `Conformance` against a server |
@@ -187,6 +187,6 @@ Complete runnable examples (resources, errors, api, in-memory handlers) live in 
 
 | Example | What it shows | Test |
 | --- | --- | --- |
-| [`examples/blog`](../examples/blog) | The classic JSON:API blog: articles, people, tags, comments; full CRUD, with the articles and comments groups served by `ResourceService.layer` over services on the in-memory store; a required (`one`) author, inlined (`many`) tags and a paginated comment feed with attach/detach relationship endpoints; heterogeneous search; an atomic operations endpoint derived from the write endpoints (`Group.operations`) and served from the same services (`ResourceService.operationsLayer`), all-or-nothing, with lid resolution | [`blog/test`](../examples/blog/test) |
+| [`examples/blog`](../examples/blog) | The classic JSON:API blog: articles, people, tags, comments; full CRUD, with the articles and comments groups served by `ResourceService.layer` over services on the in-memory store; a required (`one`) author, inlined (`many`) tags and a paginated comment feed with attach/detach relationship endpoints; heterogeneous search; an atomic operations endpoint derived from the write endpoints (`Group.operations`) and served from the same services (`ResourceService.operationsLayer`), all-or-nothing, with lid resolution; an export created asynchronously, its job, and a client that waits for it | [`blog/test`](../examples/blog/test) |
 | [`examples/github`](../examples/github) | A GitHub-like API: users, repositories, issues, issue comments, pull requests, labels; all four relationship kinds (required `owner`/`author`, nullable `assignee`, inlined `labels`, paginated `comments`); issue triage via relationship endpoints (assign/unassign, add/remove/replace labels); 2-hop include paths (`repository.owner`); per-group endpoint subsets; typed filters over closed attribute sets; page-number pagination; 403/404/422 domain errors; global search across three resource types | [`github/test`](../examples/github/test) |
 | [`examples/northwind`](../examples/northwind) | A Northwind Traders e-commerce API: categories, suppliers, shippers, customers, territories, employees, products, orders and line items; all four relationship kinds laid out as an acyclic graph (required `category`/`supplier`/`customer`/`employee`, nullable `shipper`, inlined `territories`, a paginated line-item feed); the reverse directions (a category's products, a customer's orders) and the self-referential reporting hierarchy modelled as `filter[…]` collection endpoints; product CRUD with typed numeric price-range filters; offset/limit pagination; territory assignment and order shipping via relationship endpoints; 404/409 domain errors; global catalog search across three resource types | [`northwind/test`](../examples/northwind/test) |

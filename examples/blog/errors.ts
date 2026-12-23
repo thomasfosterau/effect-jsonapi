@@ -55,3 +55,19 @@ export class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", {
   fields: { title: Schema.String },
   detail: (e) => `An article titled "${e.title}" already exists`,
 }) {}
+
+export class ExportNotFound extends ApiError.make<ExportNotFound>()("ExportNotFound", {
+  status: 404,
+  code: "export_not_found",
+  title: "Export not found",
+  fields: { id: Schema.String },
+  detail: (e) => `Export ${e.id} not found`,
+}) {}
+
+export class ExportJobNotFound extends ApiError.make<ExportJobNotFound>()("ExportJobNotFound", {
+  status: 404,
+  code: "export_job_not_found",
+  title: "Export job not found",
+  fields: { id: Schema.String },
+  detail: (e) => `Export job ${e.id} not found`,
+}) {}

@@ -36,6 +36,7 @@ import { windowOf } from "./internal/pagination.js";
 import { strategyOf } from "./internal/strategy.js";
 import { compareCodePoints } from "./internal/sortOrder.js";
 import { serviceFree } from "./internal/schemaExt.js";
+import { Completes } from "./internal/jobs.js";
 import { type Kind, Operation } from "./internal/operation.js";
 import type { ErasedService } from "./internal/erasedService.js";
 import { batchesFind, forResource, type Loaders, pairBatch } from "./internal/erasedService.js";
@@ -1507,6 +1508,11 @@ const endpointHandler = (
       if (Option.isSome(missing)) return defect(`needs the service's \`${missing.value}\``);
       if (operation.type !== wiring.resource.type) {
         return defect(`serves "${operation.type}", not "${wiring.resource.type}"`);
+      }
+      if (Option.isSome(Context.getOption(endpoint.annotations, Completes))) {
+        return defect(
+          "declares a `completion`, which only the application can tell: implement it in the `handlers` option, with Handlers.pending and Handlers.completed",
+        );
       }
       const configured = wiring.options.resolve?.depth;
       const deepest = deepestIncludePath(endpoint);

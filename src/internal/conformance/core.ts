@@ -36,6 +36,7 @@ import {
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HEADER as IDEMPOTENCY_HEADER } from "../../Idempotency.js";
 import { Annotation as ConditionalAnnotation } from "../conditional.js";
+import { Accepts, type Asynchronous, Completes } from "../jobs.js";
 import { declaredNames } from "../declaredQuery.js";
 import {
   idKey,
@@ -377,6 +378,11 @@ export interface Discovered {
   readonly revalidation: boolean;
   /** How the endpoint declares its `If-Match` precondition. */
   readonly ifMatch: IfMatchDeclaration;
+  /**
+   * The job and what it produces, for a create declared `async` and a job's
+   * `get` declared with a `completion`.
+   */
+  readonly asynchronous: Option.Option<Asynchronous>;
 }
 
 /** How an endpoint declares `If-Match`. @internal */
@@ -682,6 +688,10 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
               .map((segment) => segment.slice(1)),
             ...query,
             ...conditionalOf(endpoint),
+            asynchronous: Option.orElse(
+              EffectContext.getOption(endpoint.annotations, Accepts),
+              () => EffectContext.getOption(endpoint.annotations, Completes),
+            ),
             idempotencyKey: idempotencyKeyOf(Option.fromUndefinedOr(endpoint.headers)),
           };
         }),

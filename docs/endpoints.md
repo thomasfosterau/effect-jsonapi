@@ -272,6 +272,39 @@ const articles = Group.resource(Article, {
 });
 ```
 
+## Asynchronous creation
+
+A create that takes longer than a request should can be accepted now and finished later. The JSON:API [recommendation](https://jsonapi.org/recommendations/#asynchronous-processing) is a 202 that names a job, and a job that answers `303 See Other` once the resource exists. Declare the job with `Resource.job`, then pass it to the create, and the created resource to the job's `get`:
+
+```ts
+const Export = Resource.make("exports", { attributes: { format: Schema.String } });
+// adds the read-only `status`, `createdAt` and `finishedAt`
+const ExportJob = Resource.job("export-jobs", { attributes: { progress: Schema.Finite } });
+
+const exports = Group.make(
+  Export,
+  Endpoint.create(Export, { async: ExportJob }),
+  Endpoint.get(Export),
+);
+const exportJobs = Group.make(ExportJob, Endpoint.get(ExportJob, { completion: Export }));
+```
+
+| Request | Handler returns | Answer |
+| --- | --- | --- |
+| `POST /exports` | `Handlers.data(created)` | 201, the export: it was quick after all |
+| `POST /exports` | `Handlers.accepted(job, { retryAfter: "2 seconds" })` | 202, the job, `Content-Location: /export-jobs/7`, `Retry-After: 2` |
+| `GET /export-jobs/7` | `Handlers.pending(job, { retryAfter: "2 seconds" })` | 200, the job, `Retry-After: 2` |
+| `GET /export-jobs/7` | `Handlers.completed(Export, "1")` | 303, no body, `Location: /exports/1` |
+
+A job that failed is answered with `Handlers.pending` too, its `status` being `failed`. Doing the work, and keeping the job where every server can read it, is the application's: a queue, a table, a workflow engine. The [blog example](../examples/blog) runs its export on a forked fiber, which is lost with the process.
+
+- [`Client.awaitCompletion`](client.md#waiting-for-an-asynchronous-create) runs the create and waits for the resource.
+- The 200 of the job's `get` admits the export's document as well as the job's, since a client that follows the 303 (`fetch` does) sees that document as the answer.
+- An atomic operation has to finish with its request, so `Group.operations` leaves an `async` create out.
+- `Endpoint.resource` and `Group.resource` don't take `async` or `completion`: build these endpoints with `Endpoint.create` and `Endpoint.get`.
+- `ResourceService.layer` answers an `async` create from the service, so with a 201. To accept one, or to serve a `get` with a `completion`, implement the endpoint in its `handlers` option.
+- A browser hides `Content-Location` and `Retry-After` from a cross-origin client unless the server lists them in `Access-Control-Expose-Headers`.
+
 ## Overriding the payload media type
 
 Every body the package declares is `application/vnd.api+json`, request bodies included — and the router matches an incoming `Content-Type` against that registration, answering **415** on a mismatch. That is right for an api that owns its URLs and negotiates §6 itself.

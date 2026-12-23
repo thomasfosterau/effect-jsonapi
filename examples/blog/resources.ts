@@ -62,7 +62,24 @@ export const Article = Resource.make("articles", {
   },
 });
 
+/** A copy of every article as one document, which takes a while to write. */
+export const Export = Resource.make("exports", {
+  attributes: {
+    format: Schema.Literals(["json", "csv"]),
+    // Written by the job, never by a client.
+    content: Resource.readOnlyAttribute(Schema.String),
+  },
+});
+
+/**
+ * The work of writing an {@link Export}. `Resource.job` gives it `status`,
+ * `createdAt` and `finishedAt`.
+ */
+export const ExportJob = Resource.job("export-jobs");
+
 export type Person = typeof Person.Type;
 export type Tag = typeof Tag.Type;
 export type Comment = typeof Comment.Type;
 export type Article = typeof Article.Type;
+export type Export = typeof Export.Type;
+export type ExportJob = typeof ExportJob.Type;

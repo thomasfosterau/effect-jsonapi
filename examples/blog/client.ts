@@ -20,11 +20,13 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import { HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { ApiError, Atomic, Client } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "./api.js";
 import { BlogLive } from "./handlers.js";
+import type { Export } from "./resources.js";
 
 /**
  * The negotiation options both halves share: the blog api speaks the atomic
@@ -40,6 +42,21 @@ export const negotiation = { extensions: [Atomic.EXTENSION_URI] };
  * select on) and a bodyless `DELETE` would go out with no `Content-Type`.
  */
 export const blogClient = Client.make(Api, { ...negotiation, baseUrl: "http://blog.example.com" });
+
+/**
+ * Asks the blog for an export and waits for it: `Client.awaitCompletion` asks
+ * for the job as often as the schedule says, or less often where the server's
+ * `Retry-After` is longer, and answers with the finished export.
+ */
+export const exportArticles = (format: Export["attributes"]["format"]) =>
+  Effect.gen(function* () {
+    const client = yield* blogClient;
+    const document = yield* Client.awaitCompletion(
+      client.exports.create({ payload: { data: { type: "exports", attributes: { format } } } }),
+      { schedule: Schedule.spaced("1 second").pipe(Schedule.upTo({ duration: "1 minute" })) },
+    );
+    return document.data.attributes.content;
+  });
 
 /**
  * A 503 the client answers with *itself*, without reaching the server — the
@@ -101,7 +118,8 @@ export const ServerHttpClient = Layer.effect(
           ),
           Effect.orDie,
         );
-        return HttpServerResponse.toClientResponse(response);
+        // With its request, against whose URL the client resolves a redirect.
+        return HttpServerResponse.toClientResponse(response, { request });
       }, Effect.scoped),
     );
   }),

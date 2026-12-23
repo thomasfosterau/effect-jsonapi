@@ -20,6 +20,7 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Arr from "effect/Array";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
@@ -40,11 +41,13 @@ import { Api, SearchQuery } from "./api.js";
 import {
   ArticleNotFound,
   CommentNotFound,
+  ExportJobNotFound,
+  ExportNotFound,
   PersonNotFound,
   TagNotFound,
   TitleTaken,
 } from "./errors.js";
-import { Article, Comment, Person, Tag } from "./resources.js";
+import { Article, Comment, Export, ExportJob, Person, Tag } from "./resources.js";
 
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 
@@ -122,7 +125,26 @@ export const sampleArticle: Article = Article.make({
   },
 });
 
+export const sampleExport: Export = Export.make({
+  id: Export.Id.make("1"),
+  attributes: { format: "json", content: "[]" },
+});
+
+/** A job that is done: its export has the same id. */
+export const sampleExportJob: ExportJob = ExportJob.make({
+  id: ExportJob.Id.make("1"),
+  attributes: {
+    status: "succeeded",
+    createdAt: DateTime.makeUnsafe(0),
+    finishedAt: DateTime.makeUnsafe(1000),
+  },
+});
+
 const store = {
+  exports: MutableHashMap.fromIterable<string, Export>([[sampleExport.id, sampleExport]]),
+  exportJobs: MutableHashMap.fromIterable<string, ExportJob>([
+    [sampleExportJob.id, sampleExportJob],
+  ]),
   articles: MutableHashMap.fromIterable<string, Article>([[sampleArticle.id, sampleArticle]]),
   people: MutableHashMap.fromIterable<string, Person>([[sampleAuthor.id, sampleAuthor]]),
   tags: MutableHashMap.fromIterable<string, Tag>([[sampleTag.id, sampleTag]]),
@@ -560,6 +582,93 @@ export const SearchLive = HttpApiBuilder.group(Api, "search", (handlers) =>
 );
 
 // ---------------------------------------------------------------------------
+// Exports: work that outlives the request
+// ---------------------------------------------------------------------------
+
+/** How long an export takes to write here. */
+const EXPORT_TIME = Duration.seconds(3);
+
+const setStatus = (job: ExportJob, attributes: Partial<ExportJob["attributes"]>) =>
+  Effect.sync(() => {
+    const updated = ExportJob.make({
+      ...job,
+      attributes: { ...job.attributes, ...definedAttributes(attributes) },
+    });
+    MutableHashMap.set(store.exportJobs, job.id, updated);
+  });
+
+const csvField = (field: string) => `"${field.replaceAll('"', '""')}"`;
+
+const written = (format: Export["attributes"]["format"]) => {
+  const titles = Arr.map(
+    Arr.fromIterable(MutableHashMap.values(store.articles)),
+    ({ attributes }) => attributes.title,
+  );
+  return format === "csv"
+    ? Effect.succeed(["title", ...titles.map(csvField)].join("\r\n"))
+    : Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(titles);
+};
+
+// The work itself. An app would give it to a queue or a workflow engine: this
+// fiber, and the job it is writing, are lost with the process.
+const runExport = Effect.fnUntraced(function* (
+  job: ExportJob,
+  format: Export["attributes"]["format"],
+) {
+  yield* setStatus(job, { status: "running" });
+  yield* Effect.sleep(EXPORT_TIME);
+  const content = yield* written(format);
+  const id = Export.Id.make(job.id);
+  MutableHashMap.set(store.exports, id, Export.make({ id, attributes: { format, content } }));
+  yield* setStatus(job, { status: "succeeded", finishedAt: yield* DateTime.now });
+});
+
+export const ExportsLive = HttpApiBuilder.group(
+  Api,
+  "exports",
+  Effect.fnUntraced(function* (handlers) {
+    // The layer's scope, so the work outlives the request that asked for it.
+    const scope = yield* Effect.scope;
+    return handlers
+      .handle(
+        "create",
+        Effect.fnUntraced(function* ({ payload }) {
+          const job = ExportJob.make({
+            id: ExportJob.Id.make(freshId()),
+            attributes: { status: "pending", createdAt: yield* DateTime.now },
+          });
+          MutableHashMap.set(store.exportJobs, job.id, job);
+          yield* runExport(job, payload.data.attributes.format).pipe(
+            Effect.onError(() => setStatus(job, { status: "failed" })),
+            Effect.forkIn(scope),
+          );
+          return Handlers.accepted(job, { retryAfter: EXPORT_TIME, jsonapi: Document.v1_1 });
+        }),
+      )
+      .handle("get", ({ params: { id } }) =>
+        Option.match(MutableHashMap.get(store.exports, id), {
+          onNone: () => Effect.fail(new ExportNotFound({ id })),
+          onSome: (found) => Effect.succeed(Handlers.data(found, { jsonapi: Document.v1_1 })),
+        }),
+      );
+  }),
+);
+
+export const ExportJobsLive = HttpApiBuilder.group(Api, "export-jobs", (handlers) =>
+  handlers.handle("get", ({ params: { id } }) =>
+    Option.match(MutableHashMap.get(store.exportJobs, id), {
+      onNone: () => Effect.fail(new ExportJobNotFound({ id })),
+      onSome: (job) =>
+        Effect.succeed(
+          job.attributes.status === "succeeded"
+            ? Handlers.completed(Export, job.id)
+            : Handlers.pending(job, { retryAfter: "1 second", jsonapi: Document.v1_1 }),
+        ),
+    }),
+  ),
+);
+
+// ---------------------------------------------------------------------------
 // Atomic operations: the same services, all-or-nothing
 // ---------------------------------------------------------------------------
 //
@@ -590,6 +699,11 @@ export const OperationsLive = ResourceService.operationsLayer(
  * The middleware is provided *into* the handler groups (not merged alongside
  * them) so that every endpoint's middleware requirement is satisfied.
  */
-export const BlogLive = Layer.mergeAll(ArticlesLive, CommentsLive, SearchLive, OperationsLive).pipe(
-  Layer.provideMerge(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
-);
+export const BlogLive = Layer.mergeAll(
+  ArticlesLive,
+  CommentsLive,
+  SearchLive,
+  ExportsLive,
+  ExportJobsLive,
+  OperationsLive,
+).pipe(Layer.provideMerge(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })));

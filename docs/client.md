@@ -113,3 +113,24 @@ const articles = Client.items(
 ```
 
 Pages are requested one at a time as the stream is pulled, so `Stream.take` stops the requests too. A failed page fails the stream with whatever the call failed with (a `Client.ErrorResponse` with `decodeErrors`), and a `links.next` whose query the endpoint can't decode fails it with the `SchemaError`.
+
+## Waiting for an asynchronous create
+
+A create declared [`async`](endpoints.md#asynchronous-creation) answers with the resource or with a job. `Client.awaitCompletion` runs it and returns the resource's document either way: after a 202 it asks the job until the job redirects to what it made.
+
+```ts
+const report =
+  yield *
+  Client.awaitCompletion(client.reports.create({ payload }), {
+    schedule: Schedule.exponential("500 millis").pipe(Schedule.upTo({ duration: "2 minutes" })),
+  }).pipe(
+    // Still running: `location` is where to ask later, `job` its last document.
+    Effect.catchTag("Client.CompletionTimeout", ({ job }) =>
+      Effect.fail(new StillExporting({ progress: job.data.attributes.progress })),
+    ),
+  );
+```
+
+`schedule` says when to ask and when to give up; a longer `Retry-After` from the server is waited out instead. A job whose `status` is `failed` fails with `Client.JobFailed` at once. A request for the job that itself fails ends the wait, so retry transient errors on the `HttpClient`.
+
+The job is asked through the client that sent the create, with the same request headers (a job on another origin gets `Accept` alone). The create has to come from a client this module built, without a `responseMode`.
