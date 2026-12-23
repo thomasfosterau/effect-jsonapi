@@ -772,12 +772,14 @@ const queryConfig = (options?: {
   readonly sort?: boolean | ReadonlyArray<string>;
   readonly page?: PageOption;
   readonly filter?: Query.FilterOption;
+  readonly withCount?: Query.WithCountOption<Any>;
 }): Query.Options<Any> => ({
   include: options?.include ?? false,
   fields: options?.fields === true,
   sort: options?.sort ?? false,
   ...definedMember("page", options?.page),
   ...definedMember("filter", options?.filter),
+  ...definedMember("withCount", options?.withCount),
 });
 
 // The `included` union a read endpoint's default document carries: the union a
@@ -993,6 +995,7 @@ interface ErasedReadOptions {
   readonly sort?: boolean | ReadonlyArray<string>;
   readonly page?: PageOption;
   readonly filter?: Query.FilterOption;
+  readonly withCount?: Query.WithCountOption<Any>;
   readonly meta?: Schema.Top;
   readonly query?: Override<Schema.Top, Schema.Top>;
   readonly success?: Override<Schema.Top, Schema.Top>;
@@ -1057,6 +1060,7 @@ type DefaultGetQuery<
   IdSchema extends Schema.Codec<unknown, string>,
   Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>>,
   Fields extends boolean,
+  WithCount extends Query.WithCountOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> = false,
 > = Query.QuerySchema<
   Resource<Type, Attributes, Rels, Meta, IdSchema>,
   {
@@ -1065,6 +1069,7 @@ type DefaultGetQuery<
     readonly sort: false;
     readonly page: never;
     readonly filter: never;
+    readonly withCount: WithCount;
   }
 >;
 
@@ -1201,6 +1206,8 @@ export function get<
   const Include extends Query.IncludeOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
     false,
   const Fields extends boolean = false,
+  const WithCount extends Query.WithCountOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
+    false,
   DocMeta extends Schema.Top = Meta,
   QuerySchema extends Schema.Top = DefaultGetQuery<
     Type,
@@ -1209,7 +1216,8 @@ export function get<
     Meta,
     IdSchema,
     Include,
-    Fields
+    Fields,
+    WithCount
   >,
   Success extends Schema.Top = DefaultDocument<
     Type,
@@ -1255,6 +1263,17 @@ export function get<
      * (`R.document({ included: Include.included(R, { include }), meta })`).
      */
     readonly fields?: Fields;
+    /**
+     * Enable `?withCount=`: how many members the named to-many relationships
+     * have, each written to its relationship object's `meta` (`meta.count`)
+     * on the primary data. `true` admits every relationship declared
+     * `countable`, an array those of them it names, and a
+     * `Query.WithCountOptions` object can rename the parameter.
+     * `ResourceService.layer` answers it through the service's `count`.
+     *
+     * @since 0.34.0
+     */
+    readonly withCount?: WithCount;
     /** Override the success document's `meta` schema. */
     readonly meta?: DocMeta;
     /**
@@ -1269,7 +1288,7 @@ export function get<
      * @since 0.11.0
      */
     readonly query?: Override<
-      DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields>,
+      DefaultGetQuery<Type, Attributes, Rels, Meta, IdSchema, Include, Fields, WithCount>,
       QuerySchema
     >;
     /**
@@ -1369,6 +1388,7 @@ type DefaultListQuery<
   Sort extends boolean | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>>,
   PageFields extends PageOption,
   FilterFields extends Query.FilterOption,
+  WithCount extends Query.WithCountOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> = false,
 > = Query.QuerySchema<
   Resource<Type, Attributes, Rels, Meta, IdSchema>,
   {
@@ -1377,6 +1397,7 @@ type DefaultListQuery<
     readonly sort: Sort;
     readonly page: PageFields;
     readonly filter: FilterFields;
+    readonly withCount: WithCount;
   }
 >;
 
@@ -1480,6 +1501,8 @@ export function list<
     | ReadonlyArray<SortKeys<Resource<Type, Attributes, Rels, Meta, IdSchema>>> = false,
   const PageFields extends PageOption = never,
   const FilterFields extends Query.FilterOption = never,
+  const WithCount extends Query.WithCountOption<Resource<Type, Attributes, Rels, Meta, IdSchema>> =
+    false,
   DocMeta extends Schema.Top = Meta,
   QuerySchema extends Schema.Top = DefaultListQuery<
     Type,
@@ -1491,7 +1514,8 @@ export function list<
     Fields,
     Sort,
     PageFields,
-    FilterFields
+    FilterFields,
+    WithCount
   >,
   Success extends Schema.Top = DefaultCollection<
     Type,
@@ -1538,6 +1562,17 @@ export function list<
      * is the open per-key escape hatch, each key becoming `filter[<key>]`.
      */
     readonly filter?: FilterFields;
+    /**
+     * Enable `?withCount=`: how many members the named to-many relationships
+     * have, each written to its relationship object's `meta` (`meta.count`)
+     * on the primary data. `true` admits every relationship declared
+     * `countable`, an array those of them it names, and a
+     * `Query.WithCountOptions` object can rename the parameter.
+     * `ResourceService.layer` answers it through the service's `count`.
+     *
+     * @since 0.34.0
+     */
+    readonly withCount?: WithCount;
     /** Override the collection document's `meta` schema (e.g. pagination totals). */
     readonly meta?: DocMeta;
     /**
@@ -1560,7 +1595,8 @@ export function list<
         Fields,
         Sort,
         PageFields,
-        FilterFields
+        FilterFields,
+        WithCount
       >,
       QuerySchema
     >;
@@ -5323,6 +5359,13 @@ export interface GetConfig<Meta extends Schema.Top, Res extends Any = Any> {
    */
   readonly include?: Query.IncludeOption<Res>;
   readonly fields?: boolean;
+  /**
+   * Enable `?withCount=`, as {@link get} and {@link list} take it. Per
+   * endpoint only: {@link resource} has no top-level default for it.
+   *
+   * @since 0.34.0
+   */
+  readonly withCount?: Query.WithCountOption<Res>;
   readonly meta?: MetaOption<Meta>;
   /**
    * Override the whole query schema. Defaults to the `Query.schema`
@@ -5798,6 +5841,10 @@ type ListInclude<C, Res extends Any, GInclude extends Query.IncludeOption<Res>> 
     : GInclude;
 type ListFields<C, GFields extends boolean> =
   FieldOr<C, "fields", GFields> extends boolean ? FieldOr<C, "fields", GFields> : GFields;
+type EffCount<C, Res extends Any> =
+  FieldOr<C, "withCount", false> extends Query.WithCountOption<Res>
+    ? FieldOr<C, "withCount", false>
+    : false;
 type ListSort<C, Res extends Any, GSort extends boolean | ReadonlyArray<SortKeys<Res>>> =
   FieldOr<C, "sort", GSort> extends boolean | ReadonlyArray<SortKeys<Res>>
     ? FieldOr<C, "sort", GSort>
@@ -5845,6 +5892,7 @@ type GeneratedGet<
             : `/${Type}/:id`,
           ListInclude<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GInclude>,
           ListFields<C, GFields>,
+          EffCount<C, Resource<Type, Attributes, Rels, Meta, IdSchema>>,
           EffMeta<C, GMeta, Meta>,
           EffQuery<
             C,
@@ -5855,7 +5903,8 @@ type GeneratedGet<
               Meta,
               IdSchema,
               ListInclude<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GInclude>,
-              ListFields<C, GFields>
+              ListFields<C, GFields>,
+              EffCount<C, Resource<Type, Attributes, Rels, Meta, IdSchema>>
             >
           >,
           EffSuccess<
@@ -5914,6 +5963,7 @@ type GeneratedList<
           ListSort<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GSort>,
           ListPage<C, GPage>,
           ListFilter<C, GFilter>,
+          EffCount<C, Resource<Type, Attributes, Rels, Meta, IdSchema>>,
           EffMeta<C, GMeta, Meta>,
           EffQuery<
             C,
@@ -5927,7 +5977,8 @@ type GeneratedList<
               ListFields<C, GFields>,
               ListSort<C, Resource<Type, Attributes, Rels, Meta, IdSchema>, GSort>,
               ListPage<C, GPage>,
-              ListFilter<C, GFilter>
+              ListFilter<C, GFilter>,
+              EffCount<C, Resource<Type, Attributes, Rels, Meta, IdSchema>>
             >
           >,
           EffSuccess<
@@ -7025,6 +7076,7 @@ const crudEndpoints = (
       buildGet(resource, {
         ...definedMember("include", pick(config, "include", defaults.include)),
         ...definedMember("fields", pick(config, "fields", defaults.fields)),
+        ...definedMember("withCount", config.withCount),
         ...definedMember("query", config.query),
         ...commonOpts(config, true),
         ...definedMember("success", config.success),
@@ -7040,6 +7092,7 @@ const crudEndpoints = (
         ...definedMember("sort", pick(config, "sort", defaults.sort)),
         ...definedMember("page", pick(config, "page", defaults.page)),
         ...definedMember("filter", pick(config, "filter", defaults.filter)),
+        ...definedMember("withCount", config.withCount),
         ...definedMember("query", config.query),
         ...commonOpts(config, true),
         ...definedMember("success", config.success),

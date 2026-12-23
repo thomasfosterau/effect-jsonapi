@@ -58,6 +58,7 @@
  */
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
@@ -414,7 +415,7 @@ export interface Optional<
 /**
  * A to-many relationship with inline linkage: an array of resource
  * identifiers (possibly empty). `M` is the schema of its relationship
- * object's `meta`.
+ * object's `meta`, and `C` its {@link CountKey}.
  *
  * @since 0.1.0
  * @category models
@@ -423,6 +424,7 @@ export interface Many<
   Res extends Any,
   M extends Schema.Top = Schema.Top,
   P extends Policy = Policy,
+  C extends CountKey = CountKey,
 > {
   readonly kind: "many";
   readonly ref: () => Res;
@@ -467,6 +469,14 @@ export interface Many<
    * @since 0.23.0
    */
   readonly paginationLinks: P["paginationLinks"];
+  /**
+   * The {@link CountKey}: the member of the relationship object's `meta` its
+   * count is written under when a request asks for it, or `false` when the
+   * relationship was not declared `countable`.
+   *
+   * @since 0.34.0
+   */
+  readonly countable: C;
 }
 
 /**
@@ -499,7 +509,7 @@ export type Order<Res extends Any> = ReadonlyArray<Sort.Term<AttributeKeys<Res> 
  * object carries only a required `related` link pointing at a paginated
  * collection endpoint. `O` records its declared canonical {@link Order}
  * (`never` when none is declared); `M` is the schema of its relationship
- * object's `meta`.
+ * object's `meta`, and `C` its {@link CountKey}.
  *
  * @since 0.1.0
  * @category models
@@ -508,6 +518,7 @@ export interface Paginated<
   Res extends Any,
   O extends Order<Res> = Order<Res>,
   M extends Schema.Top = Schema.Top,
+  C extends CountKey = CountKey,
 > {
   readonly kind: "paginated";
   readonly ref: () => Res;
@@ -541,6 +552,14 @@ export interface Paginated<
   readonly writable: false;
   /** A paginated relationship has no linkage for pagination links to page. */
   readonly paginationLinks: false;
+  /**
+   * The {@link CountKey}: the member of the relationship object's `meta` its
+   * count is written under when a request asks for it, or `false` when the
+   * relationship was not declared `countable`.
+   *
+   * @since 0.34.0
+   */
+  readonly countable: C;
 }
 
 /**
@@ -588,7 +607,9 @@ export interface optional<
 
 /**
  * The type of `Relationship.many(ref)` — {@link Many}, named to read like the
- * declaration it annotates in a recursive resource definition.
+ * declaration it annotates in a recursive resource definition. A
+ * `countable` one is `Relationship.many<Tag, Relationship.CountMeta,
+ * Relationship.Inline, "count">`.
  *
  * @since 0.15.0
  * @category type-level
@@ -597,7 +618,8 @@ export interface many<
   Res extends Any,
   M extends Schema.Top = typeof AnyMeta,
   P extends Policy = Inline,
-> extends Many<Res, M, P> {}
+  C extends CountKey = false,
+> extends Many<Res, M, P, C> {}
 
 /**
  * The type of `Relationship.paginated(ref)` — {@link Paginated} with the
@@ -608,6 +630,8 @@ export interface many<
  * annotating recursive definitions applies here too. For a relationship that
  * declares an order, pass it as the `const` tuple the constructor infers:
  * `Relationship.paginated<Comment, readonly [{ field: "createdAt"; direction: "desc" }]>`.
+ * A `countable` one is `Relationship.paginated<Comment, never,
+ * Relationship.CountMeta, "count">`.
  *
  * @since 0.15.0
  * @category type-level
@@ -616,7 +640,8 @@ export interface paginated<
   Res extends Any,
   O extends Order<Res> = never,
   M extends Schema.Top = typeof AnyMeta,
-> extends Paginated<Res, O, M> {}
+  C extends CountKey = false,
+> extends Paginated<Res, O, M, C> {}
 
 /**
  * Any relationship descriptor.
@@ -719,6 +744,120 @@ export interface MetaOptions<M extends Schema.Top = Schema.Top> {
    */
   readonly meta?: M;
 }
+
+/**
+ * The member of a relationship object's `meta` its count is written under, or
+ * `false` for a relationship no request can count.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export type CountKey = string | false;
+
+/**
+ * The {@link CountKey} a `countable` option declares: `"count"` for `true`,
+ * a string itself, `false` otherwise.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type CountKeyOf<C extends boolean | string> = C extends true
+  ? "count"
+  : C extends string
+    ? C
+    : false;
+
+/**
+ * The option that lets a request ask how many members a to-many relationship
+ * has, taken by {@link many}, {@link paginated} and {@link toMany}.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface CountableOption<C extends boolean | string = boolean | string> {
+  /**
+   * Whether `?withCount=` may name the relationship, on the endpoints whose
+   * `withCount` option turns the parameter on. The count is written to the
+   * relationship object's `meta`, as `count` or as the member a string names;
+   * the `meta` schema gains that optional member.
+   */
+  readonly countable?: C;
+}
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/**
+ * The `meta` schema of a `countable` relationship that declares no `meta` of
+ * its own: the count under `Key`, when the request asked for it, and any other
+ * member.
+ *
+ * @since 0.34.0
+ * @category schemas
+ */
+export interface CountMeta<Key extends string = "count"> extends Schema.StructWithRest<
+  Schema.Struct<{ readonly [K in Key]: Schema.optionalKey<Schema.Int> }>,
+  readonly [typeof AnyMeta]
+> {}
+
+/**
+ * The `meta` schema of a relationship whose `meta` option is `M` and whose
+ * `countable` option is `C`: `M` with the count as an optional member.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type CountedMeta<M extends Schema.Top, C extends boolean | string> = [
+  CountKeyOf<C>,
+] extends [infer Key extends string]
+  ? M extends { readonly fields: infer Fields extends Schema.Struct.Fields }
+    ? Key extends keyof Fields
+      ? M
+      : Schema.Struct<Fields & { readonly [K in Key]: Schema.optionalKey<Schema.Int> }>
+    : CountMeta<Key>
+  : M;
+
+interface CountedMembers {
+  readonly meta: Schema.Top;
+  readonly countable: CountKey;
+}
+
+// The `meta` and `countable` members of a to-many descriptor. A declared
+// `meta` must be a struct to take the count: any other schema can't be
+// extended with a member.
+const countedMembers = (
+  constructor: string,
+  options?: MetaOptions & CountableOption,
+): CountedMembers => {
+  const option = options?.countable ?? false;
+  const countable: CountKey = option === true ? "count" : option;
+  const meta = Option.fromUndefinedOr(options?.meta);
+  if (countable === false) return { meta: Option.getOrElse(meta, () => AnyMeta), countable };
+  if (countable === "") {
+    throw declarationError(
+      `${constructor}: \`countable\` is empty; name the \`meta\` member the count is written under`,
+    );
+  }
+  const count = { [countable]: Schema.optionalKey(Count) };
+  return {
+    countable,
+    meta: Option.match(meta, {
+      onNone: () => Schema.StructWithRest(Schema.Struct(count), [AnyMeta]),
+      onSome: (declared) => {
+        if (!isStruct(declared)) {
+          throw declarationError(
+            `${constructor}: a \`countable\` relationship's \`meta\` must be a \`Schema.Struct\`, which the count is added to`,
+          );
+        }
+        return R.has(declared.fields, countable)
+          ? declared
+          : Schema.Struct({ ...declared.fields, ...count });
+      },
+    }),
+  };
+};
+
+const isStruct = (schema: Schema.Top): schema is Schema.Struct<Schema.Struct.Fields> =>
+  P.hasProperty(schema, "fields") && P.isObject(schema.fields);
 
 // An empty key names no field: refused when the relationship is declared.
 // The checks that need the whole resource (an attribute or another to-one
@@ -905,14 +1044,18 @@ export function optional(ref: () => Any, options?: ToOneOptions & WritableOption
  * @since 0.1.0
  * @category constructors
  */
-export function many<Res extends Any, M extends Schema.Top = typeof AnyMeta>(
+export function many<
+  Res extends Any,
+  M extends Schema.Top = typeof AnyMeta,
+  const C extends boolean | string = false,
+>(
   ref: () => Res,
-  options?: MetaOptions<M>,
-): Many<Res, NoInfer<M>, Inline>;
+  options?: MetaOptions<M> & CountableOption<C>,
+): Many<Res, CountedMeta<NoInfer<M>, NoInfer<C>>, Inline, CountKeyOf<NoInfer<C>>>;
 // Erased: the descriptor is the one its kind spells; the phantom `~target`
 // has no runtime counterpart.
-export function many(ref: () => Any, options?: MetaOptions): BuiltDescriptor {
-  return { kind: "many", ref, meta: options?.meta ?? AnyMeta, ...inline };
+export function many(ref: () => Any, options?: MetaOptions & CountableOption): BuiltDescriptor {
+  return { kind: "many", ref, ...countedMembers("Relationship.many", options), ...inline };
 }
 
 /**
@@ -934,6 +1077,10 @@ export function many(ref: () => Any, options?: MetaOptions): BuiltDescriptor {
  * declared and `Option.none()` without it. Each term names an attribute
  * of the *related* resource, or its `id`; a term naming anything else is a
  * compile error, and an empty or repeating order is refused at definition time.
+ *
+ * Pass `countable: true` to let a request ask for the relationship's size
+ * without fetching a page of it (`?withCount=comments`, see
+ * {@link CountableOption}).
  *
  * @example
  * ```ts
@@ -969,15 +1116,16 @@ export function paginated<
   Res extends Any,
   const O extends Order<Res> = never,
   M extends Schema.Top = typeof AnyMeta,
+  const C extends boolean | string = false,
 >(
   ref: () => Res,
-  options?: { readonly order?: O } & MetaOptions<M>,
-): Paginated<Res, NoInfer<O>, NoInfer<M>>;
+  options?: { readonly order?: O } & MetaOptions<M> & CountableOption<C>,
+): Paginated<Res, NoInfer<O>, CountedMeta<NoInfer<M>, NoInfer<C>>, CountKeyOf<NoInfer<C>>>;
 // Erased: the descriptor is the one its kind spells; the phantom `~target`
 // has no runtime counterpart.
 export function paginated(
   ref: () => Any,
-  options?: { readonly order?: Order<Any> } & MetaOptions,
+  options?: { readonly order?: Order<Any> } & MetaOptions & CountableOption,
 ): BuiltDescriptor {
   const order = options?.order;
   if (order !== undefined) {
@@ -1000,7 +1148,7 @@ export function paginated(
     kind: "paginated",
     ref,
     order: Option.fromUndefinedOr(order),
-    meta: options?.meta ?? AnyMeta,
+    ...countedMembers("Relationship.paginated", options),
     ...linksOnly,
   };
 }
@@ -1068,8 +1216,9 @@ export interface ToManyCoreOptions<
   I extends boolean = boolean,
   W extends boolean = boolean,
   PL extends boolean = boolean,
+  C extends boolean | string = boolean | string,
 >
-  extends MetaOptions<M>, PolicyOptions<L, I, W> {
+  extends MetaOptions<M>, PolicyOptions<L, I, W>, CountableOption<C> {
   /**
    * `true` lets `links` carry `first` / `prev` / `next` / `last`, paging the
    * relationship's `data` (JSON:API 1.1: "Any pagination links in a
@@ -1272,17 +1421,23 @@ export function toMany<
   const I extends boolean = DefaultIncludable<L>,
   const W extends boolean = true,
   const PL extends boolean = false,
+  const C extends boolean | string = false,
 >(
   ref: () => Res,
-  options?: ToManyCoreOptions<M, L, I, W, PL>,
-): Many<Res, NoInfer<M>, Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, NoInfer<PL>>>;
+  options?: ToManyCoreOptions<M, L, I, W, PL, C>,
+): Many<
+  Res,
+  CountedMeta<NoInfer<M>, NoInfer<C>>,
+  Policy<NoInfer<L>, NoInfer<I>, NoInfer<W>, NoInfer<PL>>,
+  CountKeyOf<NoInfer<C>>
+>;
 // Erased: the descriptor is the one its kind spells; the phantom `~target`
 // has no runtime counterpart.
 export function toMany(ref: () => Any, options?: ToManyCoreOptions): BuiltDescriptor {
   return {
     kind: "many",
     ref,
-    meta: options?.meta ?? AnyMeta,
+    ...countedMembers("Relationship.toMany", options),
     ...policyOf("Relationship.toMany", true, options),
   };
 }
@@ -1335,6 +1490,17 @@ export const isToOne = (descriptor: Descriptor): descriptor is ToOne<Any> =>
  */
 export const isToMany = (descriptor: Descriptor): descriptor is ToMany<Any> =>
   descriptor.kind === "many" || descriptor.kind === "paginated";
+
+/**
+ * The member of a relationship object's `meta` a descriptor's count is
+ * written under: `Option.some(key)` for a relationship declared `countable`,
+ * `Option.none()` for any other.
+ *
+ * @since 0.34.0
+ * @category accessors
+ */
+export const countKey = (descriptor: Descriptor): Option.Option<string> =>
+  isToMany(descriptor) ? Option.liftPredicate(descriptor.countable, P.isString) : Option.none();
 
 // ---------------------------------------------------------------------------
 // Wire schemas (derived from descriptors)

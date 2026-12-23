@@ -12,6 +12,8 @@ Unknown include paths, unknown sparse-fieldset names, unknown sort fields, and �
 
 Every comma-separated family also accepts the repeated-key spelling `UrlParams.toRecord` produces for a repeated key — `?sort=-createdAt&sort=title` decodes the same as `?sort=-createdAt,title`, and likewise for `include` and `fields[TYPE]` — in any mix of the two, and `filter[*]` accepts a repeated key at its list-valued positions. Encoding always emits the single comma form.
 
+`?withCount=comments,tags` is a parameter of this package's, not a JSON:API family: see [Counting relationships](#counting-relationships).
+
 A parameter the endpoint's query does not declare never reaches the handler: decoding drops it, on an endpoint whose query declares no family at all (its decoded `query` is then `{}`) as on any other, and no spelling of one — a bare name next to its bracketed members, empty brackets, deeper nesting — can make the query fail to decode.
 
 The specification's own families are the exception: on an endpoint that does not support one — whose `query` doesn't declare it, as `Endpoint.get(R)` without `include`, any endpoint without `sort`, or any `Endpoint.get` for `page[…]` and `filter[…]` — the parameter, whatever its value (an empty `?include=` too), is a 400 naming it in `source.parameter` rather than being dropped. JSON:API 1.1 requires it: §Inclusion of Related Resources for `include`; §Sorting for `sort` on an endpoint that responds with a resource collection; and for every other case, `sort` on a single-resource endpoint such as `GET /articles/1?sort=title` included, the general §Implementation-Specific Query Parameters rule, since the endpoint does not know how to process the parameter. The `SchemaErrors` middleware answers it before the endpoint decodes anything, so it also wins over a 406 or 415 the same request would get. An endpoint that declares the family with an empty vocabulary (`include: { paths: [] }`, `include: true` over a resource with no relationships, `sort: true` over one with no attributes, `filter: true` over one with no filterable field, `page: {}`, `filter: {}`) supports no value of it, so it gets the same 400, an empty value included.
@@ -184,6 +186,33 @@ handlers.handle("list", ({ query }) =>
 // unpaginated: the canonical query on the collection's own `self`
 Handlers.collection(items, { self: "/articles", query: Query.canonicalPairs(listQuery)(query) });
 ```
+
+## Counting relationships
+
+`?withCount=` asks how many members a resource's to-many relationships have, without fetching a page of each. Declare which relationships a client may count, then turn the parameter on per endpoint:
+
+```ts
+const Article = Resource.make("articles", {
+  attributes: { title: Schema.String },
+  relationships: {
+    comments: Relationship.paginated(() => Comment, { countable: true }),
+    tags: Relationship.many(() => Tag, { countable: "total" }),
+  },
+});
+
+Endpoint.get(Article, { withCount: true }); // every countable relationship
+Endpoint.list(Article, { withCount: ["comments"] }); // only these
+
+// GET /articles?withCount=comments
+// → { data: [{ …, relationships: { comments: { links: …, meta: { count: 3 } } } }] }
+```
+
+- **The count** is in the relationship object's `meta`, as `count` or the member `countable` names, and is typed: `article.relationships.comments.meta?.count` is a `number | undefined`. A `meta` schema of the relationship's own gains the member, and must be a `Schema.Struct`.
+- **The parameter** is one of the api's own, not a JSON:API family. Rename it with `withCount: { parameter: "with-count" }`; the name needs a character other than `a`–`z`. The decoded query has the names under the same key, and the canonical query and `self` links carry it.
+- **Any other name** is a 400 with `source.parameter` and the endpoint's whole set in `meta.countableRelationships`.
+- **Primary data only.** Resources in `included` aren't counted.
+
+`ResourceService.layer` answers it through the service's [`count`](handlers.md#serving-a-group-from-a-service-resourceservice), and writes a countable relationship's size to the top-level `meta` of its `related` collection too, whenever the service reports a total. In a hand-written handler, read `query.withCount` and set the `meta` yourself.
 
 ## Constraining the advertised include paths
 

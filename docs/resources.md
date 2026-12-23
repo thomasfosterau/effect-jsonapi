@@ -54,6 +54,8 @@ Each relationship declares its cardinality _and_ how its data travels — inline
 
 `paginated` is for **unbounded collections** (an article's comments, a user's repositories): the relationship object carries only a required `related` link pointing at a paginated collection endpoint (see [Relationship & related endpoints](endpoints.md#relationship--related-endpoints)).
 
+A to-many relationship declared `countable: true` lets a request ask for its size alone; see [Counting relationships](query.md#counting-relationships).
+
 ### Linkage policy: `toOne` and `toMany`
 
 The four constructors are presets. JSON:API 1.1 lets a server decide, per relationship, whether a relationship object carries `data` at all ([§7.2.2.2](https://jsonapi.org/format/1.1/#document-resource-object-relationships): it "MUST contain at least one of" `links`, `data` and `meta`), and the core constructors `Relationship.toOne` and `Relationship.toMany` take that decision, and the ones that follow from it, as options:

@@ -16,6 +16,7 @@ import type { HttpApiEndpoint } from "effect/http-api";
 import type { OpenApiOptions } from "../Endpoint.js";
 import { definedMember } from "./members.js";
 import {
+  countParameter,
   fieldsetType,
   fieldsetValues,
   filterVocabulary,
@@ -151,6 +152,13 @@ const describedParameter = (
         Arr.flatMap((field) => [field, `-${field}`]),
       ),
       "The fields to sort by, most significant first. A `-` prefix sorts that field descending.",
+    );
+  }
+  const counts = Option.filter(countParameter(query), ({ name }) => name === parameter.name);
+  if (Option.isSome(counts)) {
+    return listed(
+      Option.some(counts.value.values),
+      "The to-many relationships to count, each count written to the relationship's `meta`.",
     );
   }
   return Option.match(fieldsetType(parameter.name), {

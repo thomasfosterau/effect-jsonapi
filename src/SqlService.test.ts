@@ -410,6 +410,7 @@ describe("SqlService.make", () => {
         { type: "tags", id: "t1" },
         { type: "tags", id: "t2" },
       ]);
+      expect(yield* articles.count(["1", "2", "4"], "tags")).toEqual({ 1: 2, 4: 2 });
       yield* articles.removeFromRelationship(Article.Id.make("4"), "tags", [
         { type: "tags", id: "t1" },
       ]);

@@ -147,6 +147,7 @@ import type { ExcludedField, Fieldsets } from "./internal/wireFieldsets.js";
 import { wireLeaves } from "./internal/wireNames.js";
 import {
   admitsNoValue,
+  countParameter,
   definesMembers,
   type Family,
   fieldsetType,
@@ -1756,10 +1757,29 @@ const digestValidator = (digest: typeof Digest.Digest.Service, text: string): Ef
     value,
   }));
 
+// The counts a `?withCount=` request put in the primary resource's
+// relationships, as text: they change while the resource's version doesn't,
+// so a validator has to cover them. None for a request that asks for none.
+const countsOf = (
+  data: R.ReadonlyRecord<string, unknown>,
+  counted: boolean,
+): Option.Option<string> =>
+  counted && P.hasProperty(data, "relationships") && P.isObject(data.relationships)
+    ? Option.some(
+        render(
+          Arr.map(R.toEntries<string, unknown>({ ...data.relationships }), ([name, member]) => [
+            name,
+            P.hasProperty(member, "meta") ? member.meta : null,
+          ]),
+        ),
+      )
+    : Option.none();
+
 const versionValidator = (
   response: HttpServerResponse.HttpServerResponse,
   declaration: ConditionalDeclaration,
   query: string,
+  counted: boolean,
   digest: typeof Digest.Digest.Service,
 ): Effect.Effect<Option.Option<Etag>> => {
   const document = encodedDocument(response, () => true);
@@ -1768,10 +1788,11 @@ const versionValidator = (
   if (!P.isObject(data) || Array.isArray(data)) return Effect.succeedNone;
   const primary = Version.fromWire(declaration.resource, data);
   if (Option.isNone(primary)) return Effect.succeedNone;
-  const included = document.value["included"];
-  if (included === undefined) return Effect.succeedSome(primary.value);
+  const counts = countsOf(data, counted);
+  const included = document.value["included"] ?? [];
   if (!Array.isArray(included)) return Effect.succeedNone;
-  if (Arr.isReadonlyArrayEmpty(included)) return Effect.succeedSome(primary.value);
+  if (Arr.isReadonlyArrayEmpty(included) && Option.isNone(counts))
+    return Effect.succeedSome(primary.value);
   const graph = resourceGraph(declaration.resource);
   const versions = Option.all(
     included.map((member) => {
@@ -1786,7 +1807,12 @@ const versionValidator = (
   return Effect.asSome(
     digestValidator(
       digest,
-      render([primaryVersion.value, query, versions.value.map((tag) => tag.value)]),
+      render([
+        primaryVersion.value,
+        query,
+        versions.value.map((tag) => tag.value),
+        ...Option.toArray(counts),
+      ]),
     ),
   );
 };
@@ -1796,12 +1822,13 @@ const currentValidator = (
   mode: "weak-body" | "version",
   declaration: Option.Option<ConditionalDeclaration>,
   query: string,
+  counted: boolean,
   digest: typeof Digest.Digest.Service,
 ): Effect.Effect<Option.Option<Etag>> => {
   if (mode === "version") {
     return Option.isNone(declaration)
       ? Effect.succeedNone
-      : versionValidator(response, declaration.value, query, digest);
+      : versionValidator(response, declaration.value, query, counted, digest);
   }
   return Option.match(bodyText(response), {
     onNone: () => Effect.succeedNone,
@@ -1883,8 +1910,19 @@ const conditionalResponse = (
   if (!read || mode === false || response.status < 200 || response.status >= 300) {
     return Effect.succeed(response);
   }
+  const counted = Option.exists(
+    Option.flatMap(Option.fromUndefinedOr(endpoint.query), (query) => countParameter(query.ast)),
+    ({ name }) => R.has(params, name),
+  );
   return Effect.flatMap(
-    currentValidator(response, mode, declaration, canonicalQuery(endpoint, params), digest),
+    currentValidator(
+      response,
+      mode,
+      declaration,
+      canonicalQuery(endpoint, params),
+      counted,
+      digest,
+    ),
     (current) => {
       const cached = cacheValidated(response, current, policy);
       const refused = readPreconditionRefusal(request, declaration, current);

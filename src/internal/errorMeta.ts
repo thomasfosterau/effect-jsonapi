@@ -8,7 +8,8 @@
  * The codec that owns the set publishes it as its vocabulary
  * (`internal/vocabulary.ts`), and this module lets the schema-error renderer
  * (`Middleware.schemaErrorDocument`) copy it onto the error object's `meta` —
- * `meta.includablePaths`, `meta.sortableFields` — without the renderer
+ * `meta.includablePaths`, `meta.sortableFields`,
+ * `meta.countableRelationships` — without the renderer
  * knowing anything about includes or sorts.
  *
  * The lookup walks the issue tree once, recording the `meta` of every node
@@ -25,17 +26,17 @@ import type * as SchemaIssue from "effect/SchemaIssue";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as R from "effect/Record";
-import type { Family } from "./vocabulary.js";
-import { vocabularyOf } from "./vocabulary.js";
+import { type Vocabulary, vocabularyOf } from "./vocabulary.js";
 
 /** The `meta` a vocabulary renders as: members merged into the error object's `meta`. */
 type ErrorMeta = R.ReadonlyRecord<string, unknown>;
 
 // The `meta` member each family's vocabulary renders under. A family not
 // listed here publishes its vocabulary to the support check only.
-const META_KEYS: Partial<Readonly<Record<Family, string>>> = {
+const META_KEYS: Partial<Readonly<Record<Vocabulary["family"], string>>> = {
   include: "includablePaths",
   sort: "sortableFields",
+  withCount: "countableRelationships",
 };
 
 /** The `meta` a schema node publishes through its vocabulary, if any. */
