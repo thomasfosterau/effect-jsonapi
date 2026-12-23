@@ -22,7 +22,7 @@ import { McpSchema, McpServer, Prompt, Tool, Toolkit } from "effect/ai";
 import { SecureRandom } from "effect/crypto";
 import { HttpRouter } from "effect/http";
 import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { OpenApi } from "effect/http-api";
+import { HttpApiSchema, OpenApi } from "effect/http-api";
 import * as Idempotency from "./Idempotency.js";
 import type { EndpointNames } from "./Registry.js";
 import * as Resource from "./Resource.js";
@@ -290,7 +290,11 @@ const isEmptyBody = (schema: Schema.Top): boolean => {
 const jsonCodec = (
   schemas: ReadonlyArray<Schema.Top>,
 ): Option.Option<Schema.Codec<unknown, unknown>> => {
-  const [first, ...rest] = Arr.dedupe(Arr.filter(schemas, (schema) => !isEmptyBody(schema)));
+  // A response with declared headers is read by its body.
+  const bodies = Arr.map(schemas, (schema) =>
+    HttpApiSchema.isWithHeaders(schema) ? schema.schema : schema,
+  );
+  const [first, ...rest] = Arr.dedupe(Arr.filter(bodies, (schema) => !isEmptyBody(schema)));
   return first === undefined
     ? Option.none()
     : Option.some(

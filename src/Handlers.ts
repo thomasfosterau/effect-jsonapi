@@ -58,7 +58,9 @@ import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
+import * as Duration from "effect/Duration";
+import { HttpApiSchema } from "effect/http-api";
 import type { HttpApi, HttpApiGroup } from "effect/http-api";
 import type { JsonApiObject } from "./Document.js";
 import {
@@ -1868,6 +1870,20 @@ export interface LinkOptions {
 const linkPath = (segments: ReadonlyArray<string>, options?: LinkOptions): string =>
   `${(options?.base ?? "").replace(/\/$/, "")}/${segments.map(encodeURIComponent).join("/")}`;
 
+// The URL a resource's own `links.self` names, in either link spelling.
+const Linked = Schema.Struct({
+  links: Schema.Struct({
+    self: Schema.Union([Schema.String, Schema.Struct({ href: Schema.String })]),
+  }),
+});
+const isLinked = Schema.is(Linked);
+
+const selfHref = (resource: ResourceValue): Option.Option<string> => {
+  if (!isLinked(resource)) return Option.none();
+  const { self } = resource.links;
+  return Option.some(P.isString(self) ? self : self.href);
+};
+
 /**
  * The canonical relationship-endpoint URL:
  * `/<type>/<id>/relationships/<name>`, each segment percent-encoded, under
@@ -1938,6 +1954,151 @@ export const relationshipLink = (
  */
 export const redirect = (location: string): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.empty({ status: 308, headers: { location } });
+
+// ---------------------------------------------------------------------------
+// Asynchronous processing — 202, 200 while pending, 303 when done
+// ---------------------------------------------------------------------------
+
+/**
+ * Options of {@link pending} and {@link accepted}.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface JobOptions<J extends JsonApiObjectValue = never> {
+  /**
+   * When the client should ask again: `Retry-After`, in whole seconds,
+   * rounded up. Omitted by default.
+   */
+  readonly retryAfter?: Duration.Input;
+  /** The top-level `jsonapi` object, as {@link data} takes it. */
+  readonly jsonapi?: J;
+}
+
+/**
+ * The headers of a {@link pending} answer.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface PendingHeaders {
+  readonly "retry-after"?: number;
+}
+
+/**
+ * The headers of an {@link accepted} answer.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface AcceptedHeaders extends PendingHeaders {
+  readonly "content-location": string;
+}
+
+const retryAfter = (options?: JobOptions<JsonApiObjectValue>): PendingHeaders =>
+  definedMember(
+    "retry-after",
+    options?.retryAfter === undefined
+      ? undefined
+      : Math.ceil(Duration.toSeconds(Duration.fromInputUnsafe(options.retryAfter))),
+  );
+
+function jobDocument<Job extends ResourceValue, J extends JsonApiObjectValue>(
+  job: Job,
+  options?: JobOptions<J>,
+): DocumentValue<Job, never, never, J>;
+// Erased: `data` with no transform leaves the job as it is.
+function jobDocument(job: ResourceValue, options?: JobOptions<JsonApiObjectValue>) {
+  return data(job, definedMember("jsonapi", options?.jsonapi));
+}
+
+/**
+ * Accepts a creation to finish later: the 202 of an `Endpoint.create`
+ * declared `async`, with the job's document and its URL in
+ * `Content-Location`. That URL is the job's own `links.self` when it carries
+ * one, else `/<type>/<id>` under `options.base`.
+ *
+ * Save the job before answering: the client may ask for it at once. Doing
+ * the work, and recording its outcome on the job, is the application's.
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { DateTime, Schema } from "effect"
+ * import { Handlers, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const ExportJob = Resource.job("export-jobs", { attributes: { progress: Schema.Finite } })
+ *
+ * const job = ExportJob.make({
+ *   id: ExportJob.Id.make("7"),
+ *   attributes: { progress: 0, status: "pending", createdAt: DateTime.makeUnsafe(0) }
+ * })
+ *
+ * deepStrictEqual(Handlers.accepted(job, { retryAfter: "2 seconds" }).headers, {
+ *   "content-location": "/export-jobs/7",
+ *   "retry-after": 2
+ * })
+ * ```
+ *
+ * @since 0.34.0
+ * @category constructors
+ */
+export const accepted = <Job extends ResourceValue, const J extends JsonApiObjectValue = never>(
+  job: Job,
+  options?: JobOptions<J> & LinkOptions,
+): HttpApiSchema.withHeaders<DocumentValue<Job, never, never, J>, AcceptedHeaders> =>
+  HttpApiSchema.withHeaders({
+    body: jobDocument(job, options),
+    headers: {
+      "content-location": Option.getOrElse(selfHref(job), () =>
+        linkPath([job.type, job.id], options),
+      ),
+      ...retryAfter(options),
+    },
+  });
+
+/**
+ * A job whose work is unfinished: the 200 of an `Endpoint.get` declared with
+ * a `completion`, optionally saying when to ask again. Answer a job that
+ * failed this way too, with its `status` as `failed`.
+ *
+ * @since 0.34.0
+ * @category constructors
+ */
+export const pending = <Job extends ResourceValue, const J extends JsonApiObjectValue = never>(
+  job: Job,
+  options?: JobOptions<J>,
+): HttpApiSchema.withHeaders<DocumentValue<Job, never, never, J>, PendingHeaders> =>
+  HttpApiSchema.withHeaders({ body: jobDocument(job, options), headers: retryAfter(options) });
+
+/**
+ * A job whose work is done: the 303 See Other of an `Endpoint.get` declared
+ * with a `completion`, its `Location` the canonical URL of the resource the
+ * work produced, `/<type>/<id>` under `options.base`.
+ *
+ * @example
+ * ```ts
+ * import { strictEqual } from "node:assert"
+ * import { Schema } from "effect"
+ * import { Handlers, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Report = Resource.make("reports", { attributes: { title: Schema.String } })
+ *
+ * strictEqual(Handlers.completed(Report, "1").headers.location, "/reports/1")
+ * ```
+ *
+ * @since 0.34.0
+ * @category constructors
+ */
+export const completed = (
+  resource: { readonly type: string },
+  id: string,
+  options?: LinkOptions,
+): HttpApiSchema.withHeaders<void, { readonly location: string }> =>
+  HttpApiSchema.withHeaders({
+    body: undefined,
+    headers: { location: linkPath([resource.type, id], options) },
+  });
 
 /**
  * The canonical related-resource URL: `/<type>/<id>/<name>`, each segment

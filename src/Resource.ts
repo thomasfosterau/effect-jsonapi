@@ -3859,6 +3859,121 @@ export function make(
   return makeNamed(type, options, Option.fromUndefinedOr(options.memberNames));
 }
 
+/**
+ * The states of a {@link job}: `pending` and `running` are unfinished,
+ * `succeeded` and `failed` are final.
+ *
+ * @since 0.34.0
+ * @category schemas
+ */
+export const JobStatus = Schema.Literals(["pending", "running", "succeeded", "failed"]);
+
+/**
+ * The decoded type of {@link JobStatus}.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export type JobStatus = typeof JobStatus.Type;
+
+const jobAttributes = {
+  status: readOnlyAttribute(JobStatus),
+  createdAt: readOnlyAttribute(Schema.DateTimeUtcFromString),
+  finishedAt: readOnlyAttribute(Schema.optionalKey(Schema.DateTimeUtcFromString)),
+};
+
+/**
+ * The attributes {@link job} adds to a resource, all read-only.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type JobAttributes = typeof jobAttributes;
+
+/**
+ * Any resource {@link job} builds: what `Endpoint.create`'s `async` takes.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface AnyJob extends Any {
+  readonly fields: {
+    readonly attributes: Schema.Top & {
+      readonly fields: { readonly status: Schema.Top & { readonly Type: JobStatus } };
+    };
+  };
+}
+
+/**
+ * The resource of an asynchronous operation, for a create that answers 202
+ * Accepted and finishes later. It is {@link make} with three read-only
+ * attributes added: `status` ({@link JobStatus}), `createdAt` and, once the
+ * work ends, `finishedAt`. Declare the others the application reports
+ * (`progress`, a failure message) as usual.
+ *
+ * Pass it to `Endpoint.create`'s `async`, and serve it with `Endpoint.get`
+ * and its `completion`.
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { Schema } from "effect"
+ * import { Endpoint, Group, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Report = Resource.make("reports", { attributes: { title: Schema.String } })
+ * const ExportJob = Resource.job("export-jobs", { attributes: { progress: Schema.Finite } })
+ *
+ * deepStrictEqual(Resource.attributeKeys(ExportJob), [
+ *   "progress",
+ *   "status",
+ *   "createdAt",
+ *   "finishedAt"
+ * ])
+ *
+ * // POST /reports: 201 with the report, or 202 with the job
+ * const reports = Group.make(Report, Endpoint.create(Report, { async: ExportJob }))
+ * // GET /export-jobs/:id: 200 while it runs, then 303 to the report
+ * const jobs = Group.make(ExportJob, Endpoint.get(ExportJob, { completion: Report }))
+ * ```
+ *
+ * @since 0.34.0
+ * @category constructors
+ */
+export function job<
+  const Type extends string,
+  const Attributes extends Schema.Struct.Fields = Record<never, never>,
+  const Rels extends Relationships = Record<never, never>,
+  Meta extends Schema.Top = typeof AnyMeta,
+  IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
+>(
+  type: Type,
+  options?: {
+    /** The id schema, as {@link make}'s. */
+    readonly id?: IdSchema;
+    /** The attributes besides `status`, `createdAt` and `finishedAt`. */
+    readonly attributes?: Attributes &
+      CheckFieldNames<Attributes, Record<never, never>> & {
+        readonly [K in keyof JobAttributes]?: never;
+      };
+    readonly relationships?: Rels & CheckFieldNames<Rels, Attributes & JobAttributes>;
+    readonly meta?: Meta;
+    /** Schema annotations, as {@link make}'s. */
+    readonly annotations?: Schema.Annotations.Annotations;
+    /** The schema's `description` in a generated OpenAPI document. */
+    readonly description?: string;
+    /** How OpenAPI names the schemas, as {@link make}'s. */
+    readonly openApi?: false | { readonly name?: string };
+  },
+): Resource<Type, Attributes & JobAttributes, Rels, Meta, IdSchema, false>;
+// Erased: the attributes are the declared ones with the job's own.
+export function job(type: string, options?: Partial<ErasedDeclaration>): Any {
+  return makeNamed(
+    type,
+    { ...options, attributes: { ...options?.attributes, ...jobAttributes } },
+    Option.none(),
+  );
+}
+
 // The declaration `makeNamed` builds from, with its members erased.
 interface ErasedDeclaration {
   readonly id?: Schema.Codec<unknown, string>;

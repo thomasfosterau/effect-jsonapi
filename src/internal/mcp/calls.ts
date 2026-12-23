@@ -88,6 +88,32 @@ const pathOf = ({ endpoint, args }: Call): string =>
     encodeURIComponent((name === "id" ? args.id : args.path?.[name]) ?? ""),
   );
 
+// The api's own address of a location it named, whatever origin it gave.
+const localUrl = (location: string, from: string): string => {
+  const { pathname, search } = new URL(location, from);
+  return new URL(`${pathname}${search}`, "http://localhost").href;
+};
+
+// One request through the router.
+const answered = <R>(app: App<R>, request: Request): Effect.Effect<Answer, never, R> =>
+  app.pipe(
+    Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
+    Effect.scoped,
+    Effect.catchCause((cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.andThen(
+            Effect.logError("McpTools: the api failed to answer a tool call", cause),
+            Effect.map(HttpServerError.causeResponse(cause), ([response]) => response),
+          ),
+    ),
+    Effect.map((response) => ({
+      status: response.status,
+      headers: { ...response.headers },
+      document: parseDocument(response),
+    })),
+  );
+
 /**
  * Sends one request through the api's router, in process. A failure or defect
  * the api doesn't answer itself becomes the response effect's server gives it.
@@ -110,23 +136,13 @@ export const send = <R>(
     },
     ...definedMember("body", call.body === undefined ? undefined : stringify(call.body)),
   });
-  return app.pipe(
-    Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
-    Effect.scoped,
-    Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.interrupt
-        : Effect.andThen(
-            Effect.logError("McpTools: the api failed to answer a tool call", cause),
-            Effect.map(HttpServerError.causeResponse(cause), ([response]) => response),
-          ),
-    ),
-    Effect.map((response) => ({
-      status: response.status,
-      headers: { ...response.headers },
-      document: parseDocument(response),
-    })),
-  );
+  return Effect.flatMap(answered(app, request), (answer) => {
+    // A finished job answers a read with a 303 to what it produced.
+    const location = answer.headers["location"];
+    return answer.status === 303 && location !== undefined && URL.canParse(location, request.url)
+      ? answered(app, new Request(localUrl(location, request.url), { headers: request.headers }))
+      : Effect.succeed(answer);
+  });
 };
 
 /** Whether the answer was replayed for a reused idempotency key. */

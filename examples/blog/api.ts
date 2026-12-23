@@ -10,11 +10,13 @@ import { Endpoint, Group, Pagination, Query } from "@thomasfosterau/effect-jsona
 import {
   ArticleNotFound,
   CommentNotFound,
+  ExportJobNotFound,
+  ExportNotFound,
   PersonNotFound,
   TagNotFound,
   TitleTaken,
 } from "./errors.js";
-import { Article, Comment, Person } from "./resources.js";
+import { Article, Comment, Export, ExportJob, Person } from "./resources.js";
 
 /**
  * Typed collection meta carried by list responses.
@@ -174,6 +176,26 @@ export const search = Group.make(
 );
 
 /**
+ * Exports, which are created asynchronously
+ * (https://jsonapi.org/recommendations/#asynchronous-processing): the `POST`
+ * answers 202 with a job, and the job's own endpoint answers 303 to the
+ * finished export.
+ */
+export const exports = Group.make(
+  Export,
+  // POST /exports → 202, Content-Location: /export-jobs/:id
+  Endpoint.create(Export, { async: ExportJob }),
+  // GET /exports/:id
+  Endpoint.get(Export, { error: [ExportNotFound] }),
+);
+
+export const exportJobs = Group.make(
+  ExportJob,
+  // GET /export-jobs/:id → 200 while it runs, then 303 to /exports/:id
+  Endpoint.get(ExportJob, { completion: Export, error: [ExportJobNotFound] }),
+);
+
+/**
  * The atomic operations endpoint (https://jsonapi.org/ext/atomic/): one
  * request carrying an ordered list of operations on articles and comments,
  * including lid-based references between them, processed all-or-nothing.
@@ -183,4 +205,10 @@ export const search = Group.make(
  */
 export const operations = Group.operations([articles, comments]);
 
-export const Api = HttpApi.make("blog").add(articles).add(comments).add(search).add(operations);
+export const Api = HttpApi.make("blog")
+  .add(articles)
+  .add(comments)
+  .add(search)
+  .add(exports)
+  .add(exportJobs)
+  .add(operations);

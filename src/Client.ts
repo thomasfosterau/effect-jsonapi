@@ -105,11 +105,14 @@ import * as HashSet from "effect/HashSet";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as R from "effect/Record";
 import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
@@ -121,8 +124,8 @@ import {
   UrlParams,
 } from "effect/http";
 import type { HttpMethod } from "effect/http";
-import type { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { HttpApiClient } from "effect/http-api";
+import type { HttpApi, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+import { HttpApiClient, HttpApiEndpoint } from "effect/http-api";
 import type { JsonApiObject, Wire } from "./Document.js";
 import { ErrorDocument as ErrorDocumentSchema, ErrorObject } from "./Document.js";
 import type { Pair } from "./internal/canonical.js";
@@ -141,6 +144,8 @@ import type {
 } from "./Resource.js";
 import { relationships } from "./Resource.js";
 import { parse } from "./internal/json.js";
+import { noting, Unfinished, type Waiting, waitingFor } from "./internal/awaiting.js";
+import { Accepts, type Asynchronous } from "./internal/jobs.js";
 
 /**
  * The minimal shape of a compound document value.
@@ -660,6 +665,7 @@ const conditionalClient = <E, R>(
 };
 
 const documentValidators = new WeakMap<object, string>();
+const acceptedWork = new WeakMap<object, Waiting>();
 
 type EndpointFunction = (request?: {
   readonly responseMode?: string;
@@ -670,36 +676,108 @@ const isDecodedAndResponse = <A>(
 ): result is A & readonly [unknown, HttpClientResponse.HttpClientResponse] =>
   Array.isArray(result) && P.hasProperty(result[1], HttpClientResponse.TypeId);
 
-const wrapEndpoint =
-  (endpoint: EndpointFunction): EndpointFunction =>
-  (request) => {
-    if (request?.responseMode === "response-only") return endpoint(request);
+// What the client keeps of an answer beside the value it decoded: a
+// conditional client the document's `ETag`, and any client how to wait for
+// the job behind a 202.
+const wrapEndpoint = (
+  call: EndpointFunction,
+  conditional: boolean,
+  accepts: Option.Option<Asynchronous>,
+): EndpointFunction => {
+  if (!conditional && Option.isNone(accepts)) return call;
+  return (request) => {
+    if (request?.responseMode === "response-only") return call(request);
     const mode = request?.responseMode;
-    return Effect.map(endpoint({ ...request, responseMode: "decoded-and-response" }), (result) => {
+    return Effect.map(call({ ...request, responseMode: "decoded-and-response" }), (result) => {
       if (!isDecodedAndResponse(result)) return result;
       const [value, response] = result;
       const etag = response.headers["etag"];
-      if (etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
+      if (conditional && etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
         documentValidators.set(value, etag);
+      }
+      if (Option.isSome(accepts) && isAccepted(value)) {
+        Option.map(waitingFor(accepts.value, value, response), (waiting) =>
+          acceptedWork.set(value, waiting),
+        );
       }
       return mode === "decoded-and-response" ? result : value;
     });
   };
+};
+
+const isAccepted = Schema.is(
+  Schema.Struct({
+    body: Schema.Unknown,
+    headers: Schema.Struct({ "content-location": Schema.String }),
+  }),
+);
 
 const isEndpoint = <A>(value: A): value is A & EndpointFunction => P.isFunction(value);
 
-function wrapValidators<A>(client: A): A;
-// Erased: every endpoint is wrapped in one of its own type.
-function wrapValidators<A>(client: A) {
-  if (P.isObject(client)) return R.map(client, (member) => wrapValidators(member));
-  return isEndpoint(client) ? wrapEndpoint(client) : client;
+// The endpoint declarations a client's members are made from, laid out as the
+// client is: an api's, a group's, or one endpoint's own.
+type Declared = HttpApiEndpoint.Top | { readonly [name: string]: Declared };
+
+const isDeclaredEndpoint = (declared: Declared): declared is HttpApiEndpoint.Top =>
+  HttpApiEndpoint.isHttpApiEndpoint(declared);
+
+function declaredIn<ApiId extends string, Groups extends HttpApiGroup.Constraint>(
+  api: HttpApi.HttpApi<ApiId, Groups>,
+  path?: readonly [group: string, endpoint?: string],
+): Option.Option<Declared>;
+// Erased: an api's groups and endpoints are read by name alone.
+function declaredIn(
+  api: HttpApi.Top,
+  path?: readonly [group: string, endpoint?: string],
+): Option.Option<Declared> {
+  const groups: R.ReadonlyRecord<string, HttpApiGroup.Top> = api.groups;
+  if (path === undefined) {
+    return Option.some(
+      R.fromEntries(
+        Arr.flatMap(R.toEntries(groups), ([name, { endpoints, topLevel }]) =>
+          topLevel ? membersOf(endpoints) : [[name, endpoints] as const],
+        ),
+      ),
+    );
+  }
+  const [group, endpoint] = path;
+  return Option.flatMap(R.get(groups, group), ({ endpoints }): Option.Option<Declared> =>
+    endpoint === undefined ? Option.some(endpoints) : R.get(endpoints, endpoint),
+  );
 }
 
-const withValidators = <A, E, R>(
+const membersOf = (
+  endpoints: R.ReadonlyRecord<string, HttpApiEndpoint.Top>,
+): ReadonlyArray<readonly [string, Declared]> => R.toEntries(endpoints);
+
+const acceptsOf = (declared?: Declared): Option.Option<Asynchronous> =>
+  declared !== undefined && isDeclaredEndpoint(declared)
+    ? Context.getOption(declared.annotations, Accepts)
+    : Option.none();
+
+function wrapMembers<A>(client: A, conditional: boolean, declared?: Declared): A;
+// Erased: every endpoint is wrapped in one of its own type.
+function wrapMembers<A>(client: A, conditional: boolean, declared?: Declared) {
+  if (isEndpoint(client)) return wrapEndpoint(client, conditional, acceptsOf(declared));
+  return P.isObject(client)
+    ? R.map(client, (member, name) =>
+        wrapMembers(
+          member,
+          conditional,
+          declared === undefined || isDeclaredEndpoint(declared) ? undefined : declared[name],
+        ),
+      )
+    : client;
+}
+
+const remembering = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
+  declared: Option.Option<Declared>,
   options?: WithOptions,
 ): Effect.Effect<A, E, R> =>
-  options?.conditional === true ? Effect.map(effect, (client) => wrapValidators(client)) : effect;
+  Effect.map(effect, (client) =>
+    wrapMembers(client, options?.conditional === true, Option.getOrUndefined(declared)),
+  );
 
 class MissingDocumentValidator extends Schema.TaggedError<
   MissingDocumentValidator,
@@ -812,17 +890,20 @@ export const make = <
 > =>
   // `decodeErrors` re-fails every error response as an `ErrorResponse`,
   // the error the client type then names.
-  withValidators(
+  remembering(
     HttpApiClient.make(api, {
       baseUrl: options?.baseUrl,
       transformResponse: responseTransform(options),
       transformClient: (client) => {
         const negotiatedClient = negotiated(client, options);
-        return options?.transformClient === undefined
-          ? negotiatedClient
-          : options.transformClient(negotiatedClient);
+        return noting(
+          options?.transformClient === undefined
+            ? negotiatedClient
+            : options.transformClient(negotiatedClient),
+        );
       },
     }),
+    declaredIn(api),
     options,
   );
 
@@ -876,12 +957,13 @@ export const makeWith = <
   never,
   HttpApiGroup.MiddlewareClient<Groups>
 > =>
-  withValidators(
+  remembering(
     HttpApiClient.makeWith(api, {
-      httpClient: negotiated(options.httpClient, options),
+      httpClient: noting(negotiated(options.httpClient, options)),
       baseUrl: options.baseUrl,
       transformResponse: responseTransform(options),
     }),
+    declaredIn(api),
     options,
   );
 
@@ -914,13 +996,14 @@ export const group = <
   never,
   HttpApiGroup.MiddlewareClient<HttpApiGroup.WithIdentifier<Groups, GroupIdentifier>>
 > =>
-  withValidators(
+  remembering(
     HttpApiClient.group(api, {
       group: options.group,
-      httpClient: negotiated(options.httpClient, options),
+      httpClient: noting(negotiated(options.httpClient, options)),
       baseUrl: options.baseUrl,
       transformResponse: responseTransform(options),
     }),
+    declaredIn(api, [options.group]),
     options,
   );
 
@@ -958,14 +1041,15 @@ export const endpoint = <
   never,
   HttpApiEndpoint.MiddlewareClient<EndpointOf<Groups, GroupIdentifier, EndpointIdentifier>>
 > =>
-  withValidators(
+  remembering(
     HttpApiClient.endpoint(api, {
       group: options.group,
       endpoint: options.endpoint,
-      httpClient: negotiated(options.httpClient, options),
+      httpClient: noting(negotiated(options.httpClient, options)),
       baseUrl: options.baseUrl,
       transformResponse: responseTransform(options),
     }),
+    declaredIn(api, [options.group, options.endpoint]),
     options,
   );
 
@@ -1266,6 +1350,204 @@ export const failWithErrorResponse = <A, E, Res>(
       ),
     ),
   );
+
+// ---------------------------------------------------------------------------
+// awaitCompletion — a creation accepted for later
+// ---------------------------------------------------------------------------
+
+/**
+ * The 202 a create declared `async` can answer with, as the client reads it:
+ * the job's document as `body`, and its URL in the `content-location` header.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface AcceptedWork<Job = unknown> extends HttpApiSchema.withHeaders<
+  Job,
+  { readonly "content-location": string }
+> {}
+
+/**
+ * The job's document in a create's result: the body of its 202.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type JobOf<A> =
+  Extract<A, AcceptedWork> extends infer Accepted
+    ? Accepted extends AcceptedWork<infer Job>
+      ? Job
+      : never
+    : never;
+
+/**
+ * The job ended with `status: "failed"`: the work will not complete. `job` is
+ * the job's document as the client last read it.
+ *
+ * @since 0.34.0
+ * @category errors
+ */
+export class JobFailed extends Schema.TaggedError<JobFailed, { readonly brand: unique symbol }>()(
+  "Client.JobFailed",
+  { location: Schema.String, job: Schema.Unknown },
+) {
+  override get message() {
+    return `The job at ${this.location} failed`;
+  }
+}
+
+/**
+ * The schedule given to {@link awaitCompletion} ended before the job did. The
+ * job is still running as far as the client knows: `location` is where to ask
+ * again, and `job` its document as last read.
+ *
+ * @since 0.34.0
+ * @category errors
+ */
+export class CompletionTimeout extends Schema.TaggedError<
+  CompletionTimeout,
+  { readonly brand: unique symbol }
+>()("Client.CompletionTimeout", { location: Schema.String, job: Schema.Unknown }) {
+  override get message() {
+    return `The job at ${this.location} did not finish in the time allowed`;
+  }
+}
+
+class UntrackedJob extends Schema.TaggedError<UntrackedJob, { readonly brand: unique symbol }>()(
+  "Client.UntrackedJob",
+  { message: Schema.String },
+) {}
+
+/**
+ * Options of {@link awaitCompletion}.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface AwaitCompletionOptions<E = never, R = never> {
+  /**
+   * When to ask the job again, and when to give up. A `Retry-After` longer
+   * than the schedule's own delay is waited out instead. Bound it, with
+   * `Schedule.upTo` or `Schedule.recurs`: one that never ends waits forever.
+   */
+  readonly schedule: Schedule.Schedule<unknown, unknown, E, R>;
+}
+
+/**
+ * Runs a create declared `async` and waits for the resource it creates. A
+ * 201 is returned as it is. After a 202, the client asks the job at its
+ * `Content-Location` on `schedule`, waiting at least as long as each
+ * `Retry-After` says, until the job redirects (303) to the created resource,
+ * whose document it decodes as the create's own 201.
+ *
+ * It fails with {@link JobFailed} when the job's `status` is `failed`, with
+ * {@link CompletionTimeout} when `schedule` ends first, and with an
+ * `HttpClientError` when the job can't be read; retry that on the
+ * `HttpClient` if it may be transient. The job is asked through the client
+ * the create used, with the create's own request headers, unless it is on
+ * another origin. Browsers hide `Content-Location` from a cross-origin
+ * client unless the server lists it in `Access-Control-Expose-Headers`.
+ *
+ * The create has to come from one of this module's clients ({@link make} and
+ * the others) and return its plain result: with a `responseMode` there is
+ * nothing to wait on.
+ *
+ * @example
+ * ```ts
+ * import { Effect, Schedule, Schema } from "effect"
+ * import { FetchHttpClient } from "effect/http"
+ * import { HttpApi } from "effect/http-api"
+ * import { Client, Endpoint, Group, Resource } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const Report = Resource.make("reports", { attributes: { title: Schema.String } })
+ * const ExportJob = Resource.job("export-jobs")
+ * const Api = HttpApi.make("reporting").add(
+ *   Group.make(Report, Endpoint.create(Report, { async: ExportJob }), Endpoint.get(Report)),
+ *   Group.make(ExportJob, Endpoint.get(ExportJob, { completion: Report }))
+ * )
+ *
+ * const program = Effect.gen(function* () {
+ *   const client = yield* Client.make(Api, { baseUrl: "https://example.com" })
+ *   const report = yield* Client.awaitCompletion(
+ *     client.reports.create({
+ *       payload: { data: { type: "reports", attributes: { title: "Q3" } } }
+ *     }),
+ *     { schedule: Schedule.exponential("500 millis").pipe(Schedule.upTo({ duration: "2 minutes" })) }
+ *   )
+ *   return report.data.attributes.title
+ * }).pipe(
+ *   Effect.catchTag("Client.CompletionTimeout", ({ location }) =>
+ *     Effect.succeed(`still running: ${location}`)
+ *   ),
+ *   Effect.provide(FetchHttpClient.layer)
+ * )
+ *
+ * console.log(typeof program.pipe) // the program is built, not run
+ * ```
+ *
+ * @since 0.34.0
+ * @category combinators
+ */
+export function awaitCompletion<A, E, R, SE = never, SR = never>(
+  create: Effect.Effect<A, E, R>,
+  options: AwaitCompletionOptions<SE, SR>,
+): Effect.Effect<
+  Exclude<A, AcceptedWork>,
+  | E
+  | SE
+  | HttpClientError.HttpClientError
+  | Schema.SchemaError
+  | (JobFailed & { readonly job: JobOf<A> })
+  | (CompletionTimeout & { readonly job: JobOf<A> }),
+  R | SR
+>;
+// Erased: the job is asked through the client `create` came from, so what it
+// needs and fails with is among what `create` does, and the finished work is
+// decoded with the create's own 201.
+export function awaitCompletion(
+  create: Effect.Effect<unknown, unknown, unknown>,
+  options: AwaitCompletionOptions<unknown, unknown>,
+): Effect.Effect<unknown, unknown, unknown> {
+  return Effect.flatMap(create, (result) => {
+    if (!isAccepted(result)) return Effect.succeed(result);
+    const waiting = acceptedWork.get(result);
+    return waiting === undefined
+      ? Effect.die(
+          new UntrackedJob({
+            message:
+              "Client.awaitCompletion: this 202 did not come from a client built with Client.make, makeWith, group or endpoint",
+          }),
+        )
+      : finished(waiting, options.schedule);
+  });
+}
+
+const isUnfinished = Schema.is(Unfinished);
+
+// Asks the job on `schedule` until it finishes. The 202 is the first answer,
+// so the schedule's first delay comes before the first request.
+const finished = (
+  { accepted, ask, location }: Waiting,
+  schedule: Schedule.Schedule<unknown, unknown, unknown, unknown>,
+): Effect.Effect<unknown, unknown, unknown> =>
+  Effect.gen(function* () {
+    const first = yield* Ref.make(true);
+    const attempt = Effect.flatMap(Ref.getAndSet(first, false), (isFirst) =>
+      isFirst ? accepted : ask,
+    ).pipe(
+      Effect.mapError((error) =>
+        isUnfinished(error) && error.failed ? new JobFailed({ location, job: error.job }) : error,
+      ),
+    );
+    const paced = Schedule.modifyDelay(schedule, ({ duration, input }) =>
+      Effect.succeed(isUnfinished(input) ? Duration.max(duration, input.retryAfter) : duration),
+    );
+    return yield* Effect.retry(attempt, { schedule: paced, while: isUnfinished }).pipe(
+      Effect.mapError((error) =>
+        isUnfinished(error) ? new CompletionTimeout({ location, job: error.job }) : error,
+      ),
+    );
+  });
 
 // ---------------------------------------------------------------------------
 // Documents as the client reads them

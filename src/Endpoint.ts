@@ -130,6 +130,7 @@ import type {
 import { fieldsetTypes, sparseMember, sparseResource, sparseUnion } from "./internal/sparse.js";
 import type {
   Any,
+  AnyJob,
   SortKeys,
   ClientIdPayload,
   ClientIdPresence,
@@ -151,6 +152,20 @@ import type {
 import { clientIdPayload, directTargets, isFamily, memberNames } from "./Resource.js";
 import { refusingClientId } from "./internal/refusedClientId.js";
 import { definedMember, someMember } from "./internal/members.js";
+import type {
+  AcceptedResponse,
+  Documented,
+  JobSource,
+  PendingResponse,
+  SeeOtherResponse,
+} from "./internal/jobs.js";
+import {
+  Accepts,
+  acceptedResponse,
+  Completes,
+  pendingResponse,
+  seeOther,
+} from "./internal/jobs.js";
 import { declarationError } from "./internal/errors.js";
 import type { ErrorsOf as PageErrorsOf, PageOption } from "./internal/pagination.js";
 import { make as endpoint } from "./internal/endpoint.js";
@@ -611,10 +626,10 @@ const preconditionErrors = (options?: {
     ? [PreconditionFailed, ...(options.preconditions === "required" ? [PreconditionRequired] : [])]
     : [];
 
-const conditionalSuccess = <S extends Schema.Top>(
-  success: S,
+const conditionalSuccess = (
+  success: ReadonlyArray<Schema.Top>,
   options?: { readonly conditional?: boolean },
-): Responses => (options?.conditional === true ? [success, NotModified] : success);
+): Responses => (options?.conditional === true ? [...success, NotModified] : success);
 
 // ---------------------------------------------------------------------------
 // Shared option types
@@ -971,6 +986,65 @@ const writtenDocument = (
     options?.status ?? status,
   );
 
+// A create's success once `async` adds the job's 202 to it.
+type WithAccepted<Success extends Responses, Async> = [Async] extends [Any]
+  ? ReadonlyArray<
+      | ((Success extends ReadonlyArray<infer S extends Schema.Top> ? S : Success) & Schema.Top)
+      | AcceptedResponse<Async>
+    >
+  : Success;
+
+// A read's success once `completion` adds the 303 and the headers of a wait.
+type WithCompletion<Success extends Schema.Top, Completion> = [Completion] extends [Any]
+  ? PendingResponse<Success, Completion> | SeeOtherResponse
+  : Success["Rebuild"] | Success["Rebuild"]["Rebuild"];
+
+const readDocument = (resource: DocumentSource, options?: ErasedReadOptions): Schema.Top =>
+  override(Option.fromUndefinedOr(options?.success), () =>
+    defaultDocument(resource, "document", options),
+  );
+
+// What `get` answers with: its document, or with a `completion` that document
+// under `Retry-After`, then a 303.
+const readSuccess = (resource: DocumentSource, options?: ErasedReadOptions) => {
+  const document = readDocument(resource, options);
+  const profiles = profilesOf(options);
+  const completion = options?.completion ?? false;
+  return completion === false
+    ? [asJsonApiProfiled(document, profiles)]
+    : [
+        pendingResponse(
+          asJsonApiProfiled(Schema.Union([document, completion.document({})]), profiles),
+        ),
+        seeOther,
+      ];
+};
+
+// What `create` answers with: the created resource's document, and with
+// `async` the job's 202.
+const createSuccess = (resource: DocumentSource, options?: ErasedWriteOptions): Responses => {
+  const written = writtenDocument(resource, options, 201);
+  const job = options?.async ?? false;
+  return job === false
+    ? written
+    : [
+        ...Arr.ensure(written),
+        acceptedResponse(asJsonApiProfiled(job.document({}), profilesOf(options), 202)),
+      ];
+};
+
+// The document a create's finished work is decoded with: its own successes
+// that carry one.
+const createdDocument = (success: Responses): Schema.Top => {
+  const documents = Arr.filter(
+    Arr.ensure(success),
+    (schema) => !HttpApiSchema.isNoContent(schema.ast) && !HttpApiSchema.isWithHeaders(schema),
+  );
+  return documents.length === 1 && documents[0] !== undefined
+    ? documents[0]
+    : Schema.Union(documents);
+};
+
 // What `get` / `list` read of their resource at runtime: its document
 // constructors, and the `meta` schema those default to.
 interface DocumentSource extends ResourceStruct {
@@ -1000,6 +1074,7 @@ interface ErasedReadOptions {
   readonly query?: Override<Schema.Top, Schema.Top>;
   readonly success?: Override<Schema.Top, Schema.Top>;
   readonly conditional?: boolean;
+  readonly completion?: false | Documented;
   readonly openApi?: OpenApiOptions;
 }
 
@@ -1014,6 +1089,7 @@ interface ErasedWriteOptions extends Omit<ErasedReadOptions, "query" | "success"
   readonly idempotency?: Idempotency.Option;
   readonly clientId?: false | ClientIdPresence;
   readonly preconditions?: PreconditionOption;
+  readonly async?: false | JobSource;
 }
 
 // What `create` reads of its resource at runtime.
@@ -1232,6 +1308,7 @@ export function get<
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
   const Conditional extends boolean = false,
+  const Completion extends Any | false = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
@@ -1243,6 +1320,22 @@ export function get<
      * @since 0.33.0
      */
     readonly conditional?: Conditional;
+    /**
+     * For the `get` of a job (`Resource.job`): the resource its work
+     * produces. The endpoint then answers 200 with the job while the work is
+     * unfinished (`Handlers.pending`, with an optional `Retry-After`) and
+     * 303 See Other, `Location` naming that resource, once it is done
+     * (`Handlers.completed`). The handler's 200 is a `{ body, headers }`
+     * value, so `ResourceService.layer` leaves this endpoint to its
+     * `handlers` option.
+     *
+     * A client that follows the 303 reads the completed resource's document
+     * as the endpoint's 200, so the 200 admits both; `Client.awaitCompletion`
+     * tells them apart.
+     *
+     * @since 0.34.0
+     */
+    readonly completion?: Completion;
     /**
      * Enable the `?include=` query parameter: `true` for the resource's graph
      * at depth 2, a `Query.IncludeOptions` object to constrain it, or an
@@ -1326,9 +1419,7 @@ export function get<
       >
     >
   >,
-  ToSuccessCodec<
-    ConditionalValue<Success["Rebuild"] | Success["Rebuild"]["Rebuild"], Conditional, Schema.Void>
-  >,
+  ToSuccessCodec<ConditionalValue<WithCompletion<Success, Completion>, Conditional, Schema.Void>>,
   ToJsonCodec<ConditionalValue<Wires<Errors>, Conditional, typeof PreconditionFailed>>,
   ContentNegotiation | SchemaErrors
 >;
@@ -1339,22 +1430,15 @@ export function get(resource: DocumentSource, options?: ErasedReadOptions): Http
 
 // `get` with its type parameters erased, which `resource` builds with too.
 function buildGet(resource: DocumentSource, options?: ErasedReadOptions): HttpApiEndpoint.Top {
-  return documented(
+  const completion = options?.completion ?? false;
+  const built = documented(
     endpoint("GET")(identifierOr("get", options), options?.path ?? `/${resource.type}/:id`, {
       ...someMember("headers", withHeaders(options)),
       params: withParams({ id: resource.Id }, options),
       query: override(Option.fromUndefinedOr(options?.query), () =>
         Query.schema(asAny(resource), queryConfig(options)),
       ),
-      success: conditionalSuccess(
-        asJsonApiProfiled(
-          override(Option.fromUndefinedOr(options?.success), () =>
-            defaultDocument(resource, "document", options),
-          ),
-          profilesOf(options),
-        ),
-        options,
-      ),
+      success: conditionalSuccess(readSuccess(resource, options), options),
       error: wires(options?.error ?? options?.errors, undefined, conditionalErrors(options)),
     })
       .annotate(LinkRoutes, resourceSelf(resource.type))
@@ -1369,6 +1453,14 @@ function buildGet(resource: DocumentSource, options?: ErasedReadOptions): HttpAp
     `Fetch ${oneOf(resource)}`,
     options?.openApi,
   );
+  return completion === false
+    ? built
+    : built.annotate(Completes, {
+        job: resource.type,
+        jobDocument: readDocument(resource, options),
+        completion: completion.type,
+        document: completion.document({}),
+      });
 }
 
 // ---------------------------------------------------------------------------
@@ -1844,6 +1936,7 @@ export function create<
   const Params extends Schema.Struct.Fields = Record<never, never>,
   const Headers extends Schema.Struct.Fields = Record<never, never>,
   const Atomic extends boolean = true,
+  const Async extends AnyJob | false = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,
   options?: AtomicOption<Atomic> &
@@ -1943,6 +2036,21 @@ export function create<
        * @since 0.15.0
        */
       readonly idempotency?: Idem;
+      /**
+       * Let the handler accept the creation and finish it later: the job
+       * (`Resource.job`) that tracks the work. The endpoint then also
+       * declares 202 Accepted, carrying the job's document with its URL in
+       * `Content-Location`; the handler answers either way, with the created
+       * resource's document (201) or `Handlers.accepted(job)` (202). Serve
+       * the job with `Endpoint.get(Job, { completion })`, and wait for the
+       * result with `Client.awaitCompletion`.
+       *
+       * An atomic operation has to finish with its request, so an `async`
+       * create is left out of `Group.operations`, as with `atomic: false`.
+       *
+       * @since 0.34.0
+       */
+      readonly async?: Async;
     },
 ): Corresponding<
   Idempotency.Applied<
@@ -1954,13 +2062,13 @@ export function create<
       ToStringTreeCodec<QuerySchema>,
       ToPayloadCodec<ToSchema<Payload["Rebuild"]>>,
       ToStringTreeCodec<HeadersWith<Idem, Headers>>,
-      ToSuccessCodec<Success>,
+      ToSuccessCodec<WithAccepted<Success, Async>>,
       ToJsonCodec<Wires<Errors>>,
       ContentNegotiation | CreatedLocation | SchemaErrors
     >,
     Idem
   >,
-  Atomic,
+  [Async] extends [false] ? Atomic : false,
   {
     op: "add";
     resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>;
@@ -1976,7 +2084,8 @@ export function create(resource: CreateSource, options?: ErasedWriteOptions): Ht
 function buildCreate(resource: CreateSource, options?: ErasedWriteOptions): HttpApiEndpoint.Top {
   // The endpoint's own policy, else the resource's.
   const clientId = options?.clientId ?? resource.clientId ?? false;
-  return documented(
+  const job = options?.async ?? false;
+  const built = documented(
     corresponding(
       Idempotency.applied(
         endpoint("POST")(identifierOr("create", options), options?.path ?? `/${resource.type}`, {
@@ -1989,7 +2098,7 @@ function buildCreate(resource: CreateSource, options?: ErasedWriteOptions): Http
             ),
             options?.payloadMediaType ?? MEDIA_TYPE,
           ),
-          success: writtenDocument(resource, options, 201),
+          success: createSuccess(resource, options),
           error: wires(options?.error ?? options?.errors),
         })
           .annotate(Operation, {
@@ -2007,12 +2116,20 @@ function buildCreate(resource: CreateSource, options?: ErasedWriteOptions): Http
           .annotate(ServedTypes, [resource.type]),
         options?.idempotency,
       ),
-      options,
+      job === false ? options : { ...options, atomic: false },
       { op: "add", resource, clientId },
     ),
     `Create ${oneOf(resource)}`,
     options?.openApi,
   );
+  return job === false
+    ? built
+    : built.annotate(Accepts, {
+        job: job.type,
+        jobDocument: job.document({}),
+        completion: resource.type,
+        document: createdDocument(writtenDocument(resource, options, 201)),
+      });
 }
 
 // ---------------------------------------------------------------------------
@@ -2542,6 +2659,32 @@ export type {
    * @category schemas
    */
   SparseUnion,
+  /**
+   * The 202 of a create declared `async`: the job's document, its URL in
+   * `Content-Location`, and optionally `Retry-After` in seconds.
+   *
+   * @since 0.34.0
+   * @category schemas
+   */
+  AcceptedResponse,
+  /**
+   * The 200 of a job's `get` with a `completion`: the job's document while the
+   * work is unfinished, optionally with `Retry-After` in seconds. A client that
+   * follows the 303 itself (`fetch` does) reads the completed resource's
+   * document as this answer, so the body admits both.
+   *
+   * @since 0.34.0
+   * @category schemas
+   */
+  PendingResponse,
+  /**
+   * The 303 of a finished job: no body, and the completed resource's URL in
+   * `Location`.
+   *
+   * @since 0.34.0
+   * @category schemas
+   */
+  SeeOtherResponse,
 };
 
 export {

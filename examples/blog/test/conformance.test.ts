@@ -56,14 +56,20 @@ const WRITES: Conformance.Options["writes"] = {
     // The blog mints its own ids, so a client-generated one must be refused.
     clientId: { supported: false, id: () => `conformance-client-${++sequence}` },
   },
+  // Accepted, not created: the kit follows the 202 to its job, and has no
+  // export to clean up.
+  exports: {
+    create: () => ({ type: "exports", attributes: { format: "csv" } }),
+  },
 };
 
 /**
  * The `ids` samples: an article and a comment for the read rules, and a
  * comment and a person for the relationship mutation rules to link a created
- * article's `comments` and `author` to.
+ * article's `comments` and `author` to. The export job is a finished one, which
+ * answers with a 303 to its export.
  */
-const IDS = { articles: "1", comments: "5", people: "9" };
+const IDS = { articles: "1", comments: "5", people: "9", exports: "1", "export-jobs": "1" };
 
 /**
  * The rules that died in a run, each as `id: message`. A rule that dies — a
@@ -110,7 +116,7 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       expect(
         R.fromEntries((report.samples ?? []).map((sample) => [sample.type, sample.status])),
         Conformance.format(report),
-      ).toEqual({ articles: 200, comments: 200 });
+      ).toEqual({ articles: 200, comments: 200, exports: 200, "export-jobs": 200 });
     }),
   );
 
@@ -279,11 +285,22 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       expect(
         writeRules.map((id) => report.outcomes.find((outcome) => outcome.rule.id === id)?._tag),
       ).toEqual(writeRules.map(() => "Passed"));
-      const writes = report.writes ?? [];
+      const writes = (report.writes ?? []).filter(({ type }) => type !== "exports");
       expect(writes.length).toBeGreaterThan(0);
       expect(writes.map((write) => write.disposal)).toEqual(
         writes.map(() => expect.stringMatching(/^(deleted|cleaned-up)$/)),
       );
+    }),
+  );
+
+  it.effect("follows an accepted export to its job, and a finished job to its export", () =>
+    Effect.gen(function* () {
+      const report = yield* Run;
+      const ids = ["profile/async/accepted-content-location", "profile/async/see-other-target"];
+      expect(
+        ids.map((id) => `${id}: ${report.outcomes.find((o) => o.rule.id === id)?._tag}`),
+        Conformance.format(report),
+      ).toEqual(ids.map((id) => `${id}: Passed`));
     }),
   );
 

@@ -2,7 +2,7 @@
  * This package's own profile rules — what a server must do *beyond* JSON:API
  * v1.1 to implement the conventions this library bakes in.
  *
- * Four groups:
+ * The groups:
  *
  *   - **The filter grammar profile** (published at `Filter.PROFILE_URI`). Its §2 surface syntax, §3 canonical encoding, §4
  *     closed operator core, §5 advertisement and §7 error pointers are all
@@ -22,6 +22,9 @@
  *     304 with its validator and `Vary`, and a declared update or delete
  *     rejects a non-current strong `If-Match` with 412. Rules skip when no
  *     endpoint declares the relevant header or no usable validator is emitted.
+ *   - **Asynchronous processing** (`./asynchronous.ts`): a create declared
+ *     `async` names its job in `Content-Location`, and a finished job answers
+ *     303 to what it produced.
  *   - **Library conventions** that the spec leaves optional but this package
  *     takes a position on: advertising `jsonapi`, and accepting the
  *     repeated-key spelling of every comma-separated query family.
@@ -89,6 +92,7 @@ import {
   type WriteTarget,
 } from "./write.js";
 import { quote } from "./crawl.js";
+import { rules as asynchronousRules } from "./asynchronous.js";
 import { rules as cursorPaginationRules } from "./cursorPagination.js";
 import { evaluation } from "./evaluation.js";
 import { render } from "../json.js";
@@ -992,4 +996,5 @@ export const rules: ReadonlyArray<RuleImpl> = [
   jsonApiMember,
   repeatedKeySpelling,
   ...cursorPaginationRules,
+  ...asynchronousRules,
 ];
