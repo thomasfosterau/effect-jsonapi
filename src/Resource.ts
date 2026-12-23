@@ -2045,6 +2045,25 @@ export type IncludableKeys<Res extends Any> = {
 }[keyof Res["relationships"]] &
   string;
 
+// The `meta` member a relationship's count is written under, if it is countable.
+type CountKeyIn<D> = D extends { readonly countable: infer C } ? Extract<C, string> : never;
+
+/**
+ * The relationship keys of a resource that `?withCount=` can name: every
+ * to-many relationship declared `countable`.
+ *
+ * @since 0.34.0
+ * @category type-level
+ */
+export type CountableKeys<Res extends Any> = Res extends Any
+  ? {
+      [K in keyof Res["relationships"]]: [CountKeyIn<Res["relationships"][K]>] extends [never]
+        ? never
+        : K;
+    }[keyof Res["relationships"]] &
+      string
+  : never;
+
 /**
  * The legal `include` query parameter paths for a resource, as a union of
  * string literals — every non-`paginated` relationship key, plus dotted paths
@@ -2169,6 +2188,23 @@ export type IncludedFor<Res extends Any, Paths extends ReadonlyArray<string>> = 
 export function attributeKeys<Res extends Any>(resource: Res): ReadonlyArray<AttributeKeys<Res>>;
 export function attributeKeys(resource: Any): ReadonlyArray<string> {
   return R.keys(resource.fields.attributes.fields);
+}
+
+/**
+ * The {@link CountableKeys} of a resource definition, at runtime.
+ *
+ * @since 0.34.0
+ * @category accessors
+ */
+export function countableKeys<Res extends Any>(resource: Res): ReadonlyArray<CountableKeys<Res>>;
+// Erased: `CountableKeys` selects the same relationships by their type.
+export function countableKeys(resource: Any): ReadonlyArray<string> {
+  return R.keys(
+    R.filter(
+      resource.relationships,
+      (descriptor) => "countable" in descriptor && P.isString(descriptor.countable),
+    ),
+  );
 }
 
 /**

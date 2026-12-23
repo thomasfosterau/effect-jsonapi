@@ -98,6 +98,7 @@ import { isFamily, vocabularyAnnotation, vocabularyAnnotations } from "./interna
 import type {
   Any,
   AttributeKeys,
+  CountableKeys,
   SortKeys,
   FieldKeys,
   Filterable,
@@ -108,7 +109,7 @@ import type {
   IncludePath,
   IncludePathsTo,
 } from "./Resource.js";
-import { attributeKeys, fieldKeys, filterable } from "./Resource.js";
+import { attributeKeys, countableKeys, fieldKeys, filterable } from "./Resource.js";
 import { declarationError } from "./internal/errors.js";
 import type { FieldsOf as PageFieldsOf, PageOption } from "./internal/pagination.js";
 import { capOf, fieldsOf, MAX_SIZE } from "./internal/pagination.js";
@@ -1604,6 +1605,49 @@ export function Filter(resource: Any, options?: { readonly dialect?: Dialect }):
 export type FilterOption = boolean | Schema.Struct.Fields | Dialect;
 
 /**
+ * The object form of a query's {@link WithCountOption}.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface WithCountOptions<Res extends Any> {
+  /** The relationships the parameter admits. Defaults to every `countable` one. */
+  readonly relationships?: ReadonlyArray<CountableKeys<Res>>;
+  /**
+   * The parameter's name. Defaults to `withCount`. JSON:API reserves names
+   * of only `a`-`z` for itself, so it must contain some other character, and
+   * no bracket.
+   */
+  readonly parameter?: string;
+}
+
+/**
+ * The `withCount` option of a query configuration: `true` for every
+ * relationship declared `countable`, an allow-list of them, or a
+ * {@link WithCountOptions} object. `false` or absent is off.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export type WithCountOption<Res extends Any> =
+  | boolean
+  | ReadonlyArray<CountableKeys<Res>>
+  | WithCountOptions<Res>;
+
+/**
+ * The decoded `?withCount=` schema: a comma-separated list of relationship
+ * names, validated against the closed set the endpoint counts. Accepts the
+ * repeated-key spelling as well, as {@link Include} does.
+ *
+ * @since 0.34.0
+ * @category models
+ */
+export interface WithCount<Name extends string> extends Schema.decodeTo<
+  CommaSeparated<Schema.Literals<ReadonlyArray<Name>>>,
+  Repeatable
+> {}
+
+/**
  * Query feature configuration for an endpoint.
  *
  * @since 0.1.0
@@ -1691,6 +1735,21 @@ export interface Options<Res extends Any> {
    * an empty map — is a 400 naming it.
    */
   readonly filter?: FilterOption;
+  /**
+   * Enable `?withCount=`: a list of to-many relationships whose sizes the
+   * response's primary resources carry, each in its relationship object's
+   * `meta`. `true` admits every relationship declared `countable`
+   * (`Relationship.many` / `paginated`), an array those of them it names; a
+   * {@link WithCountOptions} object can also rename the parameter. Any other
+   * name is a 400 whose `meta.countableRelationships` lists the ones to
+   * choose from.
+   *
+   * The decoded query carries the relationship names under the parameter's
+   * name (`query.withCount`).
+   *
+   * @since 0.34.0
+   */
+  readonly withCount?: WithCountOption<Res>;
   /**
    * Implementation-specific query parameters beside the specification's
    * families: each key is a bare parameter name (`includeDeleted`,
@@ -1798,6 +1857,28 @@ type ParametersOf<O extends { readonly parameters?: unknown }> = [O["parameters"
     ? O["parameters"]
     : Record<never, never>;
 
+// The relationships a query's `withCount` admits.
+type CountNames<Res extends Any, W> =
+  W extends ReadonlyArray<infer Name>
+    ? Extract<CountableKeys<Res>, Name>
+    : W extends { readonly relationships: ReadonlyArray<infer Name> }
+      ? Extract<CountableKeys<Res>, Name>
+      : CountableKeys<Res>;
+
+// The name of a query's count parameter; `never`, so no member, when it has
+// none (`withCount` is `false`, absent or a widened `boolean`).
+type CountParameterOf<O extends { readonly withCount?: unknown }> = [O["withCount"]] extends [
+  true | ReadonlyArray<unknown>,
+]
+  ? [O["withCount"]] extends [never]
+    ? never
+    : "withCount"
+  : O["withCount"] extends { readonly parameter: infer Name extends string }
+    ? Name
+    : [O["withCount"]] extends [WithCountOptions<Any>]
+      ? "withCount"
+      : never;
+
 /**
  * The nested (decoded) struct fields of a query schema.
  *
@@ -1821,8 +1902,11 @@ export type NestedFields<Res extends Any, O extends Options<Res>> = Types.Simpli
       ? { readonly filter: Schema.optionalKey<FilterAstSchema<Res>> }
       : FilterOf<O> extends Schema.Struct.Fields
         ? { readonly filter: Schema.optionalKey<Schema.Struct<FilterOf<O>>> }
-        : Record<never, never>) &
-    ParametersOf<O>
+        : Record<never, never>) & {
+      readonly [Name in CountParameterOf<O>]: Schema.optionalKey<
+        WithCount<CountNames<Res, O["withCount"]>>
+      >;
+    } & ParametersOf<O>
 >;
 
 /**
@@ -1860,6 +1944,8 @@ export type FlatFields<Res extends Any, O extends Options<Res>> = Types.Simplify
             ]: Schema.optionalKey<Schema.String>;
           }
         : Record<never, never>) & {
+      readonly [Name in CountParameterOf<O>]: Schema.optionalKey<Repeatable>;
+    } & {
       readonly [K in keyof ParametersOf<O> & string]: Schema.optionalKey<Schema.String>;
     }
 >;
@@ -1915,6 +2001,63 @@ const fieldsetTargetsOf = (
   }
   return targets.filter((target) => fields.includes(target.type));
 };
+
+// The `withCount` option's parameter name and the relationships it admits.
+const countsOf = (resources: ReadonlyArray<Any>, option: WithCountOption<Any>) => {
+  const { relationships, parameter = "withCount" }: ErasedWithCount = P.isBoolean(option)
+    ? {}
+    : isNameList(option)
+      ? { relationships: option }
+      : option;
+  if (!/[^a-z]/.test(parameter) || /[[\]]/.test(parameter)) {
+    throw declarationError(
+      `Query.schema: \`withCount\` can't name its parameter "${parameter}"; an implementation-specific ` +
+        "parameter needs a character other than a-z, and no bracket",
+    );
+  }
+  const countable = Arr.dedupe(Arr.flatMap(resources, (resource) => countableKeys(resource)));
+  const unknown = Arr.filter(relationships ?? [], (name) => !countable.includes(name));
+  if (Arr.isReadonlyArrayNonEmpty(unknown)) {
+    throw declarationError(
+      `Query.schema: \`withCount\` names ${unknown.map((name) => `"${name}"`).join(", ")}, ` +
+        "which is not a relationship declared `countable`",
+    );
+  }
+  return { parameter, relationships: relationships ?? countable };
+};
+
+// Declares the `withCount` option's parameter on both sides.
+const addCounts = (
+  { withCount = false }: Options<Any>,
+  resources: ReadonlyArray<Any>,
+  nestedFields: Record<string, Schema.Top>,
+  flatFields: Record<string, Schema.Top>,
+): void => {
+  if (withCount === false) return;
+  const { parameter, relationships } = countsOf(resources, withCount);
+  nestedFields[parameter] = Schema.optionalKey(
+    repeatable(
+      CommaSeparated(
+        renamedLiterals(relationships, wireNamer(resources), (values) =>
+          vocabularyAnnotations(
+            { family: "withCount", values },
+            "This endpoint counts no relationships.",
+          ),
+        ),
+      ),
+    ),
+  );
+  flatFields[parameter] = Schema.optionalKey(Repeatable);
+};
+
+interface ErasedWithCount {
+  readonly relationships?: ReadonlyArray<string>;
+  readonly parameter?: string;
+}
+
+const isNameList = (
+  option: ReadonlyArray<string> | ErasedWithCount,
+): option is ReadonlyArray<string> => Arr.isArray(option);
 
 // Declares each implementation-specific parameter on both sides: decoded
 // through its own schema, carried as a string on the wire.
@@ -2093,6 +2236,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
     });
   }
 
+  addCounts(options, resources, nestedFields, flatFields);
   addParameters(options, nestedFields, flatFields);
 
   type Values = R.ReadonlyRecord<string, unknown>;
@@ -2318,7 +2462,7 @@ export const serialise: (pairs: Iterable<Pair>) => string = serialisePairs;
  * 5. `page[*]`, in the order the page strategy declares its keys — `offset,
  *    limit` / `number, size` / `cursor, size` — the order the pagination link
  *    builders emit, so a `self` link and the canonical string agree
- * 6. any other key (a consumer's own flat schema), sorted by key
+ * 6. any other key (`withCount`, a consumer's own flat schema), sorted by key
  *
  * An absent (`undefined` or `null`) value is omitted, as is a JSON object
  * (it has no flat wire form), an empty string is kept (`key=`), and an array is the repeated key, one pair per item in

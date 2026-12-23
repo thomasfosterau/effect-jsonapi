@@ -119,6 +119,24 @@ layer(database)("SqlService.make, paginated relationships", (it) => {
     }),
   );
 
+  it.effect("counts the members of many resources at once, through either owner", () =>
+    Effect.gen(function* () {
+      const service = yield* articles;
+      const owners = ["a1", "a2", "a9"];
+      expect(yield* service.count(owners, "comments")).toEqual({ a1: 3, a2: 1 });
+      // `readers` pages the stored people, so a join row naming none, or
+      // naming one twice, counts for nothing.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO article_readers (article_id, person_id) VALUES ('a2', 'p2'), ('a2', 'gone')`;
+      expect(yield* service.count(owners, "readers")).toEqual({ a1: 2, a2: 1 });
+      const { total } = yield* service.related(Article.Id.make("a2"), "readers", {});
+      expect(total).toBe(1);
+      expect(yield* service.count([], "comments")).toEqual({});
+      const exit = yield* Effect.exit(service.count(owners, "likes"));
+      expect(String(exit)).toMatch(/has no storage/);
+    }),
+  );
+
   it.effect("fails for a missing resource, and dies for a relationship with no storage", () =>
     Effect.gen(function* () {
       const service = yield* articles;

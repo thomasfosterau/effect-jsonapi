@@ -6,6 +6,7 @@
  */
 import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as R from "effect/Record";
 import type { LinkageValue, ResourceIdentifierValue, ResourceValue } from "../Handlers.js";
 import type {
   Complete,
@@ -38,6 +39,10 @@ export interface ErasedService<E = unknown, R = unknown> {
   ): Of<ResourceValue, E | PreconditionFailed, R>;
   delete?(id: string, options?: WriteOptions): Of<void, E | PreconditionFailed, R>;
   related?(id: string, relationship: string, query: ListQuery): Of<Page<ResourceValue>, E, R>;
+  count?(
+    ids: ReadonlyArray<string>,
+    relationship: string,
+  ): Of<R.ReadonlyRecord<string, number>, E, R>;
   setRelationship?(id: string, relationship: string, data: LinkageValue): Of<void, E, R>;
   addToRelationship?(
     id: string,

@@ -87,6 +87,15 @@ export const isFamilyMember = (name: string, family: Family): boolean =>
   name.startsWith(family) && MEMBER_SUFFIX.test(name.slice(family.length));
 
 /**
+ * The implementation-specific parameter that asks for relationship counts:
+ * not a specification family, so its name is the endpoint's to choose, but it
+ * publishes its vocabulary as they do.
+ *
+ * @internal
+ */
+export type CountFamily = "withCount";
+
+/**
  * A closed vocabulary: every value one JSON:API query parameter family's
  * codec admits. `include`, `sort`, the per-type `fields[TYPE]` and the
  * `filter: true` grammar publish one; `page` is spelled here so a codec can
@@ -97,7 +106,7 @@ export const isFamilyMember = (name: string, family: Family): boolean =>
 export type Vocabulary =
   | {
       /** The family whose values these are: one parameter, unbracketed or bracketed. */
-      readonly family: Exclude<Family, "fields">;
+      readonly family: Exclude<Family, "fields"> | CountFamily;
       /** Every value the codec admits: include paths, sortable fields, member names. */
       readonly values: ReadonlyArray<string>;
       /** The operators each field admits, where the filter grammar spells them. */
@@ -164,7 +173,7 @@ const enter = (visiting: Visiting, ast: SchemaAST.Suspend): Option.Option<Visiti
 // `fields` parameter of any other shape (`fields`, `fields[a][b]`) has none,
 // and draws on any fieldset.
 interface Parameter {
-  readonly family: Family;
+  readonly family: Family | CountFamily;
   readonly type: Option.Option<string>;
 }
 
@@ -234,7 +243,7 @@ const drawsOnlyFromEmpty = (
 const propertiesFor = (
   ast: SchemaAST.AST,
   name: string,
-  family: Family,
+  family: Parameter["family"],
   visiting: Visiting,
 ): ReadonlyArray<SchemaAST.AST> => {
   if (SchemaAST.isObjects(ast)) {
@@ -337,6 +346,19 @@ const vocabularyValues = (
     },
   });
 
+// The vocabulary of `parameter` a list codec's schema, or an optional one,
+// publishes on its items.
+const publishedVocabulary = (ast: SchemaAST.AST, parameter: Parameter): Option.Option<Vocabulary> =>
+  Option.orElse(ownVocabulary(ast, parameter), () =>
+    SchemaAST.isArrays(ast)
+      ? Arr.head(
+          Arr.getSomes(
+            Arr.map([...ast.elements, ...ast.rest], (item) => ownVocabulary(item, parameter)),
+          ),
+        )
+      : Option.none(),
+  );
+
 // The values the wire parameter `name` admits, read off the vocabularies of
 // `parameter` its property publishes; none when it publishes none.
 const parameterValues = (
@@ -382,6 +404,44 @@ export const includeValues = (query: SchemaAST.AST): Option.Option<ReadonlyArray
  */
 export const sortValues = (query: SchemaAST.AST): Option.Option<ReadonlyArray<string>> =>
   parameterValues(query, "sort", { family: "sort", type: Option.none() });
+
+/**
+ * The parameter that asks for relationship counts on an endpoint, and the
+ * relationships it admits.
+ *
+ * @internal
+ */
+export interface CountParameter {
+  /** The parameter's name, on the wire and in the decoded query. */
+  readonly name: string;
+  /** The relationships it admits, by their wire names. */
+  readonly values: ReadonlyArray<string>;
+}
+
+/**
+ * The count parameter a query schema declares (`Query.schema`'s `withCount`
+ * option), found by the vocabulary it publishes, since its name is the
+ * endpoint's; none when the query declares none.
+ *
+ * @internal
+ */
+export const countParameter = (query: SchemaAST.AST): Option.Option<CountParameter> =>
+  SchemaAST.isObjects(query)
+    ? Arr.head(
+        Arr.filterMap(query.propertySignatures, ({ name, type }) =>
+          Result.fromOption(
+            Option.map(
+              publishedVocabulary(SchemaAST.toType(type), {
+                family: "withCount",
+                type: Option.none(),
+              }),
+              ({ values }): CountParameter => ({ name: String(name), values }),
+            ),
+            () => name,
+          ),
+        ),
+      )
+    : Option.none();
 
 /**
  * The filter vocabulary a query schema's `filter` publishes: `Query.schema`'s,

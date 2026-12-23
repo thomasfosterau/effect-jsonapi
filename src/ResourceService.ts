@@ -31,7 +31,7 @@ import { declaredKeys, orderPairs, type Pair } from "./internal/canonical.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
 import { identifiersOf } from "./internal/linkage.js";
-import { includeValues } from "./internal/vocabulary.js";
+import { countParameter, includeValues } from "./internal/vocabulary.js";
 import { windowOf } from "./internal/pagination.js";
 import { strategyOf } from "./internal/strategy.js";
 import { compareCodePoints } from "./internal/sortOrder.js";
@@ -283,6 +283,19 @@ export interface Service<Res extends Definition, E = never, R = never> {
     relationship: string,
     query: ListQuery,
   ) => Effect.Effect<Page<Handlers.ResourceValue>, E, R>;
+  /**
+   * How many members a `countable` to-many relationship of each resource in
+   * `ids` has, for a read whose `?withCount=` names it. Called once per
+   * requested relationship with every id the response carries, so answer it
+   * with one grouped query. The answer is keyed by id, and an id it leaves
+   * out counts zero.
+   *
+   * @since 0.34.0
+   */
+  readonly count?: (
+    ids: ReadonlyArray<string>,
+    relationship: string,
+  ) => Effect.Effect<R.ReadonlyRecord<string, number>, E, R>;
   /** `PATCH /<type>/:id/relationships/<name>`: replace the linkage. */
   readonly setRelationship?: (
     id: IdOf<Res>,
@@ -317,6 +330,7 @@ export interface Complete<Res extends Definition, E = never, R = never> extends 
   readonly update: NonNullable<Service<Res, E, R>["update"]>;
   readonly delete: NonNullable<Service<Res, E, R>["delete"]>;
   readonly related: NonNullable<Service<Res, E, R>["related"]>;
+  readonly count: NonNullable<Service<Res, E, R>["count"]>;
   readonly setRelationship: NonNullable<Service<Res, E, R>["setRelationship"]>;
   readonly addToRelationship: NonNullable<Service<Res, E, R>["addToRelationship"]>;
   readonly removeFromRelationship: NonNullable<Service<Res, E, R>["removeFromRelationship"]>;
@@ -481,7 +495,9 @@ export interface AuthorizeOptions<Res extends Definition, E, R> {
   /**
    * Each member of a page `related` answers, which is a resource of the
    * relationship's target type: `Option.some` to serve it, `Option.none()`
-   * to leave it out.
+   * to leave it out. The page's `total`, and every `count`, stays the
+   * service's: a relationship whose hidden members' number is itself secret
+   * should not be `countable`, or needs a `count` that leaves them out.
    */
   readonly related?: (
     value: Handlers.ResourceValue,
@@ -621,6 +637,10 @@ interface Members extends Loaders {
   readonly update?: (id: string, data: WriteData, options?: WriteOptions) => Erased<Value>;
   readonly delete?: (id: string, options?: WriteOptions) => Erased<void>;
   readonly related?: (id: string, relationship: string, query: ListQuery) => Erased<Page<Value>>;
+  readonly count?: (
+    ids: ReadonlyArray<string>,
+    relationship: string,
+  ) => Erased<R.ReadonlyRecord<string, number>>;
   readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue>;
   readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
   readonly removeFromRelationship?: RelationshipWrite<ReadonlyArray<Identifier>>;
@@ -717,6 +737,8 @@ const authorized = (service: Members, options: ErasedAuthorizeOptions<unknown>):
           ),
       ),
     ),
+    // The layer counts for resources a read has already shown.
+    ...definedMember("count", service.count),
     ...member(
       "create",
       around(
@@ -1122,6 +1144,88 @@ const writeOptions = (
   });
 };
 
+// The relationships the request asks to count, by the endpoint's count
+// parameter.
+const requestedCounts = (endpoint: HttpApiEndpoint.Top, query: ReadQuery): ReadonlyArray<string> =>
+  Option.match(
+    Option.flatMap(Option.fromUndefinedOr(endpoint.query), ({ ast }) => countParameter(ast)),
+    {
+      onNone: () => [],
+      onSome: ({ name }) => {
+        const names = P.hasProperty(query, name) ? query[name] : [];
+        return Arr.isArray(names) ? Arr.dedupe(Arr.filter(names, P.isString)) : [];
+      },
+    },
+  );
+
+type RelationshipValue = NonNullable<Value["relationships"]>[string];
+
+// `value` with `count` in the `meta` of its relationship object `name`.
+const withCount = (
+  resource: Definition,
+  value: Value,
+  name: string,
+  key: string,
+  count: number,
+): Value => {
+  const relationship: RelationshipValue =
+    value.relationships?.[name] ??
+    (resource.relationships[name]?.kind === "paginated"
+      ? Handlers.paginatedRelationship(value.type, value.id, name)
+      : {});
+  const meta = P.isObject(relationship.meta) ? relationship.meta : {};
+  return {
+    ...value,
+    relationships: {
+      ...value.relationships,
+      [name]: { ...relationship, meta: { ...meta, [key]: count } },
+    },
+  };
+};
+
+// The primary resources of a read with the counts its request asks for: one
+// service call per relationship, for all of them together.
+const counted =
+  ({ endpoint, resource, service }: Wiring) =>
+  (values: ReadonlyArray<Value>, query: ReadQuery): Erased<ReadonlyArray<Value>> => {
+    const requested = Arr.filterMap(requestedCounts(endpoint, query), (name) =>
+      Result.fromOption(
+        Option.map(
+          Option.flatMap(
+            Option.fromUndefinedOr(resource.relationships[name]),
+            Relationship.countKey,
+          ),
+          (key) => ({ name, key }),
+        ),
+        () => name,
+      ),
+    );
+    if (Arr.isReadonlyArrayEmpty(requested) || Arr.isReadonlyArrayEmpty(values)) {
+      return Effect.succeed(values);
+    }
+    const ids = Arr.dedupe(Arr.map(values, (value) => value.id));
+    return Effect.map(
+      Effect.forEach(
+        requested,
+        ({ name, key }) =>
+          Effect.map(caller(service)("count")(ids, name), (counts) => ({ name, key, counts })),
+        { concurrency: "unbounded" },
+      ),
+      (answers) =>
+        Arr.map(values, (value) =>
+          Arr.reduce(answers, value, (stamped, { name, key, counts }) =>
+            withCount(
+              resource,
+              stamped,
+              name,
+              key,
+              Option.getOrElse(R.get(counts, value.id), () => 0),
+            ),
+          ),
+        ),
+    );
+  };
+
 // The handlers of the resource operations.
 const resourceHandler = (
   tag: "get" | "list" | "create" | "update" | "delete",
@@ -1129,30 +1233,39 @@ const resourceHandler = (
 ): Handler => {
   const { endpoint, service } = wiring;
   const included = includedFor(wiring);
+  const counts = counted(wiring);
   const version = versionOf(wiring);
   const call = caller(service);
   const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
     get: ({ params, query }) =>
       Effect.flatMap(service.find(params.id, query), (value) =>
-        Effect.map(included(value, query), (members) =>
-          Handlers.data(value, {
-            ...members,
-            ...version,
-            self: pathFor(endpoint, value.id),
-            onResource: project(query),
+        Effect.map(
+          Effect.all([included(value, query), counts([value], query)], {
+            concurrency: "unbounded",
           }),
+          ([members, [stamped = value]]) =>
+            Handlers.data(stamped, {
+              ...members,
+              ...version,
+              self: pathFor(endpoint, value.id),
+              onResource: project(query),
+            }),
         ),
       ),
     list: ({ query }) =>
       Effect.flatMap(resolvedPage(endpoint, query), (paged) =>
         Effect.flatMap(call("list")(paged), (page) =>
-          Effect.map(included(page.items, paged), (members) =>
-            Handlers.collection(page.items, {
-              ...members,
-              ...version,
-              ...pagedMembers(endpoint.path, endpoint, paged, Option.some(page)),
-              onResource: project(paged),
+          Effect.map(
+            Effect.all([included(page.items, paged), counts(page.items, paged)], {
+              concurrency: "unbounded",
             }),
+            ([members, items]) =>
+              Handlers.collection(items, {
+                ...members,
+                ...version,
+                ...pagedMembers(endpoint.path, endpoint, paged, Option.some(page)),
+                onResource: project(paged),
+              }),
           ),
         ),
       ),
@@ -1278,29 +1391,49 @@ const relationshipHandler = (
       }),
     );
 
+  // A countable relationship's related collection says how many members it
+  // has in its top-level `meta`, from what the read already knows.
+  const relatedMeta = (
+    linkage: Handlers.LinkageValue,
+    served: Option.Option<Page<unknown>>,
+    meta?: Handlers.MetaValue,
+  ) =>
+    Option.match(
+      Option.all({
+        key: Option.flatMap(descriptor, Relationship.countKey),
+        count: Option.match(served, {
+          onNone: () => Option.some(identifiersOf(linkage).length),
+          onSome: ({ total }) => Option.fromUndefinedOr(total),
+        }),
+      }),
+      {
+        onNone: () => definedMember("meta", meta),
+        onSome: ({ key, count }) => ({ meta: { [key]: count, ...meta } }),
+      },
+    );
+
   const handlers: R.ReadonlyRecord<typeof tag, Handler> = {
     related: ({ params, query }) =>
       Effect.flatMap(page(params.id, query), (members) =>
-        Effect.map(included(members.items, query), (compound) =>
-          toOne
-            ? Handlers.data(Option.getOrNull(Arr.head(members.items)), {
-                ...compound,
-                ...version,
-                self: pathFor(endpoint, params.id),
-                onResource: project(query),
-              })
-            : Handlers.collection(members.items, {
-                ...compound,
-                ...version,
-                ...pagedMembers(
-                  pathFor(endpoint, params.id),
-                  endpoint,
-                  members.query,
-                  members.served,
-                ),
-                onResource: project(members.query),
-              }),
-        ),
+        Effect.map(included(members.items, query), (compound) => {
+          const self = pathFor(endpoint, params.id);
+          if (toOne) {
+            return Handlers.data(Option.getOrNull(Arr.head(members.items)), {
+              ...compound,
+              ...version,
+              self,
+              onResource: project(query),
+            });
+          }
+          const paged = pagedMembers(self, endpoint, members.query, members.served);
+          return Handlers.collection(members.items, {
+            ...compound,
+            ...version,
+            ...paged,
+            ...relatedMeta(members.linkage, members.served, paged.meta),
+            onResource: project(members.query),
+          });
+        }),
       ),
     relationship: ({ params, query }) => linkageDocument(params.id, query),
     updateRelationship: ({ params, payload }) =>
@@ -1341,6 +1474,13 @@ const deepestIncludePath = (endpoint: HttpApiEndpoint.Top): Option.Option<number
         : Option.none(),
   );
 
+// Whether some value of the endpoint's count parameter asks for a count.
+const declaresCounts = (endpoint: HttpApiEndpoint.Top): boolean =>
+  Option.exists(
+    Option.flatMap(Option.fromUndefinedOr(endpoint.query), ({ ast }) => countParameter(ast)),
+    ({ values }) => Arr.isReadonlyArrayNonEmpty(values),
+  );
+
 // One endpoint's handler, after the checks `layer` makes when it is built.
 const endpointHandler = (
   group: string,
@@ -1359,9 +1499,11 @@ const endpointHandler = (
         "was not built by an Endpoint.* operation; implement this group with HttpApiBuilder.group",
       ),
     onSome: (operation) => {
-      const missing = Option.filter(requiredMember[operation._tag], (key) =>
-        P.isUndefined(wiring.service[key]),
-      );
+      const needed: ReadonlyArray<keyof ErasedService> = [
+        ...Option.toArray(requiredMember[operation._tag]),
+        ...(declaresCounts(endpoint) ? (["count"] as const) : []),
+      ];
+      const missing = Arr.findFirst(needed, (key) => P.isUndefined(wiring.service[key]));
       if (Option.isSome(missing)) return defect(`needs the service's \`${missing.value}\``);
       if (operation.type !== wiring.resource.type) {
         return defect(`serves "${operation.type}", not "${wiring.resource.type}"`);
@@ -1394,8 +1536,8 @@ const endpointHandler = (
  *
  * Reads resolve `?include=` through the batched include walk (the service's
  * own loader plus {@link LayerOptions.include}), project `?fields[TYPE]=`,
- * and build `self` and pagination links from the endpoint's path and the
- * request's canonical query. An endpoint paged by a `Pagination.Strategy`
+ * answer `?withCount=` through the service's `count`, and build `self` and
+ * pagination links from the endpoint's path and the request's canonical query. An endpoint paged by a `Pagination.Strategy`
  * resolves the request's page with it, hands the service the result as
  * {@link ListQuery.pagination} and writes the strategy's links and `meta`
  * from what the service's {@link Page} serves; bare page fields get offset
@@ -1934,6 +2076,15 @@ export const memory = <Res extends Definition, E>(
           (result) => Effect.fromResult(result),
         ),
       related: () => Effect.succeed({ items: [], total: 0 }),
+      count: (ids, name) =>
+        Effect.map(Ref.get(store), (values) =>
+          R.fromEntries(
+            Arr.map(
+              Arr.filter(values, (value) => Arr.contains(ids, value.id)),
+              (value) => [value.id, identifiersOf(linkageOf(value, name)).length] as const,
+            ),
+          ),
+        ),
       setRelationship: setLinkage,
       addToRelationship: (id, name, data) =>
         Effect.flatMap(read(id), (value) =>

@@ -944,6 +944,63 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       },
     );
 
+  // The number of rows each of `ids` owns: one `GROUP BY` over the column
+  // that holds the owner's id.
+  const countRows = (
+    from: string,
+    owner: string,
+    ids: ReadonlyArray<string>,
+    counted: Statement.Fragment,
+    scope: Statement.Fragment,
+  ) =>
+    Effect.map(
+      Effect.orDie(
+        sql<Row>`SELECT ${sql(owner)} AS owner_id, ${counted} AS total FROM ${sql(from)} WHERE ${sql.in(owner, ids)} AND ${scope} GROUP BY ${sql(owner)}`,
+      ),
+      (rows): R.ReadonlyRecord<string, number> =>
+        R.fromEntries(
+          // A driver may answer a `COUNT` as a string.
+          Arr.map(rows, (row) => [text(row["owner_id"] ?? null), Number(row["total"])] as const),
+        ),
+    );
+
+  const every = sql.literal("1=1");
+
+  const countPaginated = (
+    ids: ReadonlyArray<string>,
+    { owner, target }: PaginatedStorage<ResourceService.Definition>,
+  ) => {
+    if (isToOne(owner)) {
+      return countRows(target.table, owner.column, ids, sql.literal("COUNT(*)"), every);
+    }
+    // As the related endpoint selects them: each stored member once.
+    const members = sql`${sql(owner.to)} IN (SELECT ${sql(target.id ?? "id")} FROM ${sql(target.table)})`;
+    return countRows(owner.table, owner.from, ids, sql`COUNT(DISTINCT ${sql(owner.to)})`, members);
+  };
+
+  const count = (
+    ids: ReadonlyArray<string>,
+    name: string,
+  ): Effect.Effect<R.ReadonlyRecord<string, number>> => {
+    if (Arr.isReadonlyArrayEmpty(ids)) return Effect.succeed({});
+    const inline = Arr.findFirst(plan.toMany, (relationship) => relationship.name === name);
+    if (Option.isSome(inline)) {
+      const { table, from } = inline.value;
+      return countRows(table, from, ids, sql.literal("COUNT(*)"), every);
+    }
+    return Option.match(
+      Option.flatMap(
+        Arr.findFirst(plan.paginated, (relationship) => relationship.name === name),
+        (relationship) => relationship.storage,
+      ),
+      {
+        onNone: () =>
+          unsupported(`has no storage in \`relationships\` to count the relationship "${name}"`),
+        onSome: (stored) => countPaginated(ids, stored),
+      },
+    );
+  };
+
   const service: Required<ErasedService<E, never>> = {
     find: (id) => find(id),
     findMany: (ids) => Effect.orDie(Effect.flatMap(rowsById(ids), values)),
@@ -1028,6 +1085,7 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
         ),
       ),
     related,
+    count,
     setRelationship: (id, name, data) =>
       Effect.andThen(
         exists(id),
