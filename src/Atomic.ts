@@ -63,6 +63,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { atomicMembers } from "./internal/atomicExtension.js";
 import { named } from "./internal/components.js";
 import { AnyMeta, JsonApiObject, TopLevelLinks } from "./Document.js";
 import type { LinksValue, MetaValue, ResourceValue } from "./Handlers.js";
@@ -1043,9 +1044,9 @@ export const RequestDocument = <
 ): RequestDocument<Resources[number], ClientId> =>
   named(
     Schema.Struct({
-      "atomic:operations": Schema.Array(Operations(resources, options)).check(
-        Schema.isMinLength(1),
-      ),
+      ...atomicMembers({
+        operations: Schema.Array(Operations(resources, options)).check(Schema.isMinLength(1)),
+      }),
       meta: Schema.optionalKey(AnyMeta),
       jsonapi: Schema.optionalKey(JsonApiObject),
     }),
@@ -1150,7 +1151,7 @@ export function ResultDocument(
 ): Schema.Top {
   return named(
     Schema.Struct({
-      "atomic:results": Schema.Array(Result(resources)),
+      ...atomicMembers({ results: Schema.Array(Result(resources)) }),
       links: Schema.optionalKey(TopLevelLinks),
       meta: Schema.optionalKey(options?.meta ?? AnyMeta),
       jsonapi: Schema.optionalKey(JsonApiObject),

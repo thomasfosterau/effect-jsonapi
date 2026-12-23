@@ -45,6 +45,7 @@ import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
 import { AnyMeta, JsonApiObject } from "./Document.js";
 import { declarationError } from "./internal/errors.js";
+import { atomicMembers } from "./internal/atomicExtension.js";
 import { named } from "./internal/components.js";
 import { AtomicOperation, type AtomicKind } from "./internal/operation.js";
 import { definedMember } from "./internal/members.js";
@@ -893,9 +894,11 @@ export function operations(
   const resourceKinds = Arr.filter(kinds, (kind) => !("relationship" in kind));
   const payload = named(
     Schema.Struct({
-      "atomic:operations": Schema.Array(
-        Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
-      ).check(Schema.isMinLength(1)),
+      ...atomicMembers({
+        operations: Schema.Array(
+          Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
+        ).check(Schema.isMinLength(1)),
+      }),
       meta: Schema.optionalKey(AnyMeta),
       jsonapi: Schema.optionalKey(JsonApiObject),
     }),
