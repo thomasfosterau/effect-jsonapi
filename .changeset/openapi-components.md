@@ -11,4 +11,4 @@
 - Every operation has a derived `summary` ("Fetch an article"). Every endpoint constructor takes `openApi: { summary, description, deprecated }`.
 - `include`, `sort` and `fields[TYPE]` are documented as comma-separated arrays that list the values the endpoint admits, and `filter: true` as one parameter per field and operator.
 
-One client-side message is different: an error document whose `status` or `code` isn't a string at all fails to decode with "Expected string", where it named the expected literal.
+Two decode messages are different. An error document whose `status` isn't a string fails with "Expected string", where it named the expected literal. An entry of `included` that fits no member names a nested family (`Agent`), where it listed the family's types.
