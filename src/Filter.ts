@@ -68,6 +68,7 @@ import {
 import {
   compareOperators,
   conjunctions,
+  isOneOf,
   coreOperators as core,
   operators as vocabulary,
   resolveOperators,
@@ -379,7 +380,7 @@ export function operator(
       `${subject}: an operator name is letters, digits and _, starting with a letter`,
     );
   }
-  if (isOperator(name) || (conjunctions as ReadonlyArray<string>).includes(name)) {
+  if (isOperator(name) || isOneOf(conjunctions)(name)) {
     throw declarationError(`${subject}: the name is taken by the built-in vocabulary`);
   }
   const appliesTo = options?.appliesTo;
@@ -989,7 +990,7 @@ export const Ast: Schema.Codec<Node> = Schema.Union([
 // ---------------------------------------------------------------------------
 
 const compare =
-  <Op extends CompareOperator>(op: Op) =>
+  (op: CompareOperator) =>
   <const Field extends string, const Literal>(
     field: Field,
     value: Literal,
@@ -1085,7 +1086,7 @@ export const notIn = <const Field extends string, const Literal>(
 ): NotIn<Field, Literal> => ({ _tag: "NotIn", field, values });
 
 const textMatch =
-  <Op extends TextOperator>(op: Op) =>
+  (op: TextOperator) =>
   <const Field extends string>(field: Field, value: string): Text<Field> => ({
     _tag: "Text",
     op,

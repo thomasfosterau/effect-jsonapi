@@ -71,9 +71,8 @@ export default defineConfig({
         },
       ],
       "eslint/prefer-const": "error",
-      // Fires on every `as`, including the narrowings the conditional-type
-      // machinery structurally requires.
-      "effect/casting-awareness": "warn",
+      // The preset's `warn` for every `as`; `as const` is always allowed.
+      "effect/casting-awareness": "error",
       // Never bind effect's `Record` module as `Record` (use `R`): it hides
       // the built-in from `no-unsafe-dictionary-type`.
 
@@ -81,9 +80,6 @@ export default defineConfig({
       // These sit at `warn` because existing code predates them. A new site
       // is a defect, not headroom: flip a rule back to `error` (delete its
       // line) when its count reaches zero.
-      "effect/require-safety-comment-for-type-assertion": "warn",
-      "typescript/no-unnecessary-type-parameters": "warn",
-      "typescript/no-generated-empty-object-type": "warn",
       "effecttsgo/any-unknown-in-error-context": "warn",
       "effecttsgo/unsafe-effect-type-assertion": "warn",
       // Raised from the preset's `warn` so a new site fails the gate.

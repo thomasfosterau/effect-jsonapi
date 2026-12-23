@@ -60,10 +60,16 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
-import { AnyMeta, CollectionDocument, DataDocument, ResourceLinks } from "./Document.js";
+import {
+  AnyMeta,
+  CollectionDocument,
+  DataDocument,
+  ResourceLinks,
+  type NoMembers,
+} from "./Document.js";
 import type * as Extension from "./Extension.js";
 import * as Filter from "./Filter.js";
-import { resolveOperators } from "./internal/operators.js";
+import { isOneOf, resolveOperators } from "./internal/operators.js";
 import { refusingClientId } from "./internal/refusedClientId.js";
 import {
   serviceFree,
@@ -272,8 +278,8 @@ export const Ref = <Res extends Any>(resource: Res | (() => Res)): Ref<Res> => {
   const thunk: () => Res =
     P.isFunction(resource) && !("type" in resource) ? resource : () => resource;
   return Schema.Union([
-    Schema.suspend(() => thunk().identifier as Res["identifier"]),
-    Schema.suspend(() => LocalIdentifier(thunk().type) as LocalIdentifier<Res["type"]>),
+    Schema.suspend((): Res["identifier"] => thunk().identifier),
+    Schema.suspend((): LocalIdentifier<Res["type"]> => LocalIdentifier(thunk().type)),
   ]);
 };
 
@@ -1575,7 +1581,7 @@ export interface DefaultIncluded<Rels extends Relationships> extends Schema.Unio
 export interface Resource<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
-  Rels extends Relationships = Record<never, never>,
+  Rels extends Relationships = NoMembers,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
   // Any policy unless given: a definition of unknown policy is any of them.
@@ -1740,7 +1746,7 @@ export interface Resource<
 export type Parameter<
   Type extends string,
   Attributes extends Schema.Struct.Fields,
-  Rels extends Relationships = Record<never, never>,
+  Rels extends Relationships = NoMembers,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
   ClientId extends false | ClientIdPresence = false | ClientIdPresence,
@@ -3092,7 +3098,7 @@ const attributeSchemaOf = (field: Schema.Top): Schema.Top => {
 // one of its custom operators, and a literal that is absent or a schema.
 const isFilterAnnotation = (u: unknown): u is Filter.Annotation => {
   if (!P.isObject(u)) return false;
-  const { operators, literal, custom = [] } = u as Partial<Filter.Annotation>;
+  const { operators, literal, custom = [] } = u;
   return (
     Array.isArray(operators) &&
     Arr.isReadonlyArrayNonEmpty(operators) &&
@@ -3132,8 +3138,7 @@ const sortableKeys = (type: string, fields: Schema.Struct.Fields): ReadonlyArray
 // declaration throws) and shared by the accessor; keyed like `filterableCache`.
 const sortableCache = new WeakMap<object, ReadonlyArray<string>>();
 
-const isTextOperator = (operator: string): boolean =>
-  (Filter.textOperators as ReadonlyArray<string>).includes(operator);
+const isTextOperator = isOneOf(Filter.textOperators);
 
 // The runtime shape of one `filterable` entry.
 interface RuntimeFilterable {
@@ -3831,7 +3836,7 @@ export const memberNames = (resource: Schema.Top): R.ReadonlyRecord<string, stri
 export function make<
   const Type extends string,
   const Attributes extends Schema.Struct.Fields,
-  const Rels extends Relationships = Record<never, never>,
+  const Rels extends Relationships = NoMembers,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
   // Not `never`: a context-sensitive function is typed from the default, and
@@ -3855,7 +3860,7 @@ export function make<
      * a name with a relationship (JSON:API 1.1 §Fields): a type error where the
      * keys are known, and a throw when the resource is built.
      */
-    readonly attributes: Attributes & CheckFieldNames<Attributes, Record<never, never>>;
+    readonly attributes: Attributes & CheckFieldNames<Attributes, NoMembers>;
     readonly relationships?: Rels & CheckFieldNames<Rels, Attributes>;
     readonly meta?: Meta;
     /**
@@ -4076,8 +4081,8 @@ export interface AnyJob extends Any {
  */
 export function job<
   const Type extends string,
-  const Attributes extends Schema.Struct.Fields = Record<never, never>,
-  const Rels extends Relationships = Record<never, never>,
+  const Attributes extends Schema.Struct.Fields = NoMembers,
+  const Rels extends Relationships = NoMembers,
   Meta extends Schema.Top = typeof AnyMeta,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
 >(
@@ -4087,7 +4092,7 @@ export function job<
     readonly id?: IdSchema;
     /** The attributes besides `status`, `createdAt` and `finishedAt`. */
     readonly attributes?: Attributes &
-      CheckFieldNames<Attributes, Record<never, never>> & {
+      CheckFieldNames<Attributes, NoMembers> & {
         readonly [K in keyof JobAttributes]?: never;
       };
     readonly relationships?: Rels & CheckFieldNames<Rels, Attributes & JobAttributes>;
@@ -4448,7 +4453,7 @@ function makeNamed(
  * @since 0.15.0
  * @category accessors
  */
-export const annotations = <Res extends Any>(resource: Res): Schema.Annotations.Annotations => ({
+export const annotations = (resource: Any): Schema.Annotations.Annotations => ({
   ...Option.match(Option.fromUndefinedOr(definitions.get(resource)), {
     // A family declares none, and any other schema's are its own.
     onNone: () =>
@@ -4779,8 +4784,8 @@ export function extend<
   const BaseRels extends Relationships,
   BaseMeta extends Schema.Top,
   const Type extends string,
-  const ExtraAttributes extends Schema.Struct.Fields = Record<never, never>,
-  const ExtraRels extends Relationships = Record<never, never>,
+  const ExtraAttributes extends Schema.Struct.Fields = NoMembers,
+  const ExtraRels extends Relationships = NoMembers,
   Meta extends Schema.Top = BaseMeta,
   BaseId extends Schema.Codec<unknown, string> = Id<BaseType>,
   const InheritId extends boolean = false,

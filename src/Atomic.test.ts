@@ -229,8 +229,8 @@ describe("operation schemas", () => {
   it("update operation honours the tri-state attribute semantics (set / unset / leave)", () => {
     const Widget = Resource("widgets", { attributes: { note: Schema.NullOr(Schema.String) } });
     const Op = Atomic.UpdateOperation(Widget);
-    const decode = <A>(attributes: A) =>
-      Schema.decodeUnknownSync(Op)({
+    const decode = (attributes: NonNullable<(typeof Op.Encoded)["data"]["attributes"]>) =>
+      Schema.decodeSync(Op)({
         op: "update",
         data: { type: "widgets", id: "1", attributes },
       });
@@ -582,17 +582,19 @@ describe("operationsFor", () => {
   it("the record's schemas decode their wire forms", () => {
     const operations = Atomic.operationsFor(Article);
 
-    const add = Schema.decodeSync(operations.add)({
+    const add: { readonly op: string } = Schema.decodeSync(operations.add)({
       op: "add",
       data: { type: "articles", attributes: { title: "Hello", body: "" } },
-    }) as { readonly op: string };
+    });
     expect(add.op).toBe("add");
 
-    const linkComments = Schema.decodeSync(operations.relationships.comments.add)({
+    const linkComments: { readonly ref: { readonly relationship: string } } = Schema.decodeSync(
+      operations.relationships.comments.add,
+    )({
       op: "add",
       ref: { type: "articles", id: "1", relationship: "comments" },
       data: [{ type: "comments", id: "5" }],
-    }) as { readonly ref: { readonly relationship: string } };
+    });
     expect(linkComments.ref.relationship).toBe("comments");
   });
 
@@ -782,10 +784,7 @@ describe("per-attribute descriptors in operations", () => {
       op: "add",
       data: { type: "docs", attributes: { title: "Hello", slug: "hello" } },
     });
-    expect((decoded as { data: { attributes: unknown } }).data.attributes).toEqual({
-      title: "Hello",
-      slug: "hello",
-    });
+    expect(decoded).toHaveProperty("data.attributes", { title: "Hello", slug: "hello" });
     type AddAttrs = Atomic.AddOperation<typeof Doc>["Type"]["data"]["attributes"];
     expectTypeOf<AddAttrs>().not.toHaveProperty("createdAt");
     expectTypeOf<AddAttrs>().toHaveProperty("slug");
@@ -921,9 +920,8 @@ describe("optional create attributes in the add operation", () => {
     expectTypeOf<(typeof Add.fields.data.fields.attributes.fields.bio)["Type"]>().toEqualTypeOf<
       Schema.optional<Schema.String>["Type"]
     >();
-    const decode = <A>(attributes: A) =>
-      Schema.decodeUnknownSync(Add)({ op: "add", data: { type: "profiles", attributes } }).data
-        .attributes;
+    const decode = (attributes: (typeof Add.Encoded)["data"]["attributes"]) =>
+      Schema.decodeSync(Add)({ op: "add", data: { type: "profiles", attributes } }).data.attributes;
     expect(decode({ handle: "h" })).toEqual({ handle: "h" });
     expect(decode({ handle: "h", bio: "b" })).toEqual({ handle: "h", bio: "b" });
     expect(decode({ handle: "h", bio: undefined })).toEqual({ handle: "h", bio: undefined });

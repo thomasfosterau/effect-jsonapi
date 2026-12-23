@@ -1087,8 +1087,10 @@ describe("Resource.updatePayload tri-state semantics", () => {
       note: Schema.NullOr(Schema.String),
     },
   });
-  const decode = <A>(attributes: A) =>
-    Schema.decodeUnknownSync(Widget.updatePayload)({
+  const decode = (
+    attributes: NonNullable<(typeof Widget.updatePayload.Encoded)["data"]["attributes"]>,
+  ) =>
+    Schema.decodeSync(Widget.updatePayload)({
       data: { type: "widgets", id: "1", attributes },
     });
 
@@ -1128,7 +1130,11 @@ describe("Resource.updatePayload tri-state semantics", () => {
   it("a non-nullable attribute accepts undefined (in-process unset) but rejects null", () => {
     const accepted = decode({ name: undefined });
     expect(accepted.data.attributes && "name" in accepted.data.attributes).toBe(true);
-    expect(() => decode({ name: null })).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(Widget.updatePayload)({
+        data: { type: "widgets", id: "1", attributes: { name: null } },
+      }),
+    ).toThrow();
   });
 
   it("types a nullable attribute as value | null | undefined", () => {
@@ -2030,7 +2036,7 @@ describe("Resource.annotate / Resource.annotations", () => {
 
     // The defect: Effect's own `annotate` rebuilds the *schema*, so the members
     // `make` assigned onto it are gone.
-    const bare = Base.annotate({ title: "Widget" }) as Partial<typeof Base>;
+    const bare: Partial<typeof Base> = Base.annotate({ title: "Widget" });
     expect(bare.type).toBeUndefined();
     expect(bare.document).toBeUndefined();
 
@@ -2070,8 +2076,8 @@ describe("Resource.annotate / Resource.annotations", () => {
     // Effect sees them as the schema annotations they are
     expect(Schema.resolveAnnotations(twice)?.["acme/level"]).toBe(2);
     // the bag is a copy: mutating it cannot corrupt the definition
-    const bag = annotations(twice);
-    (bag as Types.Mutable<R.ReadonlyRecord<string, unknown>>)["acme/level"] = 99;
+    const bag: Types.Mutable<R.ReadonlyRecord<string, unknown>> = annotations(twice);
+    bag["acme/level"] = 99;
     expect(annotations(twice)["acme/level"]).toBe(2);
   });
 

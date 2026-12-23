@@ -137,8 +137,8 @@ describe("included", () => {
       }),
     });
     expect(union.members).toEqual([Comment, Person, Company]);
-    Arr.forEach(union.members, (member) => {
-      expect(P.isString((member as { readonly type?: unknown }).type)).toBe(true);
+    Arr.forEach(union.members, (member: { readonly type?: unknown }) => {
+      expect(P.isString(member.type)).toBe(true);
     });
   });
 });
@@ -328,7 +328,8 @@ describe("the advertised parameter", () => {
 
   it("is absent from a query that declares no include surface", () => {
     const query = Query.schema(Article, { include: false });
-    expect(R.keys((query.from as { readonly fields: object }).fields)).not.toContain("include");
+    const { fields }: { readonly fields: object } = query.from;
+    expect(R.keys({ ...fields })).not.toContain("include");
   });
 
   it("decodes through a whole query schema", () => {

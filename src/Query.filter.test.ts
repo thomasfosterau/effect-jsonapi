@@ -972,11 +972,12 @@ const filterGenerator = (seed: number) => {
     limit: () => int(100),
     author: () => Person.Id.make(String(int(50))),
   };
-  const fieldNames = R.keys(literal) as ReadonlyArray<FilterableKeys<typeof Article>>;
+  const fieldNames: ReadonlyArray<FilterableKeys<typeof Article>> = R.keys(literal);
 
   const condition = (): Filter.Node => {
     const field = pick(fieldNames);
-    const op = pick(fields[field].operators as ReadonlyArray<string>);
+    const operators: ReadonlyArray<string> = fields[field].operators;
+    const op = pick(operators);
     const values = (): [unknown, ...Array<unknown>] => [
       literal[field](),
       ...Array.from({ length: int(4) }, literal[field]),
@@ -1089,9 +1090,8 @@ describe("Query.canonical with filter: true", () => {
     filter: true,
   });
   type Decoded = typeof query.Type;
-  const decodeQuery = Schema.decodeUnknownSync(query) as (
-    input: R.ReadonlyRecord<string, unknown>,
-  ) => Decoded;
+  const decodeQuery: (input: R.ReadonlyRecord<string, unknown>) => Decoded =
+    Schema.decodeUnknownSync(query);
   const canonical = Query.canonical(query);
   const parse = (s: string): Record<string, string> => R.fromEntries(new URLSearchParams(s));
 

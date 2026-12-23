@@ -657,12 +657,12 @@ describe("Handlers.resolveIncluded — unresolvable references", () => {
       // A loader that over-fetches must not widen `included`: an unreferenced
       // resource there is exactly what `buildIncluded` rejects.
       const targets = {
-        people: (() =>
+        people: () =>
           Effect.succeed([
             { type: "people", id: "9" },
             { type: "people", id: "404" },
-          ])) as Handlers.IncludeTarget,
-      };
+          ]),
+      } satisfies Handlers.IncludeTargets;
       const included = yield* resolveSome(article1, ["author"], targets);
       expect(ids(included)).toEqual(["people:9"]);
       expect(() => Handlers.data(article1, { included })).not.toThrow();
@@ -672,8 +672,8 @@ describe("Handlers.resolveIncluded — unresolvable references", () => {
   it.effect("ignores a row whose type is not the one asked for", () =>
     Effect.gen(function* () {
       const targets = {
-        people: (() => Effect.succeed([{ type: "tags", id: "9" }])) as Handlers.IncludeTarget,
-      };
+        people: () => Effect.succeed([{ type: "tags", id: "9" }]),
+      } satisfies Handlers.IncludeTargets;
       expect(yield* resolveSome(article1, ["author"], targets)).toEqual([]);
     }),
   );
@@ -683,14 +683,12 @@ describe("Handlers.resolveIncluded — loader faults", () => {
   class Unavailable {
     readonly _tag = "Unavailable";
   }
+  const unavailable: Handlers.IncludeTarget<Handlers.ResourceValue, Unavailable> = () =>
+    Effect.fail(new Unavailable());
 
   it("fails the effect when a loader fails", async () => {
     const targets = {
-      people: ((): Effect.Effect<ReadonlyArray<Handlers.ResourceValue>, Unavailable> =>
-        Effect.fail(new Unavailable())) as Handlers.IncludeTarget<
-        Handlers.ResourceValue,
-        Unavailable
-      >,
+      people: unavailable,
     };
     const exit = await Effect.runPromiseExit(resolveSome(article1, ["author"], targets));
     expect(exit._tag).toBe("Failure");
@@ -700,11 +698,7 @@ describe("Handlers.resolveIncluded — loader faults", () => {
     const db = store(graph);
     const targets = {
       comments: db.target("comments"),
-      people: ((): Effect.Effect<ReadonlyArray<Handlers.ResourceValue>, Unavailable> =>
-        Effect.fail(new Unavailable())) as Handlers.IncludeTarget<
-        Handlers.ResourceValue,
-        Unavailable
-      >,
+      people: unavailable,
     };
     const exit = await Effect.runPromiseExit(resolveSome(article1, ["comments.author"], targets));
     expect(exit._tag).toBe("Failure");

@@ -62,7 +62,7 @@ import * as Schema from "effect/Schema";
 import * as Duration from "effect/Duration";
 import { HttpApiSchema } from "effect/http-api";
 import type { HttpApi, HttpApiGroup } from "effect/http-api";
-import type { JsonApiObject } from "./Document.js";
+import type { JsonApiObject, NoMembers } from "./Document.js";
 import {
   LinkRoutes,
   relationshipRelated,
@@ -309,7 +309,7 @@ type SelectedAttributes<A, Keys> = [Keys] extends [never]
   ? A
   : [Keys] extends [ReadonlyArray<string>]
     ? [Keys[number]] extends [never]
-      ? Record<never, never>
+      ? NoMembers
       : number extends Keys["length"]
         ? Simplify<Partial<Pick<A, Extract<keyof A, Keys[number]>>>>
         : Simplify<Pick<A, Extract<keyof A, Keys[number]>>>
@@ -711,7 +711,7 @@ export const compose = <A extends TransformLambda, B extends TransformLambda>(
   second: ResourceTransform<B>,
 ): ResourceTransform<ComposeLambda<A, B>> =>
   projecting(
-    (resource: ResourceValue) => second(transformedResource(first(resource))),
+    (resource: ResourceValue) => second(transformedResource(first, resource)),
     bothProjections(projectionOf(first), projectionOf(second)),
   );
 
@@ -771,11 +771,15 @@ const memoise = <F extends TransformLambda>(
   }, projectionOf(onResource));
 };
 
-// A transform's result as the resource object the documents place it as.
+// A resource through a transform, as the resource object the documents place.
 // `TransformLambda` leaves its `Out` open, so a transform that drops `type` or
 // `id` is a programming error, reported here rather than as a malformed
 // document.
-const transformedResource = <A>(value: A): ResourceValue => {
+const transformedResource = (
+  onResource: ResourceTransform<TransformLambda>,
+  resource: ResourceValue,
+): ResourceValue => {
+  const value = onResource(resource);
   if (isResourceObject(value)) return value;
   throw declarationError(
     "Handlers: an `onResource` transform returned a value without a string `type` and `id`",
@@ -796,7 +800,7 @@ const mapResources = <F extends TransformLambda>(
 ): ReadonlyArray<ResourceValue> =>
   onResource === undefined
     ? resources
-    : resources.map((resource) => transformedResource(onResource(resource)));
+    : resources.map((resource) => transformedResource(onResource, resource));
 
 /**
  * Deduplicates included resources by `(type, id)`, applies the per-resource
@@ -1440,8 +1444,8 @@ export type DocumentValue<
     readonly data: Data;
     readonly included?: ReadonlyArray<Included>;
     readonly links?: LinksValue;
-  } & ([M] extends [never] ? Record<never, never> : { readonly meta?: M }) &
-    ([J] extends [never] ? Record<never, never> : { readonly jsonapi: J })
+  } & ([M] extends [never] ? NoMembers : { readonly meta?: M }) &
+    ([J] extends [never] ? NoMembers : { readonly jsonapi: J })
 >;
 
 // The primary `data` of a document with the transform applied. `data(null)`
@@ -1704,7 +1708,7 @@ export function data(
       ? null
       : onResource === undefined
         ? resource
-        : transformedResource(onResource(resource));
+        : transformedResource(onResource, resource);
   return build(
     primary,
     primary === null ? [] : [primary],
@@ -2467,8 +2471,8 @@ type LinkageDocumentValue<
   { readonly data: Data; readonly links?: LinksValue } & ([Included] extends [never]
     ? unknown
     : { readonly included?: ReadonlyArray<Included> }) &
-    ([M] extends [never] ? Record<never, never> : { readonly meta?: M }) &
-    ([J] extends [never] ? Record<never, never> : { readonly jsonapi: J })
+    ([M] extends [never] ? NoMembers : { readonly meta?: M }) &
+    ([J] extends [never] ? NoMembers : { readonly jsonapi: J })
 >;
 
 // A transform applies to the *identifiers* a linkage document carries, one by
@@ -2501,7 +2505,7 @@ const applyToLinkage = (
   onResource === undefined || data === null
     ? data
     : isIdentifier(data)
-      ? transformedResource(onResource(data))
+      ? transformedResource(onResource, data)
       : mapResources(data, onResource);
 
 /**

@@ -113,6 +113,7 @@ import { attributeKeys, countableKeys, fieldKeys, filterable } from "./Resource.
 import { declarationError } from "./internal/errors.js";
 import type { FieldsOf as PageFieldsOf, PageOption } from "./internal/pagination.js";
 import { capOf, fieldsOf, MAX_SIZE } from "./internal/pagination.js";
+import type { NoMembers } from "./Document.js";
 
 // ---------------------------------------------------------------------------
 // Pagination strategies
@@ -269,7 +270,7 @@ const sizeLeaf = (
       ),
   });
 
-function offsetPage<const O extends OffsetPageOptions = Record<never, never>>(
+function offsetPage<const O extends OffsetPageOptions = NoMembers>(
   options?: O,
 ): OffsetPageFields<O>;
 // Erased: each leaf is wrapped as `OffsetPageFields` reads from the options.
@@ -290,7 +291,7 @@ function offsetPage(options?: OffsetPageOptions): PageFields<"offset" | "limit">
   };
 }
 
-function numberPage<const O extends NumberPageOptions = Record<never, never>>(
+function numberPage<const O extends NumberPageOptions = NoMembers>(
   options?: O,
 ): NumberPageFields<O>;
 // Erased: each leaf is wrapped as `NumberPageFields` reads from the options.
@@ -461,7 +462,7 @@ type BracketedBase<S> =
       : never;
 
 // The rename mapping a (possibly already-bracketed) schema carries so far.
-type BracketedMapping<S> = S extends BracketedKeys<infer _B, infer M> ? M : Record<never, never>;
+type BracketedMapping<S> = S extends BracketedKeys<infer _B, infer M> ? M : NoMembers;
 
 // The mapping one `bracketKeys(prefix, keys)` call itself contributes.
 type PrefixMapping<Prefix extends string, Keys extends ReadonlyArray<PropertyKey>> = {
@@ -938,9 +939,7 @@ export type FlatList<
   Filters extends ReadonlyArray<string>,
   IncludeField extends boolean,
 > = BracketedKeys<
-  Schema.Struct<
-    S["fields"] & (IncludeField extends false ? Record<never, never> : typeof includeListField)
-  >,
+  Schema.Struct<S["fields"] & (IncludeField extends false ? NoMembers : typeof includeListField)>,
   { readonly offset: "page[offset]"; readonly limit: "page[limit]" } & {
     readonly [K in Filters[number]]: `filter[${K}]`;
   }
@@ -1570,7 +1569,7 @@ export function Filter<Res extends Any>(
 export function Filter(resource: Any, options?: { readonly dialect?: Dialect }): Schema.Top {
   const dialect = options?.dialect ?? bracket;
   const names = naming([resource]);
-  const fields = wireFields(filterable(resource) as FieldCodecs, names.toWire);
+  const fields = wireFields(filterable(resource), names.toWire);
   const from = Schema.Record(Schema.String, FilterWireValue);
   return from.pipe(
     Schema.decodeTo(
@@ -1828,7 +1827,7 @@ export type FieldsetTypesOf<Res extends Any, O extends Options<Res>> = [O["field
 // relationships) of every definition sharing that wire type; no
 // member when `Types` is empty.
 type NestedFieldsets<Res extends Any, I, Types extends string> = [Types] extends [never]
-  ? Record<never, never>
+  ? NoMembers
   : {
       readonly fields: Schema.optionalKey<
         Schema.Struct<{
@@ -1852,10 +1851,10 @@ type FilterOf<O extends { readonly filter?: unknown }> = [O["filter"]] extends [
     : O["filter"];
 // A query's implementation-specific `parameters`, none when omitted.
 type ParametersOf<O extends { readonly parameters?: unknown }> = [O["parameters"]] extends [never]
-  ? Record<never, never>
+  ? NoMembers
   : O["parameters"] extends Schema.Struct.Fields
     ? O["parameters"]
-    : Record<never, never>;
+    : NoMembers;
 
 // The relationships a query's `withCount` admits.
 type CountNames<Res extends Any, W> =
@@ -1888,21 +1887,21 @@ type CountParameterOf<O extends { readonly withCount?: unknown }> = [O["withCoun
 export type NestedFields<Res extends Any, O extends Options<Res>> = Types.Simplify<
   (IncludeEnabled<O["include"]> extends true
     ? { readonly include: Schema.optionalKey<Include<Res, IncludePathsOf<Res, O["include"]>>> }
-    : Record<never, never>) &
+    : NoMembers) &
     NestedFieldsets<Res, O["include"], FieldsetTypesOf<Res, O>> &
     (O["sort"] extends true
       ? { readonly sort: Schema.optionalKey<Sort<AttributeKeys<Res>>> }
       : O["sort"] extends ReadonlyArray<string>
         ? { readonly sort: Schema.optionalKey<Sort<O["sort"][number]>> }
-        : Record<never, never>) &
+        : NoMembers) &
     (PageOf<O> extends Schema.Struct.Fields
       ? { readonly page: Schema.optionalKey<Schema.Struct<PageOf<O>>> }
-      : Record<never, never>) &
+      : NoMembers) &
     ([FilterOf<O>] extends [true]
       ? { readonly filter: Schema.optionalKey<FilterAstSchema<Res>> }
       : FilterOf<O> extends Schema.Struct.Fields
         ? { readonly filter: Schema.optionalKey<Schema.Struct<FilterOf<O>>> }
-        : Record<never, never>) & {
+        : NoMembers) & {
       readonly [Name in CountParameterOf<O>]: Schema.optionalKey<
         WithCount<CountNames<Res, O["withCount"]>>
       >;
@@ -1921,20 +1920,20 @@ export type NestedFields<Res extends Any, O extends Options<Res>> = Types.Simpli
 export type FlatFields<Res extends Any, O extends Options<Res>> = Types.Simplify<
   (IncludeEnabled<O["include"]> extends true
     ? { readonly include: Schema.optionalKey<Repeatable> }
-    : Record<never, never>) & {
+    : NoMembers) & {
     readonly [
       TypeName in FieldsetTypesOf<Res, O> as `fields[${TypeName}]`
     ]: Schema.optionalKey<Repeatable>;
   } & (O["sort"] extends true | ReadonlyArray<string>
       ? { readonly sort: Schema.optionalKey<Repeatable> }
-      : Record<never, never>) &
+      : NoMembers) &
     (PageOf<O> extends Schema.Struct.Fields
       ? {
           readonly [
             K in keyof PageOf<O> & string as `page[${K}]`
           ]: Schema.optionalKey<Schema.String>;
         }
-      : Record<never, never>) &
+      : NoMembers) &
     ([FilterOf<O>] extends [true]
       ? { readonly filter: Schema.optionalKey<FilterWireValueSchema> }
       : FilterOf<O> extends Schema.Struct.Fields
@@ -1943,7 +1942,7 @@ export type FlatFields<Res extends Any, O extends Options<Res>> = Types.Simplify
               K in keyof FilterOf<O> & string as `filter[${K}]`
             ]: Schema.optionalKey<Schema.String>;
           }
-        : Record<never, never>) & {
+        : NoMembers) & {
       readonly [Name in CountParameterOf<O>]: Schema.optionalKey<Repeatable>;
     } & {
       readonly [K in keyof ParametersOf<O> & string]: Schema.optionalKey<Schema.String>;
@@ -2174,10 +2173,8 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
     options.sort === true ||
     (Array.isArray(options.sort) && Arr.isReadonlyArrayNonEmpty(options.sort))
   ) {
-    const sortable =
-      options.sort === true
-        ? Arr.dedupe(resources.flatMap((r) => attributeKeys(r)))
-        : (options.sort as ReadonlyArray<string>);
+    const sortable: ReadonlyArray<string> =
+      options.sort === true ? Arr.dedupe(resources.flatMap((r) => attributeKeys(r))) : options.sort;
     nestedFields.sort = Schema.optionalKey(repeatable(SortCodec(sortable, wireNamer(resources))));
     flatFields.sort = Schema.optionalKey(Repeatable);
   }
@@ -2204,7 +2201,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
     const only = resources[0];
     if (only === undefined)
       throw declarationError("Query.schema: `filter: true` needs exactly one resource");
-    const declared = wireFields(filterable(only) as FieldCodecs, filterNames.toWire);
+    const declared = wireFields(filterable(only), filterNames.toWire);
     filterFields = Option.some(declared);
     // The grammar's filterable fields ride on the decoded tree's schema as
     // the `filter` vocabulary, so `Middleware`'s support check treats

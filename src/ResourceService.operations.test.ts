@@ -22,6 +22,7 @@ import * as Relationship from "./Relationship.js";
 import { platformLayer } from "./Registry.js";
 import { make as Resource } from "./Resource.js";
 import * as ResourceService from "./ResourceService.js";
+import type { NoMembers } from "./Document.js";
 
 const Tag = Resource("tags", { attributes: { name: Schema.String } });
 const Article = Resource("articles", {
@@ -64,9 +65,7 @@ class Tags extends Context.Service<
 const tag = (id: string) => Tag.make({ id: Tag.Id.make(id), attributes: { name: id } });
 
 interface Options {
-  readonly transaction?: ResourceService.OperationsLayerOptions<
-    Record<never, never>
-  >["transaction"];
+  readonly transaction?: ResourceService.OperationsLayerOptions<NoMembers>["transaction"];
   readonly missingTarget?: boolean;
   // Replaces the articles service's `delete`.
   readonly remove?: (id: string) => Effect.Effect<void, Locked>;

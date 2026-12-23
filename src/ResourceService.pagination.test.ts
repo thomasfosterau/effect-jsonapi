@@ -48,9 +48,9 @@ const isOffsetPage = Schema.is(
   Schema.Struct({ offset: Schema.Finite, limit: Schema.Option(Schema.Finite) }),
 );
 
-const cursorPage = <A extends { readonly id: string }, Page>(
+const cursorPage = <A extends { readonly id: string }>(
   items: ReadonlyArray<A>,
-  page: Page,
+  page: ResourceService.ListQuery["pagination"],
 ) => {
   assert(isCursorPage(page), "the cursor group pages by cursor");
   const { after, size } = page;

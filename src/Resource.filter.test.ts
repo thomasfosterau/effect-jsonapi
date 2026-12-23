@@ -22,6 +22,7 @@ import {
 } from "./Resource.js";
 import type { Filterable, FilterableKeys, FilterOperators, SortableKeys } from "./Resource.js";
 import * as Sort from "./Sort.js";
+import type { NoMembers } from "./Document.js";
 
 // An endpoint holds its schemas as `Schema.Top`; `Schema.decodeSync` fails at
 // runtime on one that needs services, so a schema is all there is to check.
@@ -69,7 +70,7 @@ describe("Resource.filterable / Resource.sortable", () => {
     expect(sortable(Plain)).toEqual([]);
     expectTypeOf<FilterableKeys<typeof Plain>>().toEqualTypeOf<never>();
     expectTypeOf<SortableKeys<typeof Plain>>().toEqualTypeOf<never>();
-    expectTypeOf(filterable(Plain)).toEqualTypeOf<Record<never, never>>();
+    expectTypeOf(filterable(Plain)).toEqualTypeOf<NoMembers>();
     expectTypeOf(sortable(Plain)).toEqualTypeOf<ReadonlyArray<never>>();
   });
 
@@ -402,14 +403,14 @@ describe("Resource.filterable / Resource.sortable", () => {
     });
     const declared = filterable(res);
     type Declared = typeof declared;
-    const decode = <K extends keyof Declared>(key: K) =>
-      Schema.decodeUnknownSync(declared[key].literal) as (
-        input: string,
-      ) => Declared[K]["literal"]["Type"];
-    const encode = <K extends keyof Declared>(key: K) =>
-      Schema.encodeUnknownSync(declared[key].literal) as (
-        value: Declared[K]["literal"]["Type"],
-      ) => string;
+    const decode = <K extends keyof Declared>(
+      key: K,
+    ): ((input: string) => Declared[K]["literal"]["Type"]) =>
+      Schema.decodeUnknownSync(declared[key].literal);
+    const encode = <K extends keyof Declared>(
+      key: K,
+    ): ((value: Declared[K]["literal"]["Type"]) => string) =>
+      Schema.encodeUnknownSync(declared[key].literal);
 
     it("decodes strings through the attribute schema", () => {
       expect(decode("title")("Hello, world")).toBe("Hello, world");
@@ -873,10 +874,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       it("a Schema.suspend — at runtime; the suspension is opaque to the type level", () => {
         const res = Resource("suspended", { attributes: { n: Schema.suspend(() => declared) } });
         expect(R.keys(filterable(res))).toEqual(["n"]);
-        const entries = filterable(res) as Record<
-          string,
-          { readonly operators: ReadonlyArray<string> }
-        >;
+        const entries: R.ReadonlyRecord<string, { readonly operators: ReadonlyArray<string> }> =
+          filterable(res);
         expect(entries.n?.operators).toEqual(["eq", "gte"]);
         expect(sortable(res)).toEqual(["n"]);
         expectTypeOf<FilterableKeys<typeof res>>().toEqualTypeOf<never>();
@@ -953,13 +952,13 @@ describe("Resource.filterable / Resource.sortable", () => {
         expect(annotationsOf(s)).toEqual({ filter: undefined, sort: undefined });
         const res = Resource("checked-after", { attributes: { price: s } });
         expect(keysOf(res)).toEqual({ filterable: ["price"], sortable: ["price"] });
-        const entries = filterable(res) as Record<
+        const entries: R.ReadonlyRecord<
           string,
           {
             readonly operators: ReadonlyArray<string>;
             readonly literal: Schema.Codec<unknown, string>;
           }
-        >;
+        > = filterable(res);
         expect(entries.price?.operators).toEqual(["eq", "gt"]);
         // the new check applies to the literal too
         expect(() => Schema.decodeSync(entries.price?.literal ?? Schema.Never)("-1")).toThrow();
@@ -1095,24 +1094,22 @@ describe("Resource.filterable / Resource.sortable", () => {
     it("refuses the sugar on a schema already declared, rather than overriding it", () => {
       const filterDeclared = Schema.Finite.pipe(Filter.able(["eq"]));
       const sortDeclared = Schema.Finite.pipe(Sort.able());
+      const widened = (schema: Schema.Top): Schema.Top => schema;
       // a compile error at the `schema` argument (test/rejected-calls.types.ts),
       // and a definition-time throw, reached here through a widened schema
-      // SAFETY: widened on purpose, to reach the definition-time check.
-      expect(() => attribute(filterDeclared as Schema.Top, { filter: ["gt"] })).toThrow(
+      expect(() => attribute(widened(filterDeclared), { filter: ["gt"] })).toThrow(
         /Resource\.attribute: the schema is already Filter\.able/,
       );
-      // SAFETY: widened on purpose, to reach the definition-time check.
-      expect(() => attribute(sortDeclared as Schema.Top, { sort: true })).toThrow(
+      expect(() => attribute(widened(sortDeclared), { sort: true })).toThrow(
         /Resource\.attribute: the schema is already Sort\.able/,
       );
-      // SAFETY: widened on purpose, to reach the definition-time check.
-      expect(() => readOnlyAttribute(filterDeclared as Schema.Top, { filter: true })).toThrow(
+      expect(() => readOnlyAttribute(widened(filterDeclared), { filter: true })).toThrow(
         /already Filter\.able/,
       );
       // through a NullOr wrapper too
-      expect(() =>
-        attribute(Schema.NullOr(filterDeclared) as Schema.Top, { filter: true }),
-      ).toThrow(/already Filter\.able/);
+      expect(() => attribute(widened(Schema.NullOr(filterDeclared)), { filter: true })).toThrow(
+        /already Filter\.able/,
+      );
       // the other option is still fine on a declared schema, and so is a descriptor without either
       expect(
         sortable(

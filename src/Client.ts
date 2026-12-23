@@ -847,7 +847,7 @@ class MissingDocumentValidator extends Schema.TaggedError<
  * @since 0.33.0
  * @category utils
  */
-export const ifMatch = <Document extends object>(document: Document | void) => {
+export const ifMatch = (document: WeakKey | void) => {
   const etag = P.isObjectKeyword(document) ? documentValidators.get(document) : undefined;
   if (etag === undefined) {
     throw new MissingDocumentValidator({
@@ -1822,16 +1822,7 @@ export const pages = <Query extends Schema.Top, Doc extends PagedDocument, E, R>
     Effect.flatMap(request(current), (document) =>
       Option.match(nextHref(document), {
         onNone: () => Effect.succeed([[document], Option.none<Query["Type"]>()] as const),
-        onSome: (href) =>
-          Effect.map(
-            // SAFETY: `schema` is the endpoint's query schema, whose decoded type is `Query["Type"]`.
-            decodeNext(href) as Effect.Effect<
-              Option.Option<Query["Type"]>,
-              Schema.SchemaError,
-              Query["DecodingServices"]
-            >,
-            (next) => [[document], next] as const,
-          ),
+        onSome: (href) => Effect.map(decodeNext(href), (next) => [[document], next] as const),
       }),
     ),
   );
@@ -1918,11 +1909,9 @@ export function stripUndefined(
  * @category constructors
  */
 export const decodeInput =
-  <S extends Schema.Codec<unknown, unknown, unknown, unknown>>(schema: S) =>
-  (
-    input: LooseInput<S["Encoded"]>,
-  ): Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]> =>
-    Schema.decodeEffect(schema)(stripUndefined(input as object));
+  <A, I, R>(schema: Schema.Codec<A, I, R, unknown>) =>
+  (input: LooseInput<I>): Effect.Effect<A, Schema.SchemaError, R> =>
+    Schema.decodeUnknownEffect(schema)(stripUndefined<object>(input));
 
 // ---------------------------------------------------------------------------
 // Hydrating `included`

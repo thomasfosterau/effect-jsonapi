@@ -18,6 +18,7 @@ import * as Endpoint from "../Endpoint.js";
 import * as Group from "../Group.js";
 import * as Resource from "../Resource.js";
 import { sparseMember, sparseResource } from "./sparse.js";
+import type { NoMembers } from "../Document.js";
 
 const subtitle = Schema.optionalKey(Schema.String);
 const Article = Resource.make("articles", {
@@ -87,7 +88,7 @@ describe("sparseMember", () => {
   interface Bare {
     readonly type: string;
     readonly id: string;
-    readonly attributes: Readonly<Record<never, never>>;
+    readonly attributes: NoMembers;
   }
   const decodes = (schema: Schema.Top, object: Bare): boolean =>
     Schema.is(Schema.toType(schema))(object);

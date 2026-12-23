@@ -532,7 +532,10 @@ function viewerOf(config: {
 }
 
 /** A numeric member of a decoded list query (its page window), when it has one. */
-const numberMember = <Q>(query: Q, key: "limit" | "offset"): Option.Option<number> => {
+const numberMember = (
+  query: ListQuery<unknown>["Type"],
+  key: "limit" | "offset",
+): Option.Option<number> => {
   const value = P.hasProperty(query, key) ? query[key] : undefined;
   return P.isNumber(value) ? Option.some(value) : Option.none();
 };
@@ -774,7 +777,7 @@ export const make = <
 > => {
   const { ops, segment, cache, capabilities, capabilitiesOnIncluded } = config;
   const viewer = viewerOf(config);
-  const transact = (config.transact ?? identityTransact) as Transact<Tx, ET, RT>;
+  const transact: Transact<Tx, ET, RT> = config.transact ?? identityTransact;
   const hidden = config.hiddenWrite;
   const evict = (id: TId) => (cache === undefined ? Effect.void : cache.delete(id));
 

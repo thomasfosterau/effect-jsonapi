@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
@@ -51,6 +52,7 @@ import {
   type ConditionalRequests,
   resolve as resolvePolicy,
 } from "./JsonApiConfig.js";
+import type { NoMembers } from "./Document.js";
 
 // ---------------------------------------------------------------------------
 // The contract
@@ -408,8 +410,8 @@ export interface HandlersOption<Group extends HttpApiGroup.Constraint, Return> {
  * @since 0.24.0
  * @category constructors
  */
-export function includeTarget<A extends Handlers.ResourceValue, Id extends string, E, R>(service: {
-  readonly find: (id: Id, query: ReadQuery) => Effect.Effect<A, E, R>;
+export function includeTarget<A extends Handlers.ResourceValue, E, R>(service: {
+  readonly find: { find(id: string, query: ReadQuery): Effect.Effect<A, E, R> }["find"];
   readonly findMany?: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<A>, E, R>;
 }): Handlers.IncludeTarget<A, E, R>;
 // Erased over the id's brand: the include walk hands a loader the ids its own
@@ -1083,9 +1085,9 @@ const caller =
     );
 
 // Fails with `missingTarget` for the first identifier no target loads.
-const missingChecked = <NE>(
+const missingChecked = (
   targets: Handlers.IncludeTargets,
-  missingTarget: Option.Option<(identifier: Identifier, pointer: string) => NE>,
+  missingTarget: Option.Option<NonNullable<Wiring["options"]["missingTarget"]>>,
   pointed: ReadonlyArray<Pointed>,
 ): Erased<void> =>
   Option.match(missingTarget, {
@@ -1338,7 +1340,7 @@ const relationshipHandler = (
           const members =
             tag === "related" || includeNames(request)
               ? loadAll(identifiersOf(linkage), targets)
-              : Effect.succeed([] as ReadonlyArray<Value>);
+              : Effect.succeed(Arr.empty<Value>());
           return Effect.map(members, (items) => ({
             linkage,
             items,
@@ -1608,7 +1610,7 @@ export function layer<
   Res extends Definition,
   E extends GroupError<Groups, Id>,
   R,
-  const Targets extends Handlers.IncludeTargets = Record<never, never>,
+  const Targets extends Handlers.IncludeTargets = NoMembers,
   NE extends GroupError<Groups, Id> = never,
   LE = never,
   LR = never,
@@ -2352,7 +2354,7 @@ const operationsHandler = (
         Option.flatMap(R.get(services, type), (service) => Option.fromUndefinedOr(service[key])),
         {
           onNone: () => Option.none<NonNullable<ErasedService[K]>>(),
-          onSome: (member) => Option.some(member as NonNullable<ErasedService[K]>),
+          onSome: (member: NonNullable<ErasedService[K]>) => Option.some(member),
         },
       );
 
@@ -2360,40 +2362,47 @@ const operationsHandler = (
       const ref = operation.ref;
       if (ref?.relationship !== undefined) {
         const relationship = ref.relationship;
-        const key = (
-          {
-            update: "setRelationship",
-            add: "addToRelationship",
-            remove: "removeFromRelationship",
-          } as const
-        )[operation.op];
-        return Option.match(call(ref.type, key), {
-          onNone: () => missing(index, key, ref.type),
-          onSome: (member) =>
-            Effect.gen(function* () {
-              const id = yield* idOf(index, ref);
-              const linkage = yield* linkageOf(index, operation.data);
-              // Removing a member already absent succeeds (§Updating To-Many
-              // Relationships), so only what is linked is checked.
-              if (key !== "removeFromRelationship") {
-                yield* check(pointedLinkage(linkage, `${Atomic.operationPointer(index)}/data`));
-              }
-              if (key === "setRelationship") {
-                yield* (member as NonNullable<ErasedService["setRelationship"]>)(
-                  id,
-                  relationship,
-                  linkage,
-                );
-              } else {
-                yield* (member as NonNullable<ErasedService["addToRelationship"]>)(
-                  id,
-                  relationship,
-                  identifiersOf(linkage),
-                );
-              }
-              return Atomic.emptyResult;
-            }),
-        });
+        const write = <
+          K extends "setRelationship" | "addToRelationship" | "removeFromRelationship",
+        >(
+          key: K,
+          run: (
+            member: NonNullable<ErasedService[K]>,
+            id: string,
+            linkage: Handlers.LinkageValue,
+          ) => Erased<void>,
+        ) =>
+          Option.match(call(ref.type, key), {
+            onNone: () => missing(index, key, ref.type),
+            onSome: (member) =>
+              Effect.gen(function* () {
+                const id = yield* idOf(index, ref);
+                const linkage = yield* linkageOf(index, operation.data);
+                // Removing a member already absent succeeds (§Updating To-Many
+                // Relationships), so only what is linked is checked.
+                if (key !== "removeFromRelationship") {
+                  yield* check(pointedLinkage(linkage, `${Atomic.operationPointer(index)}/data`));
+                }
+                yield* run(member, id, linkage);
+                return Atomic.emptyResult;
+              }),
+          });
+        return Match.value(operation.op).pipe(
+          Match.when("update", () =>
+            write("setRelationship", (set, id, linkage) => set(id, relationship, linkage)),
+          ),
+          Match.when("add", () =>
+            write("addToRelationship", (add, id, linkage) =>
+              add(id, relationship, identifiersOf(linkage)),
+            ),
+          ),
+          Match.when("remove", () =>
+            write("removeFromRelationship", (remove, id, linkage) =>
+              remove(id, relationship, identifiersOf(linkage)),
+            ),
+          ),
+          Match.exhaustive,
+        );
       }
       if (operation.op === "remove") {
         const target = ref ?? { type: "" };
@@ -2555,7 +2564,7 @@ export function operationsLayer<
   Groups extends HttpApiGroup.Constraint,
   const Id extends HttpApiGroup.Identifier<Groups>,
   const W extends ReadonlyArray<Writes<GroupError<Groups, Id>, unknown, unknown>>,
-  const Targets extends Handlers.IncludeTargets = Record<never, never>,
+  const Targets extends Handlers.IncludeTargets = NoMembers,
   NE extends GroupError<Groups, Id> = never,
   TE extends GroupError<Groups, Id> = never,
   TR = never,
@@ -2621,8 +2630,8 @@ const servedOperations = (
   const all: { readonly [endpoint: string]: (request: ErasedRequest) => Erased } = R.fromEntries(
     Arr.map(endpoints, (endpoint) => [
       endpoint.identifier,
-      // SAFETY: the router hands the handler the request its endpoint decoded.
-      operationsHandler(endpoint, services, targets, options) as (request: ErasedRequest) => Erased,
+      // The router hands the handler the request its endpoint decoded.
+      operationsHandler(endpoint, services, targets, options),
     ]),
   );
   return HttpApiBuilder.group(api, group, (builder) => builder.handleAll(all));

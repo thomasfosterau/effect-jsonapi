@@ -192,13 +192,19 @@ const isCursorPage = (page: unknown): page is CursorPage =>
 const text = (cell: Schema.Json): string =>
   P.isString(cell) ? cell : P.isNumber(cell) ? cell.toString() : render(cell);
 
+// The `type` a relationship links to.
+const typeOf = (descriptor: Relationship.Descriptor): string => {
+  const { type }: { readonly type: string } = descriptor.ref();
+  return type;
+};
+
 const preservePrecondition = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, PreconditionFailed, R> =>
   Effect.catchIf(
     effect,
-    (error) => error instanceof PreconditionFailed,
-    (error) => Effect.fail(error as PreconditionFailed),
+    (error): error is E & PreconditionFailed => error instanceof PreconditionFailed,
+    (error) => Effect.fail<PreconditionFailed>(error),
     (error) => Effect.die(error),
   );
 
@@ -276,7 +282,7 @@ function planOf(
     })),
     toOne: Arr.map(toOne, ([name, descriptor]) => ({
       name,
-      type: (descriptor.ref() as { readonly type: string }).type,
+      type: typeOf(descriptor),
       column: Option.match(Option.fromUndefinedOr(storage[name]), {
         onSome: (stored) => (isToOne(stored) ? stored.column : name),
         onNone: () =>
@@ -298,7 +304,7 @@ function planOf(
           `SqlService.make: the to-many relationship "${name}" of "${resource.type}" needs a { table, from, to } in \`relationships\``,
         );
       }
-      return { name, type: (descriptor.ref() as { readonly type: string }).type, ...stored.value };
+      return { name, type: typeOf(descriptor), ...stored.value };
     }),
     paginated: Arr.filterMap(relationships, ([name, descriptor]) =>
       descriptor.kind === "paginated"
@@ -575,7 +581,10 @@ const serviceOf = <Res extends ResourceService.Definition, E>(
       ),
     );
 
-  const encodeAttribute = <V>(key: string, value: V) =>
+  const encodeAttribute = (
+    key: string,
+    value: NonNullable<ResourceService.WriteData["attributes"]>[string],
+  ) =>
     Option.match(
       Arr.findFirst(plan.attributes, (attribute) => attribute.key === key),
       {
@@ -1210,7 +1219,7 @@ const condition = (
     });
   // A literal as the column stores it: an attribute's JSON encoding, or a
   // to-one target's id as it is.
-  const literal = <V>(field: string, value: V) =>
+  const literal = (field: string, value: Filter.Compare["value"]) =>
     Option.match(
       Arr.findFirst(plan.attributes, (attribute) => attribute.key === field),
       {
@@ -1252,7 +1261,7 @@ const condition = (
             Effect.map(column(custom.field), (name) => build(sql, name, custom.value)),
         }),
     });
-  const membership = <V>(field: string, values: ReadonlyArray<V>, operator: "IN" | "NOT IN") =>
+  const membership = (field: string, values: Filter.In["values"], operator: "IN" | "NOT IN") =>
     Effect.flatMap(column(field), (name) =>
       Effect.map(
         Effect.forEach(values, (value) => literal(field, value), { concurrency: "unbounded" }),

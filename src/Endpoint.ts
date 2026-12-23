@@ -84,7 +84,14 @@ import * as Schema from "effect/Schema";
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import { PreconditionFailed, PreconditionRequired } from "./ApiError.js";
-import { AnyMeta, CollectionDocument, DataDocument, LinkageDocument, wire } from "./Document.js";
+import {
+  AnyMeta,
+  CollectionDocument,
+  DataDocument,
+  LinkageDocument,
+  wire,
+  type NoMembers,
+} from "./Document.js";
 import type { WireSchema } from "./Document.js";
 import * as FlatQuery from "./FlatQuery.js";
 import * as Idempotency from "./Idempotency.js";
@@ -507,8 +514,7 @@ export type HeadersWith<Idem extends Idempotency.Option, Headers extends Schema.
 ] extends [never]
   ? Idempotency.HeadersFor<Idem>
   : Schema.Struct<
-      Headers &
-        ([Idem] extends [false] ? Record<never, never> : Idempotency.HeadersFor<Idem>["fields"])
+      Headers & ([Idem] extends [false] ? NoMembers : Idempotency.HeadersFor<Idem>["fields"])
     >;
 
 /**
@@ -540,7 +546,7 @@ export type ConditionalFields<
   Headers extends Schema.Struct.Fields,
   Option,
   Fields extends Schema.Struct.Fields,
-> = Headers & ([Option] extends [false] ? Record<never, never> : Fields);
+> = Headers & ([Option] extends [false] ? NoMembers : Fields);
 
 /**
  * The errors a write precondition option adds.
@@ -696,8 +702,8 @@ export interface CommonOptions<
   Name extends string,
   Path extends `/${string}`,
   Errors,
-  Params extends Schema.Struct.Fields = Record<never, never>,
-  Headers extends Schema.Struct.Fields = Record<never, never>,
+  Params extends Schema.Struct.Fields = NoMembers,
+  Headers extends Schema.Struct.Fields = NoMembers,
 > {
   /**
    * The endpoint's identifier within its group, as `HttpApiEndpoint` names
@@ -1305,8 +1311,8 @@ export function get<
     Include,
     Fields
   >,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Conditional extends boolean = false,
   const Completion extends Any | false = false,
 >(
@@ -1619,8 +1625,8 @@ export function list<
     Include,
     Fields
   >,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
@@ -1941,8 +1947,8 @@ export function create<
     Fields
   >,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
   const Async extends AnyJob | false = false,
 >(
@@ -2240,8 +2246,8 @@ export function update<
     Fields
   >,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
   const Preconditions extends PreconditionOption = false,
 >(
@@ -2510,8 +2516,8 @@ function deleteEndpoint<
   const Path extends `/${string}` = `/${Type}/:id`,
   Success extends Responses = HttpApiSchema.NoContent,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
   const Preconditions extends PreconditionOption = false,
 >(
@@ -3149,8 +3155,8 @@ export function polymorphic<
   const Include extends Query.IncludeOption<Members[number]> = false,
   const Fields extends boolean = false,
   DocMeta extends Schema.Top = typeof AnyMeta,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   family: Family<FamilyName, Members, Base>,
   options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
@@ -3322,8 +3328,8 @@ export function polymorphicCreate<
   const Name extends string = "create",
   const Path extends `/${string}` = `/${FamilyName}`,
   DocMeta extends Schema.Top = typeof AnyMeta,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   family: Family<FamilyName, Members, Base>,
   options?: CommonOptions<Name, Path, Errors, Params, Headers> & {
@@ -3792,7 +3798,8 @@ const capitalize = (value: string): string => value.charAt(0).toUpperCase() + va
 // Looks up a relationship descriptor by name; an unknown name is a programmer
 // error (it is also a compile error at the constructor's call site).
 const descriptorFor = (resource: Any, name: string): Relationship.Descriptor => {
-  const descriptor = (resource.relationships as Record<string, Relationship.Descriptor>)[name];
+  const descriptors: R.ReadonlyRecord<string, Relationship.Descriptor> = resource.relationships;
+  const descriptor = descriptors[name];
   if (descriptor === undefined) {
     throw declarationError(`Unknown relationship "${name}" on resource "${resource.type}"`);
   }
@@ -3889,8 +3896,8 @@ export function related<
   const PageFields extends PageOption = never,
   const FilterFields extends Query.FilterOption = never,
   DocMeta extends Schema.Top = typeof AnyMeta,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
@@ -4152,8 +4159,8 @@ export function getRelationship<
     Name
   > = false,
   const Fields extends boolean = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
@@ -4440,8 +4447,8 @@ export function updateRelationship<
     Fields
   >,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
@@ -4629,8 +4636,8 @@ export function addRelationship<
     Fields
   >,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
@@ -4801,8 +4808,8 @@ export function removeRelationship<
   const Path extends `/${string}` = `/${Type}/:id/relationships/${WireNameOf<Rels[Name], Name>}`,
   Success extends Responses = HttpApiSchema.NoContent,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
   const Atomic extends boolean = true,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
@@ -4926,8 +4933,8 @@ export interface ActionOptions<
   Success extends Responses,
   QuerySchema extends Schema.Top,
   Idem extends Idempotency.Option,
-  Params extends Schema.Struct.Fields = Record<never, never>,
-  Headers extends Schema.Struct.Fields = Record<never, never>,
+  Params extends Schema.Struct.Fields = NoMembers,
+  Headers extends Schema.Struct.Fields = NoMembers,
 > extends CommonOptions<never, Path, Errors, Params, Headers> {
   /** The HTTP method. Defaults to `"POST"`. */
   readonly method?: Method;
@@ -5067,8 +5074,8 @@ export function action<
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
@@ -5145,8 +5152,8 @@ export function collectionAction<
   Success extends Responses = DefaultDocument<Type, Attributes, Rels, Meta, IdSchema, Meta>,
   QuerySchema extends Schema.Top = never,
   const Idem extends Idempotency.Option = false,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema>,
   name: Name,
@@ -5212,8 +5219,8 @@ export interface OperationsOptions<
   DocMeta extends Schema.Top,
   Idem extends Idempotency.Option,
   Success extends Responses,
-  Params extends Schema.Struct.Fields = Record<never, never>,
-  Headers extends Schema.Struct.Fields = Record<never, never>,
+  Params extends Schema.Struct.Fields = NoMembers,
+  Headers extends Schema.Struct.Fields = NoMembers,
 > extends CommonOptions<Name, Path, Errors, Params, Headers> {
   /** Override the result document's `meta` schema. */
   readonly meta?: DocMeta;
@@ -5335,8 +5342,8 @@ export function operations<
   const ClientId extends false | ClientIdPresence = never,
   Payload extends Schema.Top = Atomic.RequestDocument<Resources[number], ClientId>,
   Success extends Responses = Atomic.ResultDocument<Resources[number], DocMeta>,
-  const Params extends Schema.Struct.Fields = Record<never, never>,
-  const Headers extends Schema.Struct.Fields = Record<never, never>,
+  const Params extends Schema.Struct.Fields = NoMembers,
+  const Headers extends Schema.Struct.Fields = NoMembers,
 >(
   resources: Resources,
   options?: OperationsOptions<Name, Path, Errors, DocMeta, Idem, Success, Params, Headers> & {
@@ -5866,16 +5873,16 @@ export type RelationshipsOption<Res extends Any> =
 // --- extraction helpers (config objects are captured via `const`) ----------
 
 // The captured config object for CRUD op `Op` (or the empty
-// `Record<never, never>` when absent / boolean).
+// `NoMembers` when absent / boolean).
 type ConfigObject<E, Op extends string> = E extends undefined
-  ? Record<never, never>
+  ? NoMembers
   : Op extends keyof E
     ? NonNullable<E[Op]> extends infer V
       ? V extends boolean
-        ? Record<never, never>
+        ? NoMembers
         : V
-      : Record<never, never>
-    : Record<never, never>;
+      : NoMembers
+    : NoMembers;
 
 // Field `K` of config object `C`, else fallback `F`.
 type FieldOr<C, K extends string, F> = K extends keyof C ? Exclude<C[K], undefined> : F;
@@ -5895,18 +5902,18 @@ type EmitOp<E, Op extends string> = E extends undefined
       : true
     : true;
 
-// The captured config object for relationship `K` (or `Record<never, never>`).
+// The captured config object for relationship `K` (or `NoMembers`).
 type RelConfigObject<RO, K extends string> = RO extends boolean
-  ? Record<never, never>
+  ? NoMembers
   : RO extends undefined
-    ? Record<never, never>
+    ? NoMembers
     : K extends keyof RO
       ? NonNullable<RO[K]> extends infer V
         ? V extends boolean
-          ? Record<never, never>
+          ? NoMembers
           : V
-        : Record<never, never>
-      : Record<never, never>;
+        : NoMembers
+      : NoMembers;
 
 // Whether relationship `K` is emitted.
 type EmitRel<RO, K extends string> = RO extends false
@@ -6350,7 +6357,7 @@ type RelRelationshipFields<RC, GRelFields extends boolean> =
 // constructor's own).
 type RelWriteObject<RC, Op extends string> = Op extends keyof RC
   ? Exclude<RC[Op], undefined>
-  : Record<never, never>;
+  : NoMembers;
 type RelWriteInclude<Res extends Any, K extends string, W> =
   FieldOr<W, "include", false> extends infer I
     ? I extends RelationshipIncludeOption<Res, K>
@@ -6384,8 +6391,8 @@ type GeneratedRelated<
   GFields extends boolean,
   GSort,
   GPage extends PageOption,
-  GParams extends Schema.Struct.Fields = Record<never, never>,
-  GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  GParams extends Schema.Struct.Fields = NoMembers,
+  GHeaders extends Schema.Struct.Fields = NoMembers,
 > =
   Rels[K] extends Relationship.ToMany<Any>
     ? ReturnType<
@@ -6449,8 +6456,8 @@ type GeneratedRelationships<
   GPage extends PageOption,
   GRelInclude = false,
   GRelFields extends boolean = false,
-  GParams extends Schema.Struct.Fields = Record<never, never>,
-  GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  GParams extends Schema.Struct.Fields = NoMembers,
+  GHeaders extends Schema.Struct.Fields = NoMembers,
 > =
   | {
       readonly [K in RelationshipName<Resource<Type, Attributes, Rels, Meta, IdSchema>>]: EmitRel<
@@ -6633,8 +6640,8 @@ export type ResourceEndpoint<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
-  GParams extends Schema.Struct.Fields = Record<never, never>,
-  GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  GParams extends Schema.Struct.Fields = NoMembers,
+  GHeaders extends Schema.Struct.Fields = NoMembers,
   ResClientId extends false | ClientIdPresence = false,
 > =
   | GeneratedGet<
@@ -6749,8 +6756,8 @@ export type ResourceEndpoints<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
-  GParams extends Schema.Struct.Fields = Record<never, never>,
-  GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  GParams extends Schema.Struct.Fields = NoMembers,
+  GHeaders extends Schema.Struct.Fields = NoMembers,
   ResClientId extends false | ClientIdPresence = false,
 > = NonEmpty<
   ResourceEndpoint<
@@ -6808,8 +6815,8 @@ export interface ResourceOptions<
   GIdem extends Idempotency.Option = false,
   GRelInclude extends ResourceRelationshipIncludeOption = false,
   GRelFields extends boolean = false,
-  GParams extends Schema.Struct.Fields = Record<never, never>,
-  GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  GParams extends Schema.Struct.Fields = NoMembers,
+  GHeaders extends Schema.Struct.Fields = NoMembers,
 > {
   /** Which CRUD endpoints to emit and how to configure each. Defaults to all five. */
   readonly endpoints?: Endpoints;
@@ -7085,7 +7092,7 @@ export function resource<
   Meta extends Schema.Top,
   IdSchema extends Schema.Codec<unknown, string> = Id<Type>,
   const Endpoints extends EndpointsOption<Resource<Type, Attributes, Rels, Meta, IdSchema>, Meta> =
-    Record<never, never>,
+    NoMembers,
   const RelationshipsOpt extends RelationshipsOption<
     Resource<Type, Attributes, Rels, Meta, IdSchema>
   > = true,
@@ -7102,8 +7109,8 @@ export function resource<
   const GIdem extends Idempotency.Option = false,
   const GRelInclude extends ResourceRelationshipIncludeOption = false,
   const GRelFields extends boolean = false,
-  const GParams extends Schema.Struct.Fields = Record<never, never>,
-  const GHeaders extends Schema.Struct.Fields = Record<never, never>,
+  const GParams extends Schema.Struct.Fields = NoMembers,
+  const GHeaders extends Schema.Struct.Fields = NoMembers,
   ResClientId extends false | ClientIdPresence = false,
 >(
   resource: Parameter<Type, Attributes, Rels, Meta, IdSchema, ResClientId>,

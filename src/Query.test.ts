@@ -906,9 +906,8 @@ describe("Query.canonical", () => {
     page: Query.Page.Offset,
     filter: { author: Schema.String, q: Schema.String },
   });
-  const decode = Schema.decodeUnknownSync(query) as (
-    input: R.ReadonlyRecord<string, unknown>,
-  ) => typeof query.Type;
+  const decode: (input: R.ReadonlyRecord<string, unknown>) => typeof query.Type =
+    Schema.decodeUnknownSync(query);
   const canonical = Query.canonical(query);
   const pairs = Query.canonicalPairs(query);
   // `URLSearchParams` is what a client (and `UrlParams.toRecord`) parses the

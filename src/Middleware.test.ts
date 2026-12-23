@@ -219,7 +219,7 @@ describe("Middleware.schemaError", () => {
 });
 
 describe("Middleware.schemaErrorDocument", () => {
-  const failure = <S extends Schema.Codec<unknown, unknown>>(schema: S, input: Schema.Json) => {
+  const failure = (schema: Schema.Codec<unknown, unknown>, input: Schema.Json) => {
     const result = Schema.decodeResult(schema)(input, {
       errors: "all",
     });

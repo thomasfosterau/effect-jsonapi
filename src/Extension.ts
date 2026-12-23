@@ -12,6 +12,7 @@ import type * as Schema from "effect/Schema";
 import { declarationError } from "./internal/errors.js";
 import { namespaced } from "./internal/extensionMembers.js";
 import { isMemberName } from "./internal/memberName.js";
+import type { NoMembers } from "./Document.js";
 
 /**
  * Where an extension can define members: the top level of a document, a
@@ -163,10 +164,10 @@ const checkNames = (
 export function make<
   const Uri extends string,
   const Namespace extends string,
-  const Document extends Schema.Struct.Fields = Record<never, never>,
-  const Resource extends Schema.Struct.Fields = Record<never, never>,
-  const Relationship extends Schema.Struct.Fields = Record<never, never>,
-  const Query extends Schema.Struct.Fields = Record<never, never>,
+  const Document extends Schema.Struct.Fields = NoMembers,
+  const Resource extends Schema.Struct.Fields = NoMembers,
+  const Relationship extends Schema.Struct.Fields = NoMembers,
+  const Query extends Schema.Struct.Fields = NoMembers,
 >(options: {
   /** An absolute URI identifying the extension, ideally of its documentation. */
   readonly uri: Uri;
