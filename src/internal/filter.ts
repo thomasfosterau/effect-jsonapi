@@ -157,7 +157,7 @@ const issueMessage = (error: Schema.SchemaError): string =>
 // ---------------------------------------------------------------------------
 
 /** Escapes a wire literal: `\` → `\\`, `,` → `\,`. */
-const escape = (literal: string): string => literal.replace(/[\\,]/g, (c) => `\\${c}`);
+export const escape = (literal: string): string => literal.replace(/[\\,]/g, (c) => `\\${c}`);
 
 /**
  * Unescapes a wire value, splitting it on unescaped commas in a list position.

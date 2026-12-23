@@ -113,6 +113,10 @@
       "types": "./dist/Lid.d.ts",
       "default": "./dist/Lid.js"
     },
+    "./McpTools": {
+      "types": "./dist/McpTools.d.ts",
+      "default": "./dist/McpTools.js"
+    },
     "./MediaType": {
       "types": "./dist/MediaType.d.ts",
       "default": "./dist/MediaType.js"
@@ -191,6 +195,7 @@
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
     "@vitest/coverage-istanbul": "catalog:",
+    "ajv": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "fallow": "catalog:",

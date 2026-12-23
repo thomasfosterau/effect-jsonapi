@@ -8,6 +8,7 @@
 | [Query parameters](query.md) | `include`, `fields`, `sort`, `page`, `filter`, the canonical query string |
 | [The client](client.md) | `Client.make`, include narrowing, error documents, hydration, page cursors |
 | [The server skeleton](server.md) | **Opt-in layer.** Flat contracts, the error seam, negotiation, the assembler and registry |
+| [MCP tools](mcp.md) | `McpTools.fromApi`: read, write and dry-run tools, scopes, resource templates |
 | [Conformance kit](conformance.md) | Running `Conformance` against a server |
 
 ## Overview
@@ -159,6 +160,7 @@ Every module is a namespace export of the package root (`import { Resource } fro
 | `Handlers` | Server-side document builders (`Handlers.data`, `Handlers.collection`, …). |
 | `ResourceService` | A per-resource service contract and `ResourceService.layer`, which serves a whole group over it. |
 | `SqlService` | A `ResourceService` over `effect/sql` (subpath only: `@thomasfosterau/effect-jsonapi/SqlService`). |
+| `McpTools` | [MCP tools](mcp.md) derived from an api (subpath only: `@thomasfosterau/effect-jsonapi/McpTools`). |
 | `ServerErrors` | The server's error seam: the domain error catalogue and `ServerErrors.respond`. |
 | `Negotiation` | The representation verdict for a host serving JSON:API on its page URLs. |
 | `Middleware` | Protocol middleware (`Middleware.layer`): content negotiation, schema errors and the create's `Location` header. |

@@ -32,7 +32,8 @@ import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
 import { identifiersOf } from "./internal/linkage.js";
 import { includeValues } from "./internal/vocabulary.js";
-import { EndpointPaging, windowOf } from "./internal/pagination.js";
+import { windowOf } from "./internal/pagination.js";
+import { strategyOf } from "./internal/strategy.js";
 import { compareCodePoints } from "./internal/sortOrder.js";
 import { serviceFree } from "./internal/schemaExt.js";
 import { type Kind, Operation } from "./internal/operation.js";
@@ -959,15 +960,6 @@ const fieldLinks = (
           : self,
   });
 };
-
-// The endpoint's pagination strategy, when its `page` option is one.
-const strategyOf = (endpoint: HttpApiEndpoint.Top): Option.Option<AnyStrategy> =>
-  Option.filter(
-    Option.flatten(Context.getOption(endpoint.annotations, EndpointPaging)),
-    Pagination.isStrategy,
-  );
-
-type AnyStrategy = Pagination.Strategy<Schema.Struct.Fields, unknown, unknown>;
 
 // The page a collection endpoint's strategy resolves the request to, added to
 // the query as `pagination`; the query unchanged without a strategy.

@@ -9,6 +9,7 @@
  */
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
@@ -1211,3 +1212,27 @@ const condition = (
         (clauses) => (Arr.isReadonlyArrayNonEmpty(clauses) ? sql.and(clauses) : sql.literal("1=1")),
       );
 };
+
+/**
+ * Runs a write in a transaction, undoes it, and answers what it answered: the
+ * `rollback` option of `McpTools.fromApi`, for its tools' dry runs.
+ *
+ * Only what runs on this very `SqlClient` is undone, so build the api and
+ * this from one client: provide its layer to both together.
+ *
+ * @since 0.34.0
+ * @category combinators
+ */
+export const rollback: Effect.Effect<
+  <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+  never,
+  SqlClient.SqlClient
+> = Effect.map(
+  SqlClient.SqlClient,
+  (sql) =>
+    <A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      // Failing with the write's exit is what makes the transaction roll back.
+      sql
+        .withTransaction(Effect.flatMap(Effect.exit(write), Effect.fail))
+        .pipe(Effect.catch((error) => (Exit.isExit(error) ? error : Effect.die(error)))),
+);

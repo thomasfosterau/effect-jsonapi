@@ -162,6 +162,7 @@ const HTTP_TIER = [
   "internal/servedTypes.ts",
   "internal/sortOrder.ts",
   "internal/sparse.ts",
+  "internal/strategy.ts",
   "internal/version.ts",
   "internal/vocabulary.ts",
   "internal/wireFieldsets.ts",
@@ -368,9 +369,10 @@ const PUBLIC_MODULES = namespacesOf(path.join(SRC, "index.ts"));
 
 /**
  * Modules published only as their own subpath, not re-exported from the root:
- * `SqlService` needs `effect/sql`, which the root must not load.
+ * `McpTools` needs `effect/ai` and `SqlService` needs `effect/sql`, which the
+ * root must not load.
  */
-const SUBPATH_ONLY_MODULES: ReadonlyArray<string> = ["SqlService"];
+const SUBPATH_ONLY_MODULES: ReadonlyArray<string> = ["McpTools", "SqlService"];
 
 /** Every published module subpath. */
 const SUBPATH_MODULES = [...PUBLIC_MODULES, ...SUBPATH_ONLY_MODULES];
