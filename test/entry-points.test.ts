@@ -129,6 +129,7 @@ const HTTP_TIER = [
   "ResourceService.ts",
   "ServerErrors.ts",
   "internal/appliedExtensions.ts",
+  "internal/atomicExtension.ts",
   "internal/awaiting.ts",
   "internal/canonical.ts",
   "internal/codecs.ts",
