@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/package",
   "name": "@thomasfosterau/effect-jsonapi-domain",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Serve effect-domain entities as JSON:API: resources derived from an ontology's types, reads behind collections, commands behind writes and atomic requests.",
   "keywords": [
     "ddd",
