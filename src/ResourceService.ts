@@ -30,6 +30,7 @@ import * as ApiError from "./ApiError.js";
 import * as Atomic from "./Atomic.js";
 import * as Handlers from "./Handlers.js";
 import { declaredKeys, orderPairs, type Pair } from "./internal/canonical.js";
+import { assign } from "./internal/define.js";
 import { declarationError } from "./internal/errors.js";
 import { definedMember } from "./internal/members.js";
 import { identifiersOf } from "./internal/linkage.js";
@@ -479,6 +480,155 @@ export interface ReadPolicy<Res extends Definition, E, R> {
   readonly hidden: (id: string) => E;
 }
 
+// The wire names of a resource's declared attributes, input-only ones
+// (`resource: false`) included: every key a write payload may carry.
+type DeclaredAttributeNames<Res extends Definition> = {
+  readonly [K in keyof NonNullable<Res["declaredAttributes"]> & string]: Resource.WireNameOf<
+    NonNullable<Res["declaredAttributes"]>[K],
+    K
+  >;
+}[keyof NonNullable<Res["declaredAttributes"]> & string];
+
+// The wire names of a resource's relationships.
+type RelationshipNames<Res extends Definition> = {
+  readonly [K in keyof Res["relationships"] & string]: Resource.WireNameOf<
+    Res["relationships"][K],
+    K
+  >;
+}[keyof Res["relationships"] & string];
+
+// The wire names of the attributes the resource object carries — the declared
+// ones minus the input-only — whose field is optional in the response schema
+// (`Schema.optional` / `Schema.optionalKey`, or a descriptor projecting
+// `resource: "optional"`): the only attributes a `read` predicate may name.
+type OptionalAttributeNames<Res extends Definition> = {
+  readonly [
+    K in keyof Res["fields"]["attributes"]["fields"] & string
+  ]: Res["fields"]["attributes"]["fields"][K] extends { readonly "~type.optionality": "optional" }
+    ? Resource.WireNameOf<NonNullable<Res["declaredAttributes"]>[K], K>
+    : never;
+}[keyof Res["fields"]["attributes"]["fields"] & string];
+
+// The wire names of the relationships whose key is optional in a resource
+// object (linkage `"whenIncluded"` or `"optional"`): the only relationships a
+// `read` predicate may name.
+type OptionalRelationshipNames<Res extends Definition> = {
+  readonly [K in keyof Res["relationships"] & string]: Res["relationships"][K] extends {
+    readonly linkage: infer L;
+  }
+    ? L extends "always" | "never"
+      ? never
+      : Resource.WireNameOf<Res["relationships"][K], K>
+    : never;
+}[keyof Res["relationships"] & string];
+
+/**
+ * The field names — attributes and relationships, by wire name — that a
+ * {@link FieldsPolicy}'s `read` predicate may name: exactly the ones whose
+ * absence a resource object's response schema already admits, so hiding one
+ * never invalidates a document. Naming any other field is a compile error.
+ *
+ * @since 0.36.0
+ * @category type-level
+ */
+export type ReadableFieldNames<Res extends Definition> =
+  | OptionalAttributeNames<Res>
+  | OptionalRelationshipNames<Res>;
+
+/**
+ * The per-request field policy of {@link AuthorizeOptions.fields}: for each
+ * named attribute or relationship (by wire name), optional `read` and `write`
+ * predicates, each an `Effect<boolean, E, R>` over the viewer and the
+ * request — not over the resource being served. `true` allows, `false` denies.
+ *
+ * A `read` predicate may only name a field of {@link ReadableFieldNames}:
+ * one whose response schema is already optional, so leaving it out of an
+ * answer keeps every document valid without changing any schema. A `write`
+ * predicate may name any declared attribute (input-only ones included) or any
+ * relationship.
+ *
+ * Each predicate is evaluated at most once per service call. Reads leave a
+ * denied field out of every answer — `find`, `findMany` (so `included`),
+ * `list`, and the results of `create` and `update` — and asking for it in
+ * `fields[TYPE]` is not an error, the field is just absent; a denied
+ * relationship also empties its related and `/relationships/…` endpoints,
+ * its counts and the `include` paths through it. Filtering or sorting by a
+ * denied field answers 400 with `source.parameter`. A write carrying a field
+ * whose `write` or `read` predicate denies answers 403 with `source.pointer`
+ * to that member (`/data/attributes/salary`), before the service is called.
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { Effect, Schema } from "effect"
+ * import { ApiError, Resource, ResourceService } from "@thomasfosterau/effect-jsonapi"
+ *
+ * // The viewer of this request; a real one comes from a service or the request.
+ * const viewer = { admin: false }
+ *
+ * const Payroll = Resource.make("payrolls", {
+ *   attributes: {
+ *     name: Schema.String,
+ *     salary: Schema.optional(Schema.Int), // optional: a `read` policy may name it
+ *   },
+ * })
+ * class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String }) {}
+ *
+ * const payrolls = ResourceService.authorize(
+ *   Payroll,
+ *   ResourceService.memory<typeof Payroll, NotFound | ApiError.DuplicateId>(Payroll, {
+ *     notFound: (id) => new NotFound({ id }),
+ *     conflict: (id) => new ApiError.DuplicateId({ id }),
+ *     initial: [
+ *       Payroll.make({
+ *         id: Payroll.Id.make("1"),
+ *         attributes: { name: "Ada", salary: 100 },
+ *       }),
+ *     ],
+ *   }),
+ *   {
+ *     fields: {
+ *       salary: {
+ *         read: Effect.sync(() => viewer.admin),
+ *         write: Effect.sync(() => viewer.admin),
+ *       },
+ *     },
+ *   },
+ * )
+ *
+ * const program = Effect.gen(function* () {
+ *   const service = yield* payrolls
+ *   const value = yield* service.find(Payroll.Id.make("1"), {})
+ *   deepStrictEqual(value.attributes, { name: "Ada" }) // `salary` is left out
+ *   const update = service.update ?? (() => Effect.die("no update"))
+ *   const denied = yield* Effect.flip(
+ *     update(Payroll.Id.make("1"), {
+ *       type: "payrolls",
+ *       id: Payroll.Id.make("1"),
+ *       attributes: { salary: 200 },
+ *     }),
+ *   )
+ *   deepStrictEqual(denied, new ApiError.ForbiddenField({ field: "salary", pointer: "/data/attributes/salary" }))
+ * })
+ *
+ * Effect.runSync(program)
+ * ```
+ *
+ * @since 0.36.0
+ * @category models
+ */
+export type FieldsPolicy<Res extends Definition, E, R> = {
+  readonly [K in DeclaredAttributeNames<Res> | RelationshipNames<Res>]?: {
+    /**
+     * Whether the viewer may read the field. May only be given for a field of
+     * {@link ReadableFieldNames}; naming it for any other is a compile error.
+     */
+    readonly read?: K extends ReadableFieldNames<Res> ? Effect.Effect<boolean, E, R> : never;
+    /** Whether the viewer may write the field. */
+    readonly write?: Effect.Effect<boolean, E, R>;
+  };
+};
+
 /**
  * Options of {@link authorize}. Each policy is optional; the members of the
  * service it doesn't govern pass through.
@@ -509,6 +659,20 @@ export interface AuthorizeOptions<Res extends Definition, E, R> {
   ) => Effect.Effect<Option.Option<Handlers.ResourceValue>, E, R>;
   /** Runs before every write; fail it to refuse the write. */
   readonly write?: (request: WriteRequest<Res>) => Effect.Effect<void, E, R>;
+  /**
+   * The per-request field policy, applied to every read and write together:
+   * see {@link FieldsPolicy}. A field its `read` predicate denies is left out
+   * of every answer, its related and `/relationships/…` endpoints answer
+   * empty, its counts zero and the `include` paths through it reach nothing;
+   * a `filter` or `sort` naming it is refused 400; a write carrying a field
+   * its `write` or `read` predicate denies is refused 403 with
+   * `source.pointer` to the member, before the service runs. Declaring
+   * {@link ApiError.ForbiddenField} and {@link ApiError.HiddenFieldParameter}
+   * on the group's endpoints covers the two failures.
+   *
+   * @since 0.36.0
+   */
+  readonly fields?: FieldsPolicy<Res, E, R>;
 }
 
 // The member `K` of `O`, when it has one.
@@ -523,18 +687,34 @@ type Returns<F> = F extends (...args: never) => infer A ? A : never;
 type PolicyEffects<O> =
   | Returns<MemberOf<MemberOf<O, "read">, "visible">>
   | Returns<MemberOf<O, "related">>
-  | Returns<MemberOf<O, "write">>;
+  | Returns<MemberOf<O, "write">>
+  | FieldGateEffects<MemberOf<O, "fields">>;
+
+// The effects a `fields` policy's gates return: every `read` / `write`
+// predicate of every named field.
+type FieldGateEffects<F> = {
+  readonly [K in keyof F]: F[K] extends {
+    readonly read?: infer RE;
+    readonly write?: infer WE;
+  }
+    ? Returns<NonNullable<RE>> | Returns<NonNullable<WE>>
+    : never;
+}[keyof F];
 
 /**
  * The failures an {@link authorize} policy adds to a service: its `hidden`
- * error and whatever its members fail with.
+ * error, whatever its members fail with, and — when it has a `fields` policy —
+ * the field policy's own 403 and 400.
  *
  * @since 0.30.0
  * @category type-level
  */
 export type AuthorizeError<O> =
   | Effect.Error<PolicyEffects<O>>
-  | Returns<MemberOf<MemberOf<O, "read">, "hidden">>;
+  | Returns<MemberOf<MemberOf<O, "read">, "hidden">>
+  | (O extends { readonly fields: unknown }
+      ? ApiError.ForbiddenField | ApiError.HiddenFieldParameter
+      : never);
 
 /**
  * The services an {@link authorize} policy's members require.
@@ -554,6 +734,18 @@ export type AuthorizeServices<O> = Effect.Services<PolicyEffects<O>>;
  * Members the service lacks stay absent, so the wrapped service serves the
  * same endpoints. Pass the service, or an effect that builds it, as
  * {@link layer} takes it.
+ *
+ * The optional `fields` policy decides, per request, which attributes and
+ * relationships the viewer may read and write — see {@link FieldsPolicy}. A
+ * field its `read` predicate denies is left out of every answer (`find`,
+ * `findMany` and so `included`, `list`, the results of `create` and
+ * `update`), its related and `/relationships/…` endpoints answer empty, its
+ * counts zero and the `include` paths through it reach nothing; a `filter` or
+ * `sort` naming it is refused with a 400, and a write carrying a field its
+ * `write` or `read` predicate denies is refused with a 403 whose
+ * `source.pointer` names the member, before the service is called. Declare
+ * `ApiError.ForbiddenField` and `ApiError.HiddenFieldParameter` on the group's
+ * endpoints to cover the two failures.
  *
  * @example
  * ```ts
@@ -622,15 +814,16 @@ export function authorize<
   options: O,
 ): Effect.Effect<Service<Res, E | AuthorizeError<O>, R | AuthorizeServices<O>>, LE, LR>;
 // Erased: the policy reads and writes the values and arguments the service
-// itself answers and takes.
+// itself answers and takes; the field policy's own 403 / 400 ride the error
+// channel beside it.
 export function authorize<E, R, LE, LR>(
   _resource: Definition,
   service: Members<E, R> | Effect.Effect<Members<E, R>, LE, LR>,
   options: ErasedAuthorizeOptions<E, R>,
-): Members<E, R> | Effect.Effect<Members<E, R>, LE, LR> {
+): Members<E | FieldFailure, R> | Effect.Effect<Members<E | FieldFailure, R>, LE, LR> {
   return Effect.isEffect(service)
-    ? Effect.map(service, (built) => authorized(built, options))
-    : authorized(service, options);
+    ? Effect.map(service, (built) => authorized<E | FieldFailure, R>(_resource, built, options))
+    : authorized<E | FieldFailure, R>(_resource, service, options);
 }
 
 // A service's members as function-valued properties, which the wrapper
@@ -671,6 +864,12 @@ interface ErasedWriteRequest {
   readonly relationship?: string;
 }
 
+// One named field's predicates, erased.
+interface ErasedFieldGate<E, R> {
+  readonly read?: Effect.Effect<boolean, E, R>;
+  readonly write?: Effect.Effect<boolean, E, R>;
+}
+
 // Method signatures, whose parameters compare bivariantly, so every
 // `AuthorizeOptions<Res, E, R>` is one; called through `?.`, never unbound.
 interface ErasedAuthorizeOptions<E, R> {
@@ -680,17 +879,181 @@ interface ErasedAuthorizeOptions<E, R> {
   };
   related?(value: Value, relationship: string): Effect.Effect<Option.Option<Value>, E, R>;
   write?(request: ErasedWriteRequest): Effect.Effect<void, E, R>;
+  readonly fields?: { readonly [field: string]: ErasedFieldGate<E, R> };
 }
+
+// A resource value as a service stores it: `attributes` beside `relationships`.
+interface StoredValue extends Value {
+  readonly attributes?: R.ReadonlyRecord<string, unknown>;
+}
+
+// One named field's evaluated gates, from a single evaluation per service call.
+interface Gates {
+  readonly read: boolean;
+  readonly write: boolean;
+}
+
+// The field policy's own failures, which the erased wrapper constructs itself.
+type FieldFailure = ApiError.ForbiddenField | ApiError.HiddenFieldParameter;
 
 // `wrap` over a member the service may lack.
 const around = <F, G>(member: Option.Option<F>, wrap: (member: F) => G): Option.Option<G> =>
   Option.map(member, wrap);
 
+// The field names a decoded `filter` value names: a field map's keys, or
+// every `field` member of a `Filter` grammar tree, at any depth.
+const filterFieldNames = (nodes: ReadonlyArray<unknown>, into: Array<string>): void => {
+  Arr.forEach(nodes, (node) => {
+    if (!P.isObject(node)) return;
+    if (P.hasProperty(node, "field") && P.isString(node.field)) into.push(node.field);
+    filterFieldNames(R.values(node), into);
+  });
+};
+
+// `record` without the hidden members, as a fresh record (`__proto__` safe).
+const withoutHidden = <V>(
+  record: R.ReadonlyRecord<string, V>,
+  hidden: MutableHashSet.MutableHashSet<string>,
+): R.ReadonlyRecord<string, V> => {
+  const kept: Record<string, V> = {};
+  Arr.forEach(R.toEntries(record), ([name, member]) => {
+    if (!MutableHashSet.has(hidden, name)) assign(kept, name, member);
+  });
+  return kept;
+};
+
+// `relationships` with every hidden relationship left out: a to-one is removed
+// whole (its key is optional in the response schema), and a to-many keeps its
+// relationship object with empty linkage, so its `/relationships/…` endpoint
+// still answers `data: []` rather than the `null` a to-many may not carry.
+const withoutHiddenRelationships = (
+  resource: Definition,
+  relationships: NonNullable<Value["relationships"]>,
+  hidden: MutableHashSet.MutableHashSet<string>,
+): R.ReadonlyRecord<string, NonNullable<Value["relationships"]>[string]> => {
+  const kept: Record<string, NonNullable<Value["relationships"]>[string]> = {};
+  Arr.forEach(R.toEntries(relationships), ([name, relationship]) => {
+    if (!MutableHashSet.has(hidden, name)) {
+      assign(kept, name, relationship);
+    } else if (resource.relationships[name]?.kind === "many") {
+      assign(kept, name, { ...relationship, data: [] });
+    }
+  });
+  return kept;
+};
+
 const authorized = <E, R>(
+  resource: Definition,
   service: Members<E, R>,
   options: ErasedAuthorizeOptions<E, R>,
-): Members<E, R> => {
+): Members<E | FieldFailure, R> => {
   const policy = Option.fromUndefinedOr(options.read);
+  const fields = options.fields;
+  // Each named field's predicates, evaluated at most once per service call.
+  const gates = (): Effect.Effect<R.ReadonlyRecord<string, Gates>, E, R> =>
+    fields === undefined
+      ? Effect.succeed({})
+      : Effect.map(
+          Effect.forEach(
+            R.toEntries(fields),
+            ([name, gate]) =>
+              Effect.map(
+                Effect.all(
+                  [gate.read ?? Effect.succeed(true), gate.write ?? Effect.succeed(true)],
+                  {
+                    concurrency: "unbounded",
+                  },
+                ),
+                ([read, write]): readonly [string, Gates] => [name, { read, write }],
+              ),
+            { concurrency: "unbounded" },
+          ),
+          (entries) => R.fromEntries(entries),
+        );
+  // The names whose `read` predicate denied, from one evaluation.
+  const hiddenOf = (all: R.ReadonlyRecord<string, Gates>): ReadonlyArray<string> =>
+    Arr.filterMap(R.toEntries(all), ([name, gate]) =>
+      gate.read ? Result.failVoid : Result.succeed(name),
+    );
+  // `value` with every read-hidden field left out of it.
+  const redact =
+    (hidden: ReadonlyArray<string>) =>
+    (value: Value): Value => {
+      if (Arr.isReadonlyArrayEmpty(hidden)) return value;
+      const names = MutableHashSet.fromIterable(hidden);
+      const stored: StoredValue = value;
+      const { attributes: _attributes, relationships: _relationships, ...rest } = stored;
+      const attributes = _attributes === undefined ? undefined : withoutHidden(_attributes, names);
+      const relationships =
+        _relationships === undefined
+          ? undefined
+          : withoutHiddenRelationships(resource, _relationships, names);
+      return {
+        ...rest,
+        ...definedMember("attributes", attributes),
+        ...definedMember(
+          "relationships",
+          relationships !== undefined && R.isEmptyReadonlyRecord(relationships)
+            ? undefined
+            : relationships,
+        ),
+      };
+    };
+  // 400 for a `filter` or `sort` that names a read-hidden field: answering it
+  // would reveal the field's values.
+  const refuseHiddenQuery = (
+    query: ListQuery,
+    hidden: ReadonlyArray<string>,
+  ): Effect.Effect<void, ApiError.HiddenFieldParameter> => {
+    if (Arr.isReadonlyArrayEmpty(hidden)) return Effect.void;
+    const names = MutableHashSet.fromIterable(hidden);
+    const sorted = Arr.findFirst(query.sort ?? [], (term) => MutableHashSet.has(names, term.field));
+    if (Option.isSome(sorted)) {
+      return Effect.fail(
+        new ApiError.HiddenFieldParameter({ field: sorted.value.field, parameter: "sort" }),
+      );
+    }
+    if (query.filter !== undefined) {
+      const named: Array<string> = [];
+      filterFieldNames([query.filter], named);
+      const found = Option.getOrUndefined(
+        Arr.findFirst(named, (name) => MutableHashSet.has(names, name)),
+      );
+      if (found !== undefined) {
+        return Effect.fail(
+          new ApiError.HiddenFieldParameter({ field: found, parameter: `filter[${found}]` }),
+        );
+      }
+    }
+    return Effect.void;
+  };
+  // 403 for a write that carries a field the viewer may not write or may not
+  // read, with `source.pointer` to the member (`/data/…`; an atomic operation
+  // rewrites the pointer under its own `/atomic:operations/N`).
+  const refuseHiddenWrite = (
+    all: R.ReadonlyRecord<string, Gates>,
+    request: ErasedWriteRequest,
+  ): Effect.Effect<void, ApiError.ForbiddenField> => {
+    const denied = (name: string): boolean =>
+      Option.exists(R.get(all, name), (gate) => !(gate.read && gate.write));
+    const fail = (field: string, pointer: string): Effect.Effect<never, ApiError.ForbiddenField> =>
+      Effect.fail(new ApiError.ForbiddenField({ field, pointer }));
+    if (request.relationship !== undefined) {
+      return denied(request.relationship) ? fail(request.relationship, "/data") : Effect.void;
+    }
+    const data = P.isObject(request.data) ? request.data : undefined;
+    const attributeKeys =
+      data !== undefined && P.isObject(data.attributes) ? R.keys(data.attributes) : [];
+    const relationshipKeys =
+      data !== undefined && P.isObject(data.relationships) ? R.keys(data.relationships) : [];
+    const attribute = Option.getOrUndefined(Arr.findFirst(attributeKeys, denied));
+    if (attribute !== undefined) return fail(attribute, `/data/attributes/${attribute}`);
+    const relationship = Option.getOrUndefined(Arr.findFirst(relationshipKeys, denied));
+    if (relationship !== undefined) {
+      return fail(relationship, `/data/relationships/${relationship}`);
+    }
+    return Effect.void;
+  };
   const visible = (value: Value): Effect.Effect<Option.Option<Value>, E, R> =>
     Option.match(policy, {
       onNone: () => Effect.succeedSome(value),
@@ -708,20 +1071,26 @@ const authorized = <E, R>(
       });
   const keepVisible = (values: ReadonlyArray<Value>) =>
     Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Arr.getSomes);
-  const find = (id: string, query: ReadQuery) => Effect.flatMap(service.find(id, query), shown(id));
-  // A write may touch only a resource the read policy shows.
+  // A write may touch only a resource the read policy shows. The fields
+  // policy is not evaluated again here: one evaluation per service call.
   const seen = (id: string): Effect.Effect<void, E, R> =>
-    Option.isNone(policy) ? Effect.void : Effect.asVoid(find(id, {}));
+    Option.isNone(policy)
+      ? Effect.void
+      : Effect.asVoid(Effect.flatMap(service.find(id, {}), shown(id)));
   const guarded = <A>(
+    all: R.ReadonlyRecord<string, Gates>,
     request: ErasedWriteRequest,
     write: Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, E, R> =>
+  ): Effect.Effect<A, E | ApiError.ForbiddenField, R> =>
     Effect.andThen(
       Effect.andThen(
-        Option.match(Option.fromUndefinedOr(request.id), {
-          onNone: () => Effect.void,
-          onSome: seen,
-        }),
+        Effect.andThen(
+          Option.match(Option.fromUndefinedOr(request.id), {
+            onNone: () => Effect.void,
+            onSome: seen,
+          }),
+          refuseHiddenWrite(all, request),
+        ),
         options.write?.(request) ?? Effect.void,
       ),
       write,
@@ -733,24 +1102,44 @@ const authorized = <E, R>(
     <D>(
       tag: ErasedWriteRequest["_tag"],
       write: RelationshipWrite<D, E, R>,
-    ): RelationshipWrite<D, E, R> =>
+    ): RelationshipWrite<D, E | FieldFailure, R> =>
     (id, relationship, data) =>
-      guarded({ _tag: tag, id, relationship, data }, write(id, relationship, data));
-  const member = <K extends keyof Members<E, R>>(
+      Effect.flatMap(gates(), (all) =>
+        guarded(all, { _tag: tag, id, relationship, data }, write(id, relationship, data)),
+      );
+  const member = <K extends keyof Members<E | FieldFailure, R>>(
     key: K,
-    wrapped: Option.Option<Members<E, R>[K]>,
+    wrapped: Option.Option<Members<E | FieldFailure, R>[K]>,
   ) => definedMember(key, Option.getOrUndefined(wrapped));
   return pairBatch({
-    find,
-    findMany: (ids: ReadonlyArray<string>) => Effect.flatMap(load(ids), keepVisible),
+    find: (id: string, query: ReadQuery) =>
+      Effect.flatMap(gates(), (all) => {
+        const hidden = hiddenOf(all);
+        return Effect.map(Effect.flatMap(service.find(id, query), shown(id)), redact(hidden));
+      }),
+    findMany: (ids: ReadonlyArray<string>) =>
+      Effect.flatMap(gates(), (all) => {
+        const hidden = hiddenOf(all);
+        return Effect.map(Effect.flatMap(load(ids), keepVisible), (values) =>
+          Arr.map(values, redact(hidden)),
+        );
+      }),
     ...member(
       "list",
       around(
         Option.fromUndefinedOr(service.list),
         (list) => (query: ListQuery) =>
-          Effect.flatMap(list(query), (page) =>
-            Effect.map(keepVisible(page.items), (items) => ({ ...page, items })),
-          ),
+          Effect.flatMap(gates(), (all) => {
+            const hidden = hiddenOf(all);
+            return Effect.flatMap(refuseHiddenQuery(query, hidden), () =>
+              Effect.map(
+                Effect.flatMap(list(query), (page) =>
+                  Effect.map(keepVisible(page.items), (items) => ({ ...page, items })),
+                ),
+                (page) => ({ ...page, items: Arr.map(page.items, redact(hidden)) }),
+              ),
+            );
+          }),
       ),
     ),
     ...member(
@@ -758,29 +1147,63 @@ const authorized = <E, R>(
       around(
         Option.fromUndefinedOr(service.related),
         (related) => (id: string, relationship: string, query: ListQuery) =>
-          Effect.andThen(
-            seen(id),
-            Effect.flatMap(related(id, relationship, query), (page) =>
-              Effect.map(
-                Effect.forEach(page.items, relatedMember(relationship), {
-                  concurrency: "unbounded",
-                }),
-                (items) => ({ ...page, items: Arr.getSomes(items) }),
+          Effect.flatMap(gates(), (all) => {
+            const hidden = hiddenOf(all);
+            // A read-hidden relationship answers empty: its members, its
+            // counts and the include paths through it are left out.
+            if (Arr.contains(hidden, relationship)) {
+              return Effect.map(seen(id), (): Page<Value> => ({ items: [] }));
+            }
+            // A page of the resource's own type is redacted too; another
+            // type's page is its own service's policy.
+            const own = resource.relationships[relationship]?.ref().type === resource.type;
+            return Effect.andThen(
+              seen(id),
+              Effect.flatMap(refuseHiddenQuery(query, hidden), () =>
+                Effect.map(
+                  Effect.flatMap(related(id, relationship, query), (page) =>
+                    Effect.map(
+                      Effect.forEach(page.items, relatedMember(relationship), {
+                        concurrency: "unbounded",
+                      }),
+                      (items) => ({ ...page, items: Arr.getSomes(items) }),
+                    ),
+                  ),
+                  (page) => ({
+                    ...page,
+                    items: own ? Arr.map(page.items, redact(hidden)) : page.items,
+                  }),
+                ),
               ),
-            ),
+            );
+          }),
+      ),
+    ),
+    // The layer counts for resources a read has already shown; a read-hidden
+    // relationship's count is left out, and an id it leaves out counts zero.
+    ...member(
+      "count",
+      around(
+        Option.fromUndefinedOr(service.count),
+        (count) => (ids: ReadonlyArray<string>, relationship: string) =>
+          Effect.flatMap(gates(), (all) =>
+            Arr.contains(hiddenOf(all), relationship)
+              ? Effect.succeed<R.ReadonlyRecord<string, number>>({})
+              : count(ids, relationship),
           ),
       ),
     ),
-    // The layer counts for resources a read has already shown.
-    ...definedMember("count", service.count),
     ...member(
       "create",
       around(
         Option.fromUndefinedOr(service.create),
         (create) => (data: WriteData) =>
-          Effect.flatMap(guarded({ _tag: "create", data }, create(data)), (value) =>
-            shown(value.id)(value),
-          ),
+          Effect.flatMap(gates(), (all) => {
+            const hidden = hiddenOf(all);
+            return Effect.flatMap(guarded(all, { _tag: "create", data }, create(data)), (value) =>
+              Effect.map(shown(value.id)(value), redact(hidden)),
+            );
+          }),
       ),
     ),
     ...member(
@@ -788,10 +1211,13 @@ const authorized = <E, R>(
       around(
         Option.fromUndefinedOr(service.update),
         (update) => (id: string, data: WriteData, options?: WriteOptions) =>
-          Effect.flatMap(
-            guarded({ _tag: "update", id, data }, update(id, data, options)),
-            shown(id),
-          ),
+          Effect.flatMap(gates(), (all) => {
+            const hidden = hiddenOf(all);
+            return Effect.flatMap(
+              guarded(all, { _tag: "update", id, data }, update(id, data, options)),
+              (value) => Effect.map(shown(id)(value), redact(hidden)),
+            );
+          }),
       ),
     ),
     ...member(
@@ -799,7 +1225,9 @@ const authorized = <E, R>(
       around(
         Option.fromUndefinedOr(service.delete),
         (remove) => (id: string, options?: WriteOptions) =>
-          guarded({ _tag: "delete", id }, remove(id, options)),
+          Effect.flatMap(gates(), (all) =>
+            guarded(all, { _tag: "delete", id }, remove(id, options)),
+          ),
       ),
     ),
     ...member(
@@ -2325,8 +2753,26 @@ function transactional<TE, TR>(
 // The written resources' services, by type.
 type Services<E, R> = R.ReadonlyRecord<string, Partial<ErasedService<E, R>>>;
 
-// What an operation fails with beyond its service's own failures.
-type OperationFailure = ApiError.BadRequest | ApiError.PreconditionFailed | DuplicateLid;
+// What an operation fails with beyond its service's own failures. A `fields`
+// policy's 403 is among them: the service wrapper builds it with the REST
+// pointer, and the operation rewrites it under its own prefix below.
+type OperationFailure =
+  | ApiError.BadRequest
+  | ApiError.PreconditionFailed
+  | DuplicateLid
+  | ApiError.ForbiddenField;
+
+// An atomic operation's `ForbiddenField` pointer names the operation's own
+// `/atomic:operations/N` prefix, where the REST write's `/data` pointer stands.
+const repointed = <E>(index: number, error: E | OperationFailure): E | OperationFailure => {
+  const prefix = Atomic.operationPointer(index);
+  return error instanceof ApiError.ForbiddenField && error.pointer.startsWith("/data")
+    ? new ApiError.ForbiddenField({
+        field: error.field,
+        pointer: `${prefix}${error.pointer}`,
+      })
+    : error;
+};
 
 // The handler of an atomic operations endpoint over the given writes.
 const operationsHandler = <E, R>(
@@ -2515,7 +2961,12 @@ const operationsHandler = <E, R>(
         ),
       );
     }
-    const run = Effect.forEach(payload["atomic:operations"], apply, { concurrency: 1 });
+    const run = Effect.forEach(
+      payload["atomic:operations"],
+      (operation, index) =>
+        Effect.mapError(apply(operation, index), (error) => repointed(index, error)),
+      { concurrency: 1 },
+    );
     return Effect.map(transactional(options.transaction)(run), (entries) =>
       onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
         ? undefined
