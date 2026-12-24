@@ -3,7 +3,15 @@
 Serves [effect-domain](https://github.com/thomasfosterau/effect-domain) entities over JSON:API: derives each resource from an entity type, and answers its endpoints through the type's `Read`. It is the only package here that depends on effect-domain; the library itself never does.
 
 > [!CAUTION]
-> Private and experimental until effect-domain publishes the version it needs.
+> Experimental and pre-1.0.
+
+## Install
+
+```sh
+pnpm add @thomasfosterau/effect-jsonapi-domain @thomasfosterau/effect-jsonapi @thomasfosterau/effect-domain effect
+```
+
+`@thomasfosterau/effect-domain` and `effect` are peers.
 
 ## Modules
 

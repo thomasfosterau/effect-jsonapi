@@ -66,6 +66,8 @@ catalog:
 catalogs:
   peers:
     effect: ^4.2.0
+    # The adapter's kernel: an application and the adapter share one copy.
+    "@thomasfosterau/effect-domain": ^0.2.0
 
 overrides:
   # `effect` must be a singleton.

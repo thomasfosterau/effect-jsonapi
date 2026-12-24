@@ -43,6 +43,8 @@ Implement the group with `HttpApiBuilder` and `Handlers.data` / `Handlers.collec
 | `@thomasfosterau/effect-jsonapi/schema` | The wire types alone, without Effect's HTTP modules. |
 | `@thomasfosterau/effect-jsonapi/<Module>` | One module, e.g. `/Resource`, `/Endpoint`. |
 
+[`@thomasfosterau/effect-jsonapi-domain`](https://github.com/thomasfosterau/effect-jsonapi/blob/trunk/packages/domain/README.md) serves [effect-domain](https://github.com/thomasfosterau/effect-domain) types, reads and commands over this library.
+
 ## Documentation
 
 - [Guides](https://github.com/thomasfosterau/effect-jsonapi/blob/trunk/docs/README.md): resources, endpoints, handlers, queries, the client, the conformance kit.

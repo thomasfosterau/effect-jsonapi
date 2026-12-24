@@ -16,7 +16,7 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 ## One-time setup
 
 1. **Settings → Actions → General**: allow GitHub Actions to create and approve pull requests.
-2. **npm → package → Settings → Trusted Publisher**: GitHub Actions, repository `thomasfosterau/effect-jsonapi`, workflow `release.yml`, environment `release`. Remove classic tokens.
+2. **npm → each package → Settings → Trusted Publisher**: GitHub Actions, repository `thomasfosterau/effect-jsonapi`, workflow `release.yml`, environment `release`. Remove classic tokens.
 3. Deploy [`alchemy.run.ts`](../alchemy.run.ts) for the `release` environment, the rulesets and the security settings (below). Merging the version PR is not approval enough on its own: any write-scoped token can open, pass and merge a pull request.
 
 [`alchemy.run.ts`](../alchemy.run.ts) declares the `release` environment (deployments from `trunk` only, the owner as a required reviewer), the `trunk` and release-tag rulesets, immutable releases, Dependabot alerts, private vulnerability reporting and secret scanning with push protection. The owner runs it, never CI or an agent:

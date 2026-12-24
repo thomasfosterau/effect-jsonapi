@@ -35,6 +35,16 @@ export default defineConfig({
         command: "tsc -p tsconfig.json",
         cache: { input: cacheInputs, output: [] },
       },
+      // JavaScript with `vp pack`, then per-module declarations with `tsc`,
+      // which read the library's own.
+      build: {
+        command: "vp pack && tsc -p tsconfig.build.json",
+        dependsOn: ["@thomasfosterau/effect-jsonapi#build"],
+        cache: {
+          input: [...cacheInputs, "!dist/**"],
+          output: ["dist/**"],
+        },
+      },
       "test:unit": {
         command: "vp test run",
         cache: {
@@ -48,5 +58,15 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+  },
+  // One ESM entry per export, as the library's own config has it.
+  pack: {
+    entry: ["src/*.ts"],
+    format: "esm",
+    platform: "neutral",
+    dts: false,
+    sourcemap: false,
+    clean: true,
+    fixedExtension: false,
   },
 });

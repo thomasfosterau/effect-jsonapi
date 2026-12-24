@@ -17,7 +17,7 @@
 | `vp check` | Format and lint (Oxfmt, Oxlint with the Effect presets, type-aware) |
 | `vp run check` | The type gates: sources and type-level tests, the emitted declarations, the examples |
 | `vp run -r test:unit` | The root and example test suites |
-| `vp run build` | `dist/` |
+| `vp run build` | `dist/`; `vp run -r build` adds the adapter's |
 | `vp run docgen` | Compiles and runs every JSDoc `@example` against `dist/`; writes `docs/api/` |
 | `vp run ci` | All of the above plus `pnpm audit` and `typecheck:floor` (network), as CI runs it |
 | `vp run test:coverage` | The coverage map `fallow audit` reads |
@@ -71,4 +71,4 @@ Run `vp run ci` (or each gate in its order). CI runs it on Node `lts`, and `vp r
 
 ## Changesets
 
-Every change to the published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow opens the `chore: version packages` PR, then isolates build/pack, npm OIDC publishing, and tagging in separate jobs. `vp run release:dry-run` shows what a local release would publish; see [PUBLISHING.md](PUBLISHING.md).
+Every change to a published package's behaviour, including doc comments that reach the emitted `.d.ts`, needs a changeset: `vp exec changeset`. Docs-, CI- and tooling-only changes need none. Pre-1.0, a breaking change is `minor`; never `major`. Never version or publish by hand: the Release workflow opens the `chore: version packages` PR, then isolates build/pack, npm OIDC publishing, and tagging in separate jobs. `vp run release:dry-run` shows what a local release would publish; see [PUBLISHING.md](PUBLISHING.md).
