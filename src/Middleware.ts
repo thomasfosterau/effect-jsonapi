@@ -89,6 +89,7 @@ import * as Context from "effect/Context";
 import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
+import { memoize } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -1212,15 +1213,9 @@ const supportedNames = (ast: SchemaAST.AST): Option.Option<ReadonlyArray<string>
   Option.map(declaredNames(ast), (names) => Arr.filter(names, (name) => !admitsNoValue(ast, name)));
 
 // Endpoints are built once and served many times; walk each query schema once.
-const declaredByEndpoint = new WeakMap<HttpApiEndpoint.Top, Option.Option<ReadonlyArray<string>>>();
-
-const declaredFor = (endpoint: HttpApiEndpoint.Top): Option.Option<ReadonlyArray<string>> => {
-  const cached = declaredByEndpoint.get(endpoint);
-  if (cached !== undefined) return cached;
-  const names = endpoint.query === undefined ? Option.some([]) : supportedNames(endpoint.query.ast);
-  declaredByEndpoint.set(endpoint, names);
-  return names;
-};
+const declaredFor = memoize((endpoint: HttpApiEndpoint.Top): Option.Option<ReadonlyArray<string>> =>
+  endpoint.query === undefined ? Option.some([]) : supportedNames(endpoint.query.ast),
+);
 
 // ---------------------------------------------------------------------------
 // Middleware services
