@@ -2,7 +2,6 @@
   "$schema": "https://www.schemastore.org/package",
   "name": "@thomasfosterau/effect-jsonapi-domain",
   "version": "0.0.0",
-  "private": true,
   "description": "Serve effect-domain entities as JSON:API: resources derived from an ontology's types, reads behind collections, commands behind writes and atomic requests.",
   "keywords": [
     "ddd",
@@ -22,6 +21,11 @@
     "url": "https://github.com/thomasfosterau/effect-jsonapi.git",
     "directory": "packages/domain"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE.md"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -32,19 +36,49 @@
     "./Locale": "./src/Locale.ts",
     "./Service": "./src/Service.ts"
   },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./Commands": {
+        "types": "./dist/Commands.d.ts",
+        "default": "./dist/Commands.js"
+      },
+      "./Encoding": {
+        "types": "./dist/Encoding.d.ts",
+        "default": "./dist/Encoding.js"
+      },
+      "./Filter": {
+        "types": "./dist/Filter.d.ts",
+        "default": "./dist/Filter.js"
+      },
+      "./Locale": {
+        "types": "./dist/Locale.d.ts",
+        "default": "./dist/Locale.js"
+      },
+      "./Service": {
+        "types": "./dist/Service.d.ts",
+        "default": "./dist/Service.js"
+      }
+    },
+    "access": "public"
+  },
   "dependencies": {
-    "@thomasfosterau/effect-domain": "catalog:",
     "@thomasfosterau/effect-ext": "catalog:",
-    "@thomasfosterau/effect-jsonapi": "workspace:*"
+    "@thomasfosterau/effect-jsonapi": "workspace:^"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@thomasfosterau/effect-domain": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
+    "@thomasfosterau/effect-domain": "catalog:peers",
     "effect": "catalog:peers"
   },
   "engines": {

@@ -396,19 +396,19 @@ importers:
 
   packages/domain:
     dependencies:
-      '@thomasfosterau/effect-domain':
-        specifier: 'catalog:'
-        version: 0.2.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)
       '@thomasfosterau/effect-ext':
         specifier: 'catalog:'
         version: 0.13.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)
       '@thomasfosterau/effect-jsonapi':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../..
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.1)
+      '@thomasfosterau/effect-domain':
+        specifier: 'catalog:'
+        version: 0.2.0(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(effect@4.2.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

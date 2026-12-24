@@ -263,7 +263,7 @@ export default defineConfig({
       ci: {
         command: [
           "node --version",
-          "vp run build",
+          "vp run -r build",
           "vp check",
           "vp run --concurrency-limit 2 check",
           "vp run -r test:unit",
@@ -276,7 +276,7 @@ export default defineConfig({
       // The `latest` CI leg: only what runs on Node, so the Node-independent
       // gates run once (create's docs/testing.md).
       "ci:node": {
-        command: "vp run build && vp run -r test:unit",
+        command: "vp run -r build && vp run -r test:unit",
         cache: false,
       },
       // Every type gate: sources and type-level tests, the emitted
@@ -378,7 +378,7 @@ export default defineConfig({
       // What `release` would publish, without publishing or tagging.
       "release:dry-run": {
         command: "vp pm publish -r --access public --dry-run --no-git-checks -- --ignore-scripts",
-        dependsOn: ["build"],
+        dependsOn: ["build", "@thomasfosterau/effect-jsonapi-domain#build"],
         cache: false,
       },
       // Compiles and runs every JSDoc `@example` against `dist/`; writes the

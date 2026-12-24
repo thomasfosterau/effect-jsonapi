@@ -107,7 +107,7 @@ jobs:
           run-install: |
             - args: ["--frozen-lockfile", "--ignore-scripts"]
       - name: Build and check the release
-        run: vp run build
+        run: vp run -r build
       - name: Pack tarballs and SHA-256 integrity metadata
         id: pack
         uses: changesets/action/pack@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
