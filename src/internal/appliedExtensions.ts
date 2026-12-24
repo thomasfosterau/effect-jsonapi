@@ -6,6 +6,7 @@
  * @internal
  */
 import * as Arr from "effect/Array";
+import { memoize } from "effect/Function";
 import * as JsonPointer from "effect/JsonPointer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -21,26 +22,21 @@ import { isJsonObject } from "./linkage.js";
 import { MEDIA_TYPE, mediaTypeWith, parametersAreAcceptable, parseMediaType } from "./media.js";
 import { bodyContentType, bodyText, encodedDocument, withDocument } from "./responseBody.js";
 
-const declaredByEndpoint = new WeakMap<object, ReadonlyArray<Declared>>();
-
 /**
  * The extensions an endpoint supports because its success, payload or query
  * schemas carry their members. Endpoints are built once and served many
  * times, so each is walked once.
  */
-export const declaredExtensions = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Declared> => {
-  const cached = declaredByEndpoint.get(endpoint);
-  if (cached !== undefined) return cached;
-  const found = extensionsIn(
-    [
-      ...Arr.fromIterable(endpoint.success),
-      ...Arr.flatMap(Arr.fromIterable(endpoint.payload.values()), ({ schemas }) => schemas),
-      ...Option.toArray(Option.fromUndefinedOr(endpoint.query)),
-    ].map(({ ast }) => ast),
-  );
-  declaredByEndpoint.set(endpoint, found);
-  return found;
-};
+export const declaredExtensions = memoize(
+  (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Declared> =>
+    extensionsIn(
+      [
+        ...Arr.fromIterable(endpoint.success),
+        ...Arr.flatMap(Arr.fromIterable(endpoint.payload.values()), ({ schemas }) => schemas),
+        ...Option.toArray(Option.fromUndefinedOr(endpoint.query)),
+      ].map(({ ast }) => ast),
+    ),
+);
 
 type MediaRange = ReturnType<typeof parseMediaType>;
 

@@ -11,6 +11,7 @@
  * @internal
  */
 import * as Arr from "effect/Array";
+import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -226,18 +227,10 @@ export const linkagePayload = <Data extends Schema.Top>(data: Data) =>
   document(Schema.Struct({ data }), { ...linkage(data.ast, false, "Payload"), parts: [] });
 
 // One reference per component, so bodies built from it compare equal.
-const references = new WeakMap<SchemaAST.AST, SchemaAST.Suspend>();
-
-const referenceTo = (ast: SchemaAST.AST): SchemaAST.Suspend =>
-  Option.getOrElse(Option.fromUndefinedOr(references.get(ast)), () => {
-    const description = SchemaAST.resolveDescription(ast);
-    const suspended = new SchemaAST.Suspend(
-      () => ast,
-      description === undefined ? {} : { description },
-    );
-    references.set(ast, suspended);
-    return suspended;
-  });
+const referenceTo = memoize((ast: SchemaAST.AST): SchemaAST.Suspend => {
+  const description = SchemaAST.resolveDescription(ast);
+  return new SchemaAST.Suspend(() => ast, description === undefined ? {} : { description });
+});
 
 /**
  * A component as one body of an operation: a reference that can be annotated

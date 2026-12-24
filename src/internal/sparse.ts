@@ -26,6 +26,7 @@
  * @internal
  */
 import * as Arr from "effect/Array";
+import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
@@ -143,7 +144,6 @@ const isResource = (schema: Schema.Top): schema is ResourceStruct =>
 
 // One sparse schema per resource definition, so every document that carries a
 // resource shares it — as the strict documents share the definition itself.
-const sparseCache = new WeakMap<ResourceStruct, Schema.Top>();
 
 // A member as an optional key; one already optional as declared.
 const optionalMember = (field: Schema.Struct.Fields[string]) =>
@@ -196,9 +196,7 @@ const sparseName = Option.map((name: string) => `Sparse${name}`);
  * optional key. Annotations are carried over, with the OpenAPI component of
  * its own that a strict `Article` gives: `SparseArticle`.
  */
-export const sparseResource = (resource: ResourceStruct): Schema.Top => {
-  const cached = sparseCache.get(resource);
-  if (cached !== undefined) return cached;
+export const sparseResource = memoize((resource: ResourceStruct): Schema.Top => {
   const { identifier: _identifier, ...annotations } = resource.ast.annotations ?? {};
   const component = sparseName(identifierOf(resource));
   const sparse = Schema.Struct({
@@ -212,9 +210,8 @@ export const sparseResource = (resource: ResourceStruct): Schema.Top => {
     ...annotations,
     ...someMember("identifier", component),
   });
-  sparseCache.set(resource, sparse);
   return sparse;
-};
+});
 
 const sparseFamily = (
   family: Schema.Top & { readonly members: ReadonlyArray<Any> },

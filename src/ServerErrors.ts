@@ -637,7 +637,9 @@ export const respond = <A, E, R>(
       Option.match(materialise(defect), {
         onNone: () =>
           Effect.andThen(
-            Effect.logError("[ServerErrors.respond] unhandled defect", defect),
+            Effect.logError("unhandled defect", defect).pipe(
+              Effect.annotateLogs("origin", "ServerErrors.respond"),
+            ),
             errorResponse(SERVER_ERROR),
           ),
         onSome: (error) => errorResponse(error),

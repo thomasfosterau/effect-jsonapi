@@ -16,6 +16,7 @@ import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { memoize } from "effect/Function";
 import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
@@ -161,11 +162,10 @@ const probe = (
   );
 };
 
-// The pairings `wireProperties` settles, per struct AST. HttpApi builds an
-// endpoint's codecs once, so a struct's AST outlives the requests it
+// The pairings `wireProperties` settles are memoised per struct AST. HttpApi
+// builds an endpoint's codecs once, so a struct's AST outlives the requests it
 // rejects, and the probe (the schema's own decode) runs once per struct
 // rather than once per rejected request.
-const settledByStruct = new WeakMap<SchemaAST.Objects, ReadonlyArray<WireProperty>>();
 
 /**
  * The wire name of every property of a struct's decoded side that its
@@ -202,9 +202,7 @@ const settledByStruct = new WeakMap<SchemaAST.Objects, ReadonlyArray<WirePropert
  *
  * @internal
  */
-export const wireProperties = (ast: SchemaAST.Objects): ReadonlyArray<WireProperty> => {
-  const cached = settledByStruct.get(ast);
-  if (cached !== undefined) return cached;
+export const wireProperties = memoize((ast: SchemaAST.Objects): ReadonlyArray<WireProperty> => {
   const names = (struct: SchemaAST.Objects) =>
     Arr.map(struct.propertySignatures, ({ name }) => String(name));
   const routes = Option.match(Option.fromNullishOr(ast.encoding), {
@@ -224,9 +222,8 @@ export const wireProperties = (ast: SchemaAST.Objects): ReadonlyArray<WireProper
       ),
     ),
   );
-  settledByStruct.set(ast, settled);
   return settled;
-};
+});
 
 // The wire name a struct issue's property `key` was sent under, when the
 // struct's encoding settles it: read off the issue's own schema, which is
