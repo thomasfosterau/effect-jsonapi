@@ -84,6 +84,31 @@ const PeopleLive = ResourceService.authorize(Person, SqlService.make(Person, opt
 
 `ResourceService.memory(resource, { notFound, initial })` is an in-memory implementation for tests, examples and prototypes: equality filter maps, attribute sorts, offset and number pages, and relationship writes stored as given. Over it, `ResourceService.layer` passes the conformance kit's spec tier, reads and writes.
 
+### Per-request field visibility and writability (`fields`)
+
+`authorize`'s optional `fields` policy decides, per request, which attributes and relationships the viewer may read and write. Each named field takes optional `read` and `write` predicates — `Effect<boolean, E, R>` over the viewer and the request, not over the resource being served — evaluated at most once per service call:
+
+```ts skip-type-checking
+const PeopleLive = ResourceService.authorize(Person, SqlService.make(Person, options), {
+  read: {
+    visible: (person) => Effect.map(Viewer, (v) => canSee(v, person)),
+    hidden: (id) => new PersonNotFound({ id }),
+  },
+  fields: {
+    email: {
+      read: Effect.map(Viewer, (viewer) => viewer.admin), // only admins see it
+      write: Effect.map(Viewer, (viewer) => viewer.admin), // only admins may write it
+    },
+  },
+});
+```
+
+- **Naming.** Fields are named by wire name. A `read` predicate may only name a field whose response schema is already optional — an attribute declared `Schema.optional` / `optionalKey` or `resource: "optional"`, or a relationship with `whenIncluded` / `optional` linkage — so naming a required one is a compile error and hiding one never invalidates a document; the OpenAPI document does not change. A `write` predicate may name any declared attribute or relationship. Declare `ApiError.ForbiddenField` (403) and `ApiError.HiddenFieldParameter` (400) on the group's endpoints to cover the policy's two failures.
+- **Reads.** A denied field is left out of every answer: `find`, `findMany` (so `included`), `list`, and the results of `create` and `update`. Asking for it in `fields[TYPE]` is not an error — the field is just absent. A denied relationship also empties its related endpoint and its `/relationships/…` endpoint (a to-one answers `data: null`, a to-many `data: []`), its counts (left out, so zero), and the `include` paths through it — resources linked only through it never appear in `included`, and the full-linkage check still passes. Per-resource redaction of whole resources stays in `read.visible`.
+- **Filter and sort.** A `filter[...]` or `sort` naming a denied field would reveal its values, so it is refused with a 400 whose `source.parameter` is `filter[<field>]` or `sort`.
+- **Writes.** A create, update or relationship write carrying a field whose `write` or `read` predicate denies is refused with a 403 whose `source.pointer` names the member (`/data/attributes/salary`, `/data/relationships/author`, or `/data` on a relationship endpoint), before the service is called. In an atomic request the pointer carries the operation's index (`/atomic:operations/1/data/attributes/salary`).
+- **Scope.** The policy governs the resource's own collection endpoints (`list`, and `related` pages of its own type). A `related` endpoint of another type filters by that type's fields, which its own `fields` policy covers on its own endpoints.
+
 ### Atomic operations over the same services
 
 The write members of a service are the atomic operations, too: `ResourceService.operationsLayer` implements an atomic operations endpoint over the services of the resources it writes, so an api that serves its writes both over REST and through `Group.operations` implements each write once.

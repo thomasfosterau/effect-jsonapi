@@ -635,6 +635,36 @@ export class Forbidden extends make<Forbidden>()("Forbidden", {
 }) {}
 
 /**
+ * 403 Forbidden: the request writes a field this viewer may not write — or may
+ * not read. `ResourceService.authorize`'s `fields` policy answers it, with
+ * `source.pointer` naming the member in the request document (`/data/attributes/salary`,
+ * or `/data` for a relationship write; an atomic operation names
+ * `/atomic:operations/N/data/…`).
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { ApiError } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const [error] = ApiError.toDocument(
+ *   new ApiError.ForbiddenField({ field: "salary", pointer: "/data/attributes/salary" })
+ * ).errors
+ * deepStrictEqual(error?.source, { pointer: "/data/attributes/salary" })
+ * ```
+ *
+ * @since 0.36.0
+ * @category errors
+ */
+export class ForbiddenField extends make<ForbiddenField>()("ForbiddenField", {
+  status: 403,
+  code: "forbidden_field",
+  title: "Forbidden Field",
+  fields: { field: Schema.String, pointer: Schema.String },
+  detail: (e) => `The field "${e.field}" may not be written or read in this request`,
+  source: (e) => ({ pointer: e.pointer }),
+}) {}
+
+/**
  * 404 Not Found: the requested resource does not exist, or the client may not
  * know it does.
  *
@@ -1081,6 +1111,36 @@ export class UnsupportedFieldsetMember extends make<UnsupportedFieldsetMember>()
     source: (e) => ({ parameter: `fields[${e.type}]` }),
   },
 ) {}
+
+/**
+ * 400 Bad Request: a query parameter names a field the viewer may not read, so
+ * answering it would reveal the field's values — `filter[<field>]` matches on
+ * them, `sort=<field>` orders by them. `ResourceService.authorize`'s `fields`
+ * policy answers it, with `source.parameter` naming the parameter (`sort`, or
+ * `filter[<field>]`).
+ *
+ * @example
+ * ```ts
+ * import { deepStrictEqual } from "node:assert"
+ * import { ApiError } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const [error] = ApiError.toDocument(
+ *   new ApiError.HiddenFieldParameter({ field: "salary", parameter: "filter[salary]" })
+ * ).errors
+ * deepStrictEqual(error?.source, { parameter: "filter[salary]" })
+ * ```
+ *
+ * @since 0.36.0
+ * @category errors
+ */
+export class HiddenFieldParameter extends make<HiddenFieldParameter>()("HiddenFieldParameter", {
+  status: 400,
+  code: "hidden_field_parameter",
+  title: "Hidden Field Parameter",
+  fields: { field: Schema.String, parameter: Schema.String },
+  detail: (e) => `The field "${e.field}" is not readable, so "${e.parameter}" may not name it`,
+  source: (e) => ({ parameter: e.parameter }),
+}) {}
 
 /**
  * The standard query-parameter errors JSON:API §Query Parameters implies:
