@@ -1256,7 +1256,7 @@ const dereferencing = (
 ): RuleImpl => ({
   rule: judging.rule,
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn(judging.rule.id)(function* () {
       const { rule } = judging;
       const { resolved, unresolved } = probeable(ctx, searched.roles);
       const io = budgeted(ctx, REQUEST_BUDGET);
@@ -1281,7 +1281,7 @@ const dereferencing = (
         : `no ${what} (searched ${fetched.map(searchedAs).join(", ")})`;
       const result = yield* crawl(judging, io, ctx.options.baseUrl, found);
       return outcomeOf(rule, result, fetched, io.spent(), none, unresolved);
-    }),
+    })(),
 });
 
 /** A link the document carries at all: absent or `null` is no link to follow. */

@@ -108,7 +108,7 @@ const noUnrequestedIncluded: RuleImpl = {
     "The server MUST NOT include unrequested resource objects in the `included` section of the compound document.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/document/no-unrequested-included")(function* () {
       const impl = noUnrequestedIncluded.rule;
       const { resolved, unresolved } = probeable(ctx, READ_ROLES);
       const including = Arr.filter(resolved, ({ endpoint }) =>
@@ -181,7 +181,7 @@ const noUnrequestedIncluded: RuleImpl = {
           "no endpoint declaring `include` answered a one-path include with a compound document whose primary data shows that relationship's linkage",
         );
       return settle(impl, probes, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 // The identities a single-hop `include=name` requests, or `None` when the
@@ -251,7 +251,10 @@ const relationshipNotFound: RuleImpl = {
     "MUST",
     "A server MUST return 404 Not Found when processing a request to fetch a relationship link URL that does not exist.",
   ),
-  run: (ctx) => underAbsent("relationship", relationshipNotFound.rule, "relationship")(ctx),
+  run: (ctx) =>
+    Effect.fn("spec/status/relationship-not-found")(function* () {
+      return yield* underAbsent("relationship", relationshipNotFound.rule, "relationship")(ctx);
+    })(),
 };
 
 const relatedNotFound: RuleImpl = {
@@ -262,7 +265,10 @@ const relatedNotFound: RuleImpl = {
     "SHOULD",
     "A related resource link of a resource that does not exist does not exist either, so a request to fetch it SHOULD be answered with 404 Not Found, as a request for the resource itself MUST be.",
   ),
-  run: (ctx) => underAbsent("related", relatedNotFound.rule, "related")(ctx),
+  run: (ctx) =>
+    Effect.fn("spec/status/related-not-found")(function* () {
+      return yield* underAbsent("related", relatedNotFound.rule, "related")(ctx);
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -289,7 +295,7 @@ const relatedToOneNull: RuleImpl = {
     "`null` is the appropriate primary data when the requested URL might correspond to a single resource but doesn't currently, so the related resource URL of an empty to-one relationship MUST be answered with 200 OK and `data: null`.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/status/related-to-one-null")(function* () {
       const impl = relatedToOneNull.rule;
       const related = Arr.filter(ctx.endpoints, (endpoint) => endpoint.role === "related");
       if (Arr.isReadonlyArrayEmpty(related)) return skip(impl, "no related endpoint in this api");
@@ -352,7 +358,7 @@ const relatedToOneNull: RuleImpl = {
           "no readable resource showed an empty to-one relationship that has a related endpoint",
         );
       return settle(impl, probes, findings);
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -384,7 +390,7 @@ const relationshipDataIdentifiers: RuleImpl = {
     "The primary data in the response document MUST match the appropriate value for resource linkage: `null`, a resource identifier object, or an array of them, which carry only `type`, `id` (or `lid`) and `meta`.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/document/relationship-data-identifiers")(function* () {
       const impl = relationshipDataIdentifiers.rule;
       const { resolved, unresolved } = probeable(ctx, ["relationship"]);
       if (Arr.isReadonlyArrayEmpty(resolved))
@@ -422,7 +428,7 @@ const relationshipDataIdentifiers: RuleImpl = {
       if (evaluated === 0)
         return skip(impl, "no relationship endpoint answered with a document carrying `data`");
       return settle(impl, evaluated, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -493,7 +499,7 @@ const paginationLinks: RuleImpl = {
     "Pagination links MUST appear in the links object that corresponds to a collection, and the keys `first`, `last`, `prev` and `next` MUST either be omitted or have a `null` value when they don't name a link.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/pagination/links-placement")(function* () {
       const impl = paginationLinks.rule;
       const { resolved, unresolved } = probeable(ctx, READ_ROLES);
       if (Arr.isReadonlyArrayEmpty(resolved))
@@ -523,7 +529,7 @@ const paginationLinks: RuleImpl = {
       );
       if (evaluated === 0) return skip(impl, "no read endpoint answered with a JSON:API document");
       return settle(impl, evaluated, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -543,32 +549,40 @@ const atMembersIgnored: RuleImpl = {
     'A JSON:API processor MUST completely ignore @-Members (members whose names begin with "@"), so a create carrying them where the resource object or its `attributes` would otherwise admit no such member MUST NOT be refused for them.',
   ),
   run: (ctx) =>
-    overTargets(ctx, atMembersIgnored.rule, targets(ctx, "create"), "create endpoint", (target) => {
-      const via = viaCreateEndpoint(ctx, target);
-      return withCreated(
+    Effect.fn("spec/document/at-members-ignored")(function* () {
+      return yield* overTargets(
         ctx,
         atMembersIgnored.rule,
-        target,
-        {
-          ...via,
-          send: (payload: Payload) => {
-            const annotated = {
-              ...payload,
-              [AT_MEMBER]: "ignored",
-              attributes: { ...payload.attributes, [AT_MEMBER]: "ignored" },
-            };
-            return via.send(annotated);
-          },
+        targets(ctx, "create"),
+        "create endpoint",
+        (target) => {
+          const via = viaCreateEndpoint(ctx, target);
+          return withCreated(
+            ctx,
+            atMembersIgnored.rule,
+            target,
+            {
+              ...via,
+              send: (payload: Payload) => {
+                const annotated = {
+                  ...payload,
+                  [AT_MEMBER]: "ignored",
+                  attributes: { ...payload.attributes, [AT_MEMBER]: "ignored" },
+                };
+                return via.send(annotated);
+              },
+            },
+            (created): Effect.Effect<Verdict> =>
+              Effect.succeed(
+                Created.$match(created, {
+                  Unbuilt: ({ reason }) => undecided(reason),
+                  Sent: ({ observation }) => judgeAtMembers(target, observation),
+                }),
+              ),
+          );
         },
-        (created): Effect.Effect<Verdict> =>
-          Effect.succeed(
-            Created.$match(created, {
-              Unbuilt: ({ reason }) => undecided(reason),
-              Sent: ({ observation }) => judgeAtMembers(target, observation),
-            }),
-          ),
       );
-    }),
+    })(),
 };
 
 const judgeAtMembers = (

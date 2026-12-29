@@ -141,7 +141,7 @@ const atomicMalformedRejected: RuleImpl = {
     "An atomic operations request document's `atomic:operations` member MUST be an array of operation objects, so a server MUST reject a document whose `atomic:operations` is not an array.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/atomic/malformed-operations-rejected")(function* () {
       const endpoint = operationsEndpoint(ctx);
       if (endpoint === undefined)
         return skip(atomicMalformedRejected.rule, "no atomic operations endpoint");
@@ -175,7 +175,7 @@ const atomicMalformedRejected: RuleImpl = {
               }),
             ];
       return settle(atomicMalformedRejected.rule, 1, findings);
-    }),
+    })(),
 };
 
 const atomicResponseExt: RuleImpl = {
@@ -190,38 +190,39 @@ const atomicResponseExt: RuleImpl = {
     requirement:
       "Clients and servers MUST specify the `ext` media type parameter in the `Content-Type` header when they have applied one or more extensions to a JSON:API document — so a response to an atomic operations request, which applies that extension, names its URI in `ext`.",
   },
-  run: (ctx) => {
-    const endpoint = operationsEndpoint(ctx);
-    if (endpoint === undefined)
-      return Effect.succeed(skip(atomicResponseExt.rule, "no atomic operations endpoint"));
-    const send = (payload: Payload) =>
-      idempotencyHeaders(endpoint).pipe(
-        Effect.flatMap((key) =>
-          ctx.request({
-            method: endpoint.method,
-            url: endpoint.path,
-            headers: { ...atomicHeaders, ...key },
-            body: { "atomic:operations": [{ op: "add", data: payload }] },
-          }),
-        ),
-      );
-    return overTargets(
-      ctx,
-      atomicResponseExt.rule,
-      atomicTargets(ctx, endpoint),
-      "atomic operations endpoint",
-      (target) =>
-        withCreated(
-          ctx,
-          atomicResponseExt.rule,
-          target,
-          { send, identify: atomicIdentity },
-          onAccepted(target, ({ observation }) =>
-            Effect.succeed(judgeAtomicMediaType(target, observation)),
+  run: (ctx) =>
+    Effect.fn("spec/atomic/response-ext-parameter")(function* () {
+      const endpoint = operationsEndpoint(ctx);
+      if (endpoint === undefined)
+        return yield* Effect.succeed(skip(atomicResponseExt.rule, "no atomic operations endpoint"));
+      const send = (payload: Payload) =>
+        idempotencyHeaders(endpoint).pipe(
+          Effect.flatMap((key) =>
+            ctx.request({
+              method: endpoint.method,
+              url: endpoint.path,
+              headers: { ...atomicHeaders, ...key },
+              body: { "atomic:operations": [{ op: "add", data: payload }] },
+            }),
           ),
-        ),
-    );
-  },
+        );
+      return yield* overTargets(
+        ctx,
+        atomicResponseExt.rule,
+        atomicTargets(ctx, endpoint),
+        "atomic operations endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            atomicResponseExt.rule,
+            target,
+            { send, identify: atomicIdentity },
+            onAccepted(target, ({ observation }) =>
+              Effect.succeed(judgeAtomicMediaType(target, observation)),
+            ),
+          ),
+      );
+    })(),
 };
 
 const judgeAtomicMediaType = (target: WriteTarget, observation: Observation): Verdict => {
@@ -566,19 +567,22 @@ const atomicLidResolution: RuleImpl = {
     "MUST",
     "A `lid` assigned by one operation MUST be resolvable as a reference in every later operation of the same request — so a resource a later operation names by that `lid`, whether as linkage or as its target, is the one the earlier operation created, under the id the server gave it.",
   ),
-  run: (ctx) => {
-    const endpoint = operationsEndpoint(ctx);
-    if (endpoint === undefined)
-      return Effect.succeed(skip(atomicLidResolution.rule, "no atomic operations endpoint"));
-    const found = atomicTargets(ctx, endpoint);
-    return overTargetsAll(
-      ctx,
-      atomicLidResolution.rule,
-      found,
-      "atomic operations endpoint",
-      (target) => lidProbes(ctx, endpoint, found.targets, target),
-    );
-  },
+  run: (ctx) =>
+    Effect.fn("spec/atomic/lid-resolution")(function* () {
+      const endpoint = operationsEndpoint(ctx);
+      if (endpoint === undefined)
+        return yield* Effect.succeed(
+          skip(atomicLidResolution.rule, "no atomic operations endpoint"),
+        );
+      const found = atomicTargets(ctx, endpoint);
+      return yield* overTargetsAll(
+        ctx,
+        atomicLidResolution.rule,
+        found,
+        "atomic operations endpoint",
+        (target) => lidProbes(ctx, endpoint, found.targets, target),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -815,18 +819,21 @@ const atomicAllOrNothing: RuleImpl = {
     "MUST",
     "If an operation in an atomic operations request fails, the server MUST NOT apply any of the operations in that request, and MUST respond with an error document — so a request whose last operation names a `lid` no operation assigned leaves the collection as it was.",
   ),
-  run: (ctx) => {
-    const endpoint = operationsEndpoint(ctx);
-    if (endpoint === undefined)
-      return Effect.succeed(skip(atomicAllOrNothing.rule, "no atomic operations endpoint"));
-    return overTargets(
-      ctx,
-      atomicAllOrNothing.rule,
-      atomicTargets(ctx, endpoint),
-      "atomic operations endpoint",
-      (target) => allOrNothingProbe(ctx, endpoint, target),
-    );
-  },
+  run: (ctx) =>
+    Effect.fn("spec/atomic/all-or-nothing")(function* () {
+      const endpoint = operationsEndpoint(ctx);
+      if (endpoint === undefined)
+        return yield* Effect.succeed(
+          skip(atomicAllOrNothing.rule, "no atomic operations endpoint"),
+        );
+      return yield* overTargets(
+        ctx,
+        atomicAllOrNothing.rule,
+        atomicTargets(ctx, endpoint),
+        "atomic operations endpoint",
+        (target) => allOrNothingProbe(ctx, endpoint, target),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -966,18 +973,21 @@ const atomicResultsOrder: RuleImpl = {
     "MUST",
     "A server that processes every operation of an atomic request successfully MUST answer with `atomic:results`, one result object per operation in the same order as the operations — the result of an operation that produces no data carrying no `data` — so a client can match each result to its operation by position.",
   ),
-  run: (ctx) => {
-    const endpoint = operationsEndpoint(ctx);
-    if (endpoint === undefined)
-      return Effect.succeed(skip(atomicResultsOrder.rule, "no atomic operations endpoint"));
-    return overTargets(
-      ctx,
-      atomicResultsOrder.rule,
-      atomicTargets(ctx, endpoint),
-      "atomic operations endpoint",
-      (target) => orderProbe(ctx, endpoint, target),
-    );
-  },
+  run: (ctx) =>
+    Effect.fn("spec/atomic/results-order")(function* () {
+      const endpoint = operationsEndpoint(ctx);
+      if (endpoint === undefined)
+        return yield* Effect.succeed(
+          skip(atomicResultsOrder.rule, "no atomic operations endpoint"),
+        );
+      return yield* overTargets(
+        ctx,
+        atomicResultsOrder.rule,
+        atomicTargets(ctx, endpoint),
+        "atomic operations endpoint",
+        (target) => orderProbe(ctx, endpoint, target),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -1089,18 +1099,21 @@ const atomicRemoveAbsent: RuleImpl = {
     "MUST",
     "A `remove` operation on a to-many relationship removes the members its `data` names, as a DELETE to the relationship's URL does; if the server is able to update the relationship it MUST return a result with no `data` — so a `remove` naming a resource that does not exist, which is already missing from the relationship, succeeds.",
   ),
-  run: (ctx) => {
-    const endpoint = operationsEndpoint(ctx);
-    if (endpoint === undefined)
-      return Effect.succeed(skip(atomicRemoveAbsent.rule, "no atomic operations endpoint"));
-    return overTargets(
-      ctx,
-      atomicRemoveAbsent.rule,
-      atomicTargets(ctx, endpoint),
-      "atomic operations endpoint",
-      (target) => removeAbsentProbe(ctx, endpoint, target),
-    );
-  },
+  run: (ctx) =>
+    Effect.fn("spec/atomic/remove-absent-succeeds")(function* () {
+      const endpoint = operationsEndpoint(ctx);
+      if (endpoint === undefined)
+        return yield* Effect.succeed(
+          skip(atomicRemoveAbsent.rule, "no atomic operations endpoint"),
+        );
+      return yield* overTargets(
+        ctx,
+        atomicRemoveAbsent.rule,
+        atomicTargets(ctx, endpoint),
+        "atomic operations endpoint",
+        (target) => removeAbsentProbe(ctx, endpoint, target),
+      );
+    })(),
 };
 
 /**

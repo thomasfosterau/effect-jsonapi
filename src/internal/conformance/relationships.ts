@@ -411,14 +411,16 @@ const updateReplaces: RuleImpl = {
     "A PATCH to a URL from a relationship link replaces the relationship: a to-one relationship with the resource identifier object (or `null`) its `data` carries; for a to-many relationship the server MUST either completely replace every member of the relationship, return an appropriate error response if some resources can not be found or accessed, or return a 403 Forbidden response if complete replacement is not allowed by the server.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      updateReplaces.rule,
-      ofMethod("PATCH"),
-      "PATCH relationship endpoint",
-      planFor,
-      readBackOf(updateReplaces.rule, sendReplace),
-    ),
+    Effect.fn("spec/relationships/update-replaces")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        updateReplaces.rule,
+        ofMethod("PATCH"),
+        "PATCH relationship endpoint",
+        planFor,
+        readBackOf(updateReplaces.rule, sendReplace),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -487,14 +489,16 @@ const updateToOneNull: RuleImpl = {
     "A server MUST respond to PATCH requests to a URL from a to-one relationship link as described below. The PATCH request MUST include a top-level member named `data` containing one of a resource identifier object corresponding to the new related resource, or `null`, to remove the relationship.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      updateToOneNull.rule,
-      (endpoint) => endpoint.method === "PATCH" && endpoint.linkage === "one",
-      "PATCH endpoint on a to-one relationship",
-      clearablePlanFor,
-      readBackOf(updateToOneNull.rule, sendClear),
-    ),
+    Effect.fn("spec/relationships/update-to-one-null")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        updateToOneNull.rule,
+        (endpoint) => endpoint.method === "PATCH" && endpoint.linkage === "one",
+        "PATCH endpoint on a to-one relationship",
+        clearablePlanFor,
+        readBackOf(updateToOneNull.rule, sendClear),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -526,14 +530,16 @@ const addAppends: RuleImpl = {
     "If a client makes a POST request to a URL from a relationship link, the server MUST add the specified members to the relationship unless they are already present.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      addAppends.rule,
-      ofMethod("POST"),
-      "POST relationship endpoint",
-      planFor,
-      readBackOf(addAppends.rule, sendAppend),
-    ),
+    Effect.fn("spec/relationships/add-appends")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        addAppends.rule,
+        ofMethod("POST"),
+        "POST relationship endpoint",
+        planFor,
+        readBackOf(addAppends.rule, sendAppend),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -624,14 +630,16 @@ const removeDeletes: RuleImpl = {
     "If the client makes a DELETE request to a URL from a relationship link the server MUST delete the specified members from the relationship or return a 403 Forbidden response.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      removeDeletes.rule,
-      ofMethod("DELETE"),
-      "DELETE relationship endpoint",
-      planFor,
-      readBackOf(removeDeletes.rule, sendRemove),
-    ),
+    Effect.fn("spec/relationships/remove-deletes")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        removeDeletes.rule,
+        ofMethod("DELETE"),
+        "DELETE relationship endpoint",
+        planFor,
+        readBackOf(removeDeletes.rule, sendRemove),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -773,14 +781,16 @@ const writeResponse: RuleImpl = {
     "A successful relationship update is answered 202 Accepted when its processing has not completed; 204 No Content when it is successful and the relationship matches the request; or 200 OK with a document whose primary data is the updated relationship — or, when the client's current data remain up to date, a document with only top-level meta data.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      writeResponse.rule,
-      (endpoint) => Option.isSome(sendFor(endpoint.method)),
-      "relationship write endpoint",
-      (ctx, target) => planOf(ctx, target, true),
-      respond,
-    ),
+    Effect.fn("spec/relationships/write-response")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        writeResponse.rule,
+        (endpoint) => Option.isSome(sendFor(endpoint.method)),
+        "relationship write endpoint",
+        (ctx, target) => planOf(ctx, target, true),
+        respond,
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -842,14 +852,16 @@ const absentLinked404: RuleImpl = {
     "A server MUST return 404 Not Found when processing a request that references a related resource that does not exist.",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      absentLinked404.rule,
-      (endpoint) => endpoint.method === "PATCH" || endpoint.method === "POST",
-      "PATCH or POST relationship endpoint",
-      absentPlanFor,
-      linkAbsent,
-    ),
+    Effect.fn("spec/relationships/absent-related-404")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        absentLinked404.rule,
+        (endpoint) => endpoint.method === "PATCH" || endpoint.method === "POST",
+        "PATCH or POST relationship endpoint",
+        absentPlanFor,
+        linkAbsent,
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -951,14 +963,16 @@ const removeAbsentSucceeds: RuleImpl = {
     "If all of the specified resources are able to be removed from, or are already missing from, the relationship then the server MUST return a successful response — so a DELETE to a URL from a relationship link naming a resource that does not exist, which is already missing from the relationship, succeeds (or is refused with 403 Forbidden).",
   ),
   run: (ctx) =>
-    overRelationshipWrites(
-      ctx,
-      removeAbsentSucceeds.rule,
-      ofMethod("DELETE"),
-      "DELETE relationship endpoint",
-      absentRemovePlanFor,
-      removeAbsent,
-    ),
+    Effect.fn("spec/relationships/remove-absent-succeeds")(function* () {
+      return yield* overRelationshipWrites(
+        ctx,
+        removeAbsentSucceeds.rule,
+        ofMethod("DELETE"),
+        "DELETE relationship endpoint",
+        absentRemovePlanFor,
+        removeAbsent,
+      );
+    })(),
 };
 
 /**

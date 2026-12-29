@@ -279,17 +279,19 @@ const clientIdRule = (channel: Channel, impl: Rule): RuleImpl => ({
   creates: true,
   rule: impl,
   run: (ctx) =>
-    overClientIds(ctx, channel, impl, true, (target, id) =>
-      withCreated(
-        ctx,
-        impl,
-        target,
-        channel.via(ctx, target, id),
-        onAccepted(target, (created) =>
-          Effect.succeed(judgeCreated(channel, impl, target, id, created)),
+    Effect.fn(impl.id)(function* () {
+      return yield* overClientIds(ctx, channel, impl, true, (target, id) =>
+        withCreated(
+          ctx,
+          impl,
+          target,
+          channel.via(ctx, target, id),
+          onAccepted(target, (created) =>
+            Effect.succeed(judgeCreated(channel, impl, target, id, created)),
+          ),
         ),
-      ),
-    ),
+      );
+    })(),
 });
 
 // ---------------------------------------------------------------------------
@@ -317,41 +319,43 @@ const conflictIdRule = (channel: Channel, impl: Rule, see: string): RuleImpl => 
   creates: true,
   rule: impl,
   run: (ctx) =>
-    overClientIds(ctx, channel, impl, true, (target, id) => {
-      const via = channel.via(ctx, target, id);
-      const under = channel.under(target, id);
-      return withCreated(
-        ctx,
-        impl,
-        target,
-        via,
-        onAccepted(target, (first) =>
-          Option.match(notHeldUnder(under, id, first, see), {
-            onSome: (reason) => Effect.succeed(undecided(reason)),
-            // A fresh payload under the same id, so a 409 is the id's and not
-            // a uniqueness constraint on the fixture's attributes; anything a
-            // wrong 2xx makes is vetted and disposed of like the first. Each
-            // is a request of its own: the second, refused, applies nothing.
-            onNone: () =>
-              withCreated(ctx, impl, target, via, (second) =>
-                Effect.succeed(
-                  Created.$match(second, {
-                    Unbuilt: ({ reason }) => undecided(reason),
-                    Sent: ({ observation }) =>
-                      judgeStatus(
-                        impl,
-                        target,
-                        observation,
-                        409,
-                        `${under}, sent again while ${first.entry.type}:${id} the kit had just created holds that id,`,
-                      ),
-                  }),
-                ),
-              ).pipe(Effect.map((verdict) => plusRequests(verdict, 1))),
-          }),
-        ),
-      );
-    }),
+    Effect.fn(impl.id)(function* () {
+      return yield* overClientIds(ctx, channel, impl, true, (target, id) => {
+        const via = channel.via(ctx, target, id);
+        const under = channel.under(target, id);
+        return withCreated(
+          ctx,
+          impl,
+          target,
+          via,
+          onAccepted(target, (first) =>
+            Option.match(notHeldUnder(under, id, first, see), {
+              onSome: (reason) => Effect.succeed(undecided(reason)),
+              // A fresh payload under the same id, so a 409 is the id's and not
+              // a uniqueness constraint on the fixture's attributes; anything a
+              // wrong 2xx makes is vetted and disposed of like the first. Each
+              // is a request of its own: the second, refused, applies nothing.
+              onNone: () =>
+                withCreated(ctx, impl, target, via, (second) =>
+                  Effect.succeed(
+                    Created.$match(second, {
+                      Unbuilt: ({ reason }) => undecided(reason),
+                      Sent: ({ observation }) =>
+                        judgeStatus(
+                          impl,
+                          target,
+                          observation,
+                          409,
+                          `${under}, sent again while ${first.entry.type}:${id} the kit had just created holds that id,`,
+                        ),
+                    }),
+                  ),
+                ).pipe(Effect.map((verdict) => plusRequests(verdict, 1))),
+            }),
+          ),
+        );
+      });
+    })(),
 });
 
 // ---------------------------------------------------------------------------
@@ -436,27 +440,29 @@ const unsupportedRule = (channel: Channel, impl: Rule): RuleImpl => ({
   creates: true,
   rule: impl,
   run: (ctx) =>
-    overClientIds(ctx, channel, impl, false, (target, id) =>
-      withCreated(ctx, impl, target, channel.via(ctx, target, id), (created) =>
-        Effect.succeed(
-          Created.$match(created, {
-            Unbuilt: ({ reason }) => undecided(reason),
-            Sent: ({ observation, entry }) =>
-              judgeUnsupported(
-                channel,
-                impl,
-                target,
-                id,
-                observation,
-                madeUnder(
-                  Option.flatMap(entry, ({ id: made }) => Option.fromUndefinedOr(made)),
+    Effect.fn(impl.id)(function* () {
+      return yield* overClientIds(ctx, channel, impl, false, (target, id) =>
+        withCreated(ctx, impl, target, channel.via(ctx, target, id), (created) =>
+          Effect.succeed(
+            Created.$match(created, {
+              Unbuilt: ({ reason }) => undecided(reason),
+              Sent: ({ observation, entry }) =>
+                judgeUnsupported(
+                  channel,
+                  impl,
+                  target,
                   id,
+                  observation,
+                  madeUnder(
+                    Option.flatMap(entry, ({ id: made }) => Option.fromUndefinedOr(made)),
+                    id,
+                  ),
                 ),
-              ),
-          }),
+            }),
+          ),
         ),
-      ),
-    ),
+      );
+    })(),
 });
 
 // ---------------------------------------------------------------------------

@@ -1248,37 +1248,38 @@ const judgeCollection = (
  */
 export const evaluation: RuleImpl = {
   rule,
-  run: (ctx) => {
-    const targets = Arr.filter(
-      probeable(ctx, ["collection"]).resolved,
-      ({ endpoint }) => endpoint.filterGrammar,
-    );
-    if (Arr.isReadonlyArrayEmpty(targets))
-      return Effect.succeed(
-        skip(
-          rule,
-          "no collection endpoint declares the filter grammar (`filter: true`); endpoints using the per-key `filter: { … }` escape hatch do not implement the profile",
-        ),
+  run: (ctx) =>
+    Effect.fn(rule.id)(function* () {
+      const targets = Arr.filter(
+        probeable(ctx, ["collection"]).resolved,
+        ({ endpoint }) => endpoint.filterGrammar,
       );
-    const io = budgeted(ctx, REQUEST_BUDGET);
-    return Effect.map(
-      Effect.forEach(targets, ({ endpoint, path }) => judgeCollection(io, ctx, endpoint, path), {
-        concurrency: 1,
-      }),
-      (perCollection) => {
-        const judged = Arr.flatten(perCollection);
-        const decided = Arr.filter(judged, Judged.$is("Decided"));
-        const why = Arr.map(Arr.filter(judged, Judged.$is("Undecided")), ({ why }) => why).join(
-          "; ",
+      if (Arr.isReadonlyArrayEmpty(targets))
+        return yield* Effect.succeed(
+          skip(
+            rule,
+            "no collection endpoint declares the filter grammar (`filter: true`); endpoints using the per-key `filter: { … }` escape hatch do not implement the profile",
+          ),
         );
-        if (Arr.isReadonlyArrayEmpty(decided)) return skip(rule, `no filter was decided: ${why}`);
-        return settle(
-          rule,
-          Arr.length(decided),
-          Arr.flatMap(decided, ({ findings }) => findings),
-          why === "" ? Option.none() : Option.some(`not decided: ${why}`),
-        );
-      },
-    );
-  },
+      const io = budgeted(ctx, REQUEST_BUDGET);
+      return yield* Effect.map(
+        Effect.forEach(targets, ({ endpoint, path }) => judgeCollection(io, ctx, endpoint, path), {
+          concurrency: 1,
+        }),
+        (perCollection) => {
+          const judged = Arr.flatten(perCollection);
+          const decided = Arr.filter(judged, Judged.$is("Decided"));
+          const why = Arr.map(Arr.filter(judged, Judged.$is("Undecided")), ({ why }) => why).join(
+            "; ",
+          );
+          if (Arr.isReadonlyArrayEmpty(decided)) return skip(rule, `no filter was decided: ${why}`);
+          return settle(
+            rule,
+            Arr.length(decided),
+            Arr.flatMap(decided, ({ findings }) => findings),
+            why === "" ? Option.none() : Option.some(`not decided: ${why}`),
+          );
+        },
+      );
+    })(),
 };

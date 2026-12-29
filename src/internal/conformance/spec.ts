@@ -162,7 +162,7 @@ const responseMediaType: RuleImpl = {
     "Servers MUST send all JSON:API data in response documents with the header `Content-Type: application/vnd.api+json` without any media type parameters other than `ext` and `profile`.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/response-media-type")(function* () {
       const { resolved, unresolved } = readable(ctx);
       if (Arr.isReadonlyArrayEmpty(resolved))
         return skip(responseMediaType.rule, noProbeReason("JSON:API read endpoint", unresolved));
@@ -206,7 +206,7 @@ const responseMediaType: RuleImpl = {
         }
       });
       return settle(responseMediaType.rule, resolved.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 const varyAccept: RuleImpl = {
@@ -218,7 +218,7 @@ const varyAccept: RuleImpl = {
     "Servers that support the `ext` or `profile` media type parameters SHOULD specify the `Vary` header with `Accept` as one of its values. This applies to responses with and without any profiles or extensions applied.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/vary-accept")(function* () {
       const { resolved, unresolved } = readable(ctx);
       const target = resolved[0];
       if (target === undefined)
@@ -246,14 +246,14 @@ const varyAccept: RuleImpl = {
       });
       if (refused.status === 406) check(`the 406 from ${target.path}`, refused);
       return settle(varyAccept.rule, resolved.length + 1, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 // A write whose `Content-Type` carries `parameter` is a 415.
 const contentTypeRefused = (rule: Rule, parameter: string, what: string): RuleImpl => ({
   rule,
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn(rule.id)(function* () {
       const roles = ["create", "update", "relationshipWrite"] as const;
       const { resolved, unresolved } = probeable(ctx, roles);
       // The create endpoint first: of the three it is the one whose URL names
@@ -290,7 +290,7 @@ const contentTypeRefused = (rule: Rule, parameter: string, what: string): RuleIm
         );
       }
       return settle(rule, 1, findings);
-    }),
+    })(),
 });
 
 const contentTypeParameters = contentTypeRefused(
@@ -347,7 +347,7 @@ const appliedExtensionNamed: RuleImpl = {
     "Clients and servers MUST specify the `ext` media type parameter in the `Content-Type` header when they have applied one or more extensions to a JSON:API document. So an endpoint answers a request for an extension it declares with the extension's URI in `ext`, and carries none of the extension's members without it.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/applied-extension-named")(function* () {
       const { rule } = appliedExtensionNamed;
       const { resolved, unresolved } = readable({
         ...ctx,
@@ -396,7 +396,7 @@ const appliedExtensionNamed: RuleImpl = {
         { concurrency: 1 },
       );
       return settle(rule, resolved.length * 2, Arr.flatten(findings), coverageNote(unresolved));
-    }),
+    })(),
 };
 
 const acceptParameters: RuleImpl = {
@@ -408,7 +408,7 @@ const acceptParameters: RuleImpl = {
     "Servers MUST respond with a 406 Not Acceptable status code if a request's `Accept` header contains the JSON:API media type and all instances of that media type are modified with media type parameters other than `ext` or `profile`.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/accept-parameters")(function* () {
       const target = readable(ctx).resolved[0];
       if (target === undefined)
         return skip(acceptParameters.rule, noProbeReason("JSON:API read endpoint", []));
@@ -429,7 +429,7 @@ const acceptParameters: RuleImpl = {
               }),
             ];
       return settle(acceptParameters.rule, 1, findings);
-    }),
+    })(),
 };
 
 const acceptWeight: RuleImpl = {
@@ -441,7 +441,7 @@ const acceptWeight: RuleImpl = {
     "A `q` weight is an Accept-header parameter, not a media type parameter (RFC 9110 §12.4.2), so a JSON:API media type instance carrying only a non-zero `q` MUST NOT be counted as parameterised and MUST NOT be rejected with 406.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/accept-weight-is-not-a-parameter")(function* () {
       const target = readable(ctx).resolved[0];
       if (target === undefined)
         return skip(acceptWeight.rule, noProbeReason("JSON:API read endpoint", []));
@@ -474,7 +474,7 @@ const acceptWeight: RuleImpl = {
         { concurrency: 1, discard: true },
       );
       return settle(acceptWeight.rule, accepts.length, findings);
-    }),
+    })(),
 };
 
 const acceptWeightZero: RuleImpl = {
@@ -486,7 +486,7 @@ const acceptWeightZero: RuleImpl = {
     "`q=0` on the only JSON:API instance in `Accept` is an explicit refusal of that representation (RFC 9110 §12.4.2), so a server that can only answer JSON:API MUST respond 406.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/accept-weight-zero-refuses")(function* () {
       const target = readable(ctx).resolved[0];
       if (target === undefined)
         return skip(acceptWeightZero.rule, noProbeReason("JSON:API read endpoint", []));
@@ -506,7 +506,7 @@ const acceptWeightZero: RuleImpl = {
               }),
             ];
       return settle(acceptWeightZero.rule, 1, findings);
-    }),
+    })(),
 };
 
 const unknownProfileIgnored: RuleImpl = {
@@ -518,7 +518,7 @@ const unknownProfileIgnored: RuleImpl = {
     "A server MUST ignore `profile` parameters naming profiles it does not support, rather than rejecting the request.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/unknown-profile-ignored")(function* () {
       const target = readable(ctx).resolved[0];
       if (target === undefined)
         return skip(unknownProfileIgnored.rule, noProbeReason("JSON:API read endpoint", []));
@@ -538,7 +538,7 @@ const unknownProfileIgnored: RuleImpl = {
             ]
           : [];
       return settle(unknownProfileIgnored.rule, 1, findings);
-    }),
+    })(),
 };
 
 const unsupportedExtension: RuleImpl = {
@@ -550,7 +550,7 @@ const unsupportedExtension: RuleImpl = {
     "A server MUST respond with 406 Not Acceptable when every JSON:API instance in `Accept` names an `ext` extension URI it does not support.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/content-negotiation/unsupported-extension")(function* () {
       const target = readable(ctx).resolved[0];
       if (target === undefined)
         return skip(unsupportedExtension.rule, noProbeReason("JSON:API read endpoint", []));
@@ -570,7 +570,7 @@ const unsupportedExtension: RuleImpl = {
               }),
             ];
       return settle(unsupportedExtension.rule, 1, findings);
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -705,31 +705,33 @@ const topLevelMembers: RuleImpl = {
     "A JSON:API document MUST contain at least one of the top-level members `data`, `errors` or `meta`.",
   ),
   run: (ctx) =>
-    overDocuments(topLevelMembers.rule, {
-      check: (body, observation, where) => {
-        if (!isRecord(body)) {
-          return [
-            finding(topLevelMembers.rule, {
-              detail: `${where} answered a body that is not a JSON object`,
-              expected: "a JSON:API document object",
-              observed: describe(observation),
-              probe: observation.probe,
-            }),
-          ];
-        }
-        const has = ["data", "errors", "meta"].filter((member) => member in body);
-        return Arr.isReadonlyArrayNonEmpty(has)
-          ? []
-          : [
+    Effect.fn("spec/document/top-level-members")(function* () {
+      return yield* overDocuments(topLevelMembers.rule, {
+        check: (body, observation, where) => {
+          if (!isRecord(body)) {
+            return [
               finding(topLevelMembers.rule, {
-                detail: `${where} answered a document with none of \`data\`, \`errors\`, \`meta\``,
-                expected: "at least one of `data`, `errors`, `meta`",
-                observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ") || "(none)"}`,
+                detail: `${where} answered a body that is not a JSON object`,
+                expected: "a JSON:API document object",
+                observed: describe(observation),
                 probe: observation.probe,
               }),
             ];
-      },
-    })(ctx),
+          }
+          const has = ["data", "errors", "meta"].filter((member) => member in body);
+          return Arr.isReadonlyArrayNonEmpty(has)
+            ? []
+            : [
+                finding(topLevelMembers.rule, {
+                  detail: `${where} answered a document with none of \`data\`, \`errors\`, \`meta\``,
+                  expected: "at least one of `data`, `errors`, `meta`",
+                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ") || "(none)"}`,
+                  probe: observation.probe,
+                }),
+              ];
+        },
+      })(ctx);
+    })(),
 };
 
 const dataAndErrorsExclusive: RuleImpl = {
@@ -741,21 +743,23 @@ const dataAndErrorsExclusive: RuleImpl = {
     "The members `data` and `errors` MUST NOT coexist in the same document.",
   ),
   run: (ctx) =>
-    overDocuments(dataAndErrorsExclusive.rule, {
-      check: (body, observation, where) => {
-        if (!isRecord(body)) return [];
-        return "data" in body && "errors" in body
-          ? [
-              finding(dataAndErrorsExclusive.rule, {
-                detail: `${where} answered a document carrying both \`data\` and \`errors\``,
-                expected: "one of `data` / `errors`, never both",
-                observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
-                probe: observation.probe,
-              }),
-            ]
-          : [];
-      },
-    })(ctx),
+    Effect.fn("spec/document/data-and-errors-exclusive")(function* () {
+      return yield* overDocuments(dataAndErrorsExclusive.rule, {
+        check: (body, observation, where) => {
+          if (!isRecord(body)) return [];
+          return "data" in body && "errors" in body
+            ? [
+                finding(dataAndErrorsExclusive.rule, {
+                  detail: `${where} answered a document carrying both \`data\` and \`errors\``,
+                  expected: "one of `data` / `errors`, never both",
+                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
+                  probe: observation.probe,
+                }),
+              ]
+            : [];
+        },
+      })(ctx);
+    })(),
 };
 
 const includedRequiresData: RuleImpl = {
@@ -767,21 +771,23 @@ const includedRequiresData: RuleImpl = {
     "If a document does not contain a top-level `data` key, the `included` member MUST NOT be present.",
   ),
   run: (ctx) =>
-    overDocuments(includedRequiresData.rule, {
-      check: (body, observation, where) => {
-        if (!isRecord(body)) return [];
-        return "included" in body && !("data" in body)
-          ? [
-              finding(includedRequiresData.rule, {
-                detail: `${where} answered \`included\` with no top-level \`data\``,
-                expected: "`included` only alongside `data`",
-                observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
-                probe: observation.probe,
-              }),
-            ]
-          : [];
-      },
-    })(ctx),
+    Effect.fn("spec/document/included-requires-data")(function* () {
+      return yield* overDocuments(includedRequiresData.rule, {
+        check: (body, observation, where) => {
+          if (!isRecord(body)) return [];
+          return "included" in body && !("data" in body)
+            ? [
+                finding(includedRequiresData.rule, {
+                  detail: `${where} answered \`included\` with no top-level \`data\``,
+                  expected: "`included` only alongside `data`",
+                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
+                  probe: observation.probe,
+                }),
+              ]
+            : [];
+        },
+      })(ctx);
+    })(),
 };
 
 const fullLinkage: RuleImpl = {
@@ -793,29 +799,31 @@ const fullLinkage: RuleImpl = {
     "A compound document MUST NOT include resources that cannot be linked to the primary data: every resource in `included` must be identified by a resource identifier object reachable from the primary data or from another included resource — unless relationship fields that would otherwise contain that linkage are excluded by the request's sparse fieldsets.",
   ),
   run: (ctx) =>
-    overDocuments(fullLinkage.rule, {
-      applicable: (body) =>
-        isRecord(body) &&
-        Array.isArray(body["included"]) &&
-        Arr.isReadonlyArrayNonEmpty(body["included"]),
-      inapplicable:
-        "no endpoint returned a compound document — either none declares `include`, or no resource it returned carries inline relationship linkage to include",
-      check: (body, observation, where) => {
-        // The request's `fields[TYPE]` carry the spec's one exemption.
-        const fields = Linkage.requestedFieldsets(new URLSearchParams(where.split("?")[1] ?? ""));
-        const orphans = isJsonObject(body) ? Linkage.unlinkedIncluded(body, fields) : [];
-        return Arr.isReadonlyArrayEmpty(orphans)
-          ? []
-          : [
-              finding(fullLinkage.rule, {
-                detail: `${where} answered ${orphans.length} included resource(s) unreachable from the primary data`,
-                expected: "every `included` resource reachable through resource linkage",
-                observed: orphans.map(resourceLabel).join(", "),
-                probe: observation.probe,
-              }),
-            ];
-      },
-    })(ctx),
+    Effect.fn("spec/document/full-linkage")(function* () {
+      return yield* overDocuments(fullLinkage.rule, {
+        applicable: (body) =>
+          isRecord(body) &&
+          Array.isArray(body["included"]) &&
+          Arr.isReadonlyArrayNonEmpty(body["included"]),
+        inapplicable:
+          "no endpoint returned a compound document — either none declares `include`, or no resource it returned carries inline relationship linkage to include",
+        check: (body, observation, where) => {
+          // The request's `fields[TYPE]` carry the spec's one exemption.
+          const fields = Linkage.requestedFieldsets(new URLSearchParams(where.split("?")[1] ?? ""));
+          const orphans = isJsonObject(body) ? Linkage.unlinkedIncluded(body, fields) : [];
+          return Arr.isReadonlyArrayEmpty(orphans)
+            ? []
+            : [
+                finding(fullLinkage.rule, {
+                  detail: `${where} answered ${orphans.length} included resource(s) unreachable from the primary data`,
+                  expected: "every `included` resource reachable through resource linkage",
+                  observed: orphans.map(resourceLabel).join(", "),
+                  probe: observation.probe,
+                }),
+              ];
+        },
+      })(ctx);
+    })(),
 };
 
 const noDuplicateResources: RuleImpl = {
@@ -827,34 +835,36 @@ const noDuplicateResources: RuleImpl = {
     "A compound document MUST NOT include more than one resource object for each `type` and `id` pair.",
   ),
   run: (ctx) =>
-    overDocuments(noDuplicateResources.rule, {
-      applicable: (body) => resourceObjectsOf(Option.some(body)).length > 1,
-      inapplicable: "no endpoint returned a document carrying more than one resource object",
-      check: (body, observation, where) => {
-        const resources = resourceObjectsOf(Option.some(body));
-        const seen = MutableHashMap.empty<string, string>();
-        const duplicates: Array<string> = [];
-        Arr.forEach(resources, ({ pointer, resource }) => {
-          const key = identity(resource);
-          if (Option.isNone(key)) return;
-          Option.match(MutableHashMap.get(seen, key.value), {
-            onNone: () => MutableHashMap.set(seen, key.value, pointer),
-            onSome: (first) =>
-              duplicates.push(`${resourceLabel(resource)} at ${first} and ${pointer}`),
+    Effect.fn("spec/document/no-duplicate-resources")(function* () {
+      return yield* overDocuments(noDuplicateResources.rule, {
+        applicable: (body) => resourceObjectsOf(Option.some(body)).length > 1,
+        inapplicable: "no endpoint returned a document carrying more than one resource object",
+        check: (body, observation, where) => {
+          const resources = resourceObjectsOf(Option.some(body));
+          const seen = MutableHashMap.empty<string, string>();
+          const duplicates: Array<string> = [];
+          Arr.forEach(resources, ({ pointer, resource }) => {
+            const key = identity(resource);
+            if (Option.isNone(key)) return;
+            Option.match(MutableHashMap.get(seen, key.value), {
+              onNone: () => MutableHashMap.set(seen, key.value, pointer),
+              onSome: (first) =>
+                duplicates.push(`${resourceLabel(resource)} at ${first} and ${pointer}`),
+            });
           });
-        });
-        return Arr.isReadonlyArrayEmpty(duplicates)
-          ? []
-          : [
-              finding(noDuplicateResources.rule, {
-                detail: `${where} answered the same (type, id) more than once`,
-                expected: "one resource object per (type, id)",
-                observed: duplicates.join("; "),
-                probe: observation.probe,
-              }),
-            ];
-      },
-    })(ctx),
+          return Arr.isReadonlyArrayEmpty(duplicates)
+            ? []
+            : [
+                finding(noDuplicateResources.rule, {
+                  detail: `${where} answered the same (type, id) more than once`,
+                  expected: "one resource object per (type, id)",
+                  observed: duplicates.join("; "),
+                  probe: observation.probe,
+                }),
+              ];
+        },
+      })(ctx);
+    })(),
 };
 
 /** Whether a probe's URL supplies `include`, whatever its value — presence is the signal. */
@@ -877,7 +887,7 @@ const includedOnInclude: RuleImpl = {
     "If an endpoint supports the `include` parameter and a client supplies it, the server's response MUST be a compound document with an `included` key — even if that `included` key holds an empty array.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/document/included-on-include")(function* () {
       const { resolved, unresolved } = readable(ctx);
       const including = Arr.filter(resolved, ({ endpoint }) =>
         endpoint.queryKeys.includes("include"),
@@ -929,7 +939,7 @@ const includedOnInclude: RuleImpl = {
         onNonEmpty: (documents) =>
           settle(includedOnInclude.rule, documents.length, findings, coverageNote(unresolved)),
       });
-    }),
+    })(),
 };
 
 const resourceIdentification: RuleImpl = {
@@ -941,38 +951,40 @@ const resourceIdentification: RuleImpl = {
     "Every resource object MUST contain `id` and `type` members, except when the resource object originates at the client and represents a new resource; the values of both MUST be strings.",
   ),
   run: (ctx) =>
-    overDocuments(resourceIdentification.rule, {
-      applicable: (body) => Arr.isReadonlyArrayNonEmpty(resourcesOf(Option.some(body))),
-      inapplicable: "no endpoint returned a document carrying a resource object",
-      check: (body, observation, where) => {
-        const findings: Array<Finding> = [];
-        Arr.forEach(resourcesOf(Option.some(body)), ({ pointer, resource }) => {
-          const type = resource["type"];
-          if (!P.isString(type) || type === "") {
-            findings.push(
-              finding(resourceIdentification.rule, {
-                detail: `${where} answered a resource object at ${pointer} with no string \`type\``,
-                expected: "`type` present and a non-empty string",
-                observed: `type: ${render(type)}`,
-                probe: observation.probe,
-              }),
-            );
-          }
-          const id = resource["id"];
-          if (!P.isString(id) || id === "") {
-            findings.push(
-              finding(resourceIdentification.rule, {
-                detail: `${where} answered a resource object at ${pointer} with no string \`id\``,
-                expected: "`id` present and a non-empty string",
-                observed: `id: ${render(id)}`,
-                probe: observation.probe,
-              }),
-            );
-          }
-        });
-        return findings;
-      },
-    })(ctx),
+    Effect.fn("spec/document/resource-identification")(function* () {
+      return yield* overDocuments(resourceIdentification.rule, {
+        applicable: (body) => Arr.isReadonlyArrayNonEmpty(resourcesOf(Option.some(body))),
+        inapplicable: "no endpoint returned a document carrying a resource object",
+        check: (body, observation, where) => {
+          const findings: Array<Finding> = [];
+          Arr.forEach(resourcesOf(Option.some(body)), ({ pointer, resource }) => {
+            const type = resource["type"];
+            if (!P.isString(type) || type === "") {
+              findings.push(
+                finding(resourceIdentification.rule, {
+                  detail: `${where} answered a resource object at ${pointer} with no string \`type\``,
+                  expected: "`type` present and a non-empty string",
+                  observed: `type: ${render(type)}`,
+                  probe: observation.probe,
+                }),
+              );
+            }
+            const id = resource["id"];
+            if (!P.isString(id) || id === "") {
+              findings.push(
+                finding(resourceIdentification.rule, {
+                  detail: `${where} answered a resource object at ${pointer} with no string \`id\``,
+                  expected: "`id` present and a non-empty string",
+                  observed: `id: ${render(id)}`,
+                  probe: observation.probe,
+                }),
+              );
+            }
+          });
+          return findings;
+        },
+      })(ctx);
+    })(),
 };
 
 const jsonApiObject: RuleImpl = {
@@ -984,50 +996,52 @@ const jsonApiObject: RuleImpl = {
     "If present, the top-level `jsonapi` member MUST be an object; its `version` member, if present, MUST be a string, and its `ext` / `profile` members, if present, MUST be arrays of strings.",
   ),
   run: (ctx) =>
-    overDocuments(jsonApiObject.rule, {
-      applicable: (body) => isRecord(body) && "jsonapi" in body,
-      inapplicable: "no endpoint returned a document carrying a `jsonapi` member",
-      check: (body, observation, where) => {
-        if (!isRecord(body) || !("jsonapi" in body)) return [];
-        const value = body["jsonapi"];
-        if (!isRecord(value)) {
-          return [
-            finding(jsonApiObject.rule, {
-              detail: `${where} answered a non-object \`jsonapi\` member`,
-              expected: "a jsonapi object",
-              observed: render(value),
-              probe: observation.probe,
-            }),
-          ];
-        }
-        const findings: Array<Finding> = [];
-        if ("version" in value && !P.isString(value["version"])) {
-          findings.push(
-            finding(jsonApiObject.rule, {
-              detail: `${where} answered a non-string \`jsonapi.version\``,
-              expected: "a string",
-              observed: render(value["version"]),
-              probe: observation.probe,
-            }),
-          );
-        }
-        Arr.forEach(["ext", "profile"] as const, (member) => {
-          if (!(member in value)) return;
-          const list = value[member];
-          if (!Array.isArray(list) || list.some((uri) => !P.isString(uri))) {
+    Effect.fn("spec/document/jsonapi-object")(function* () {
+      return yield* overDocuments(jsonApiObject.rule, {
+        applicable: (body) => isRecord(body) && "jsonapi" in body,
+        inapplicable: "no endpoint returned a document carrying a `jsonapi` member",
+        check: (body, observation, where) => {
+          if (!isRecord(body) || !("jsonapi" in body)) return [];
+          const value = body["jsonapi"];
+          if (!isRecord(value)) {
+            return [
+              finding(jsonApiObject.rule, {
+                detail: `${where} answered a non-object \`jsonapi\` member`,
+                expected: "a jsonapi object",
+                observed: render(value),
+                probe: observation.probe,
+              }),
+            ];
+          }
+          const findings: Array<Finding> = [];
+          if ("version" in value && !P.isString(value["version"])) {
             findings.push(
               finding(jsonApiObject.rule, {
-                detail: `${where} answered a \`jsonapi.${member}\` that is not an array of strings`,
-                expected: "an array of URI strings",
-                observed: render(list),
+                detail: `${where} answered a non-string \`jsonapi.version\``,
+                expected: "a string",
+                observed: render(value["version"]),
                 probe: observation.probe,
               }),
             );
           }
-        });
-        return findings;
-      },
-    })(ctx),
+          Arr.forEach(["ext", "profile"] as const, (member) => {
+            if (!(member in value)) return;
+            const list = value[member];
+            if (!Array.isArray(list) || list.some((uri) => !P.isString(uri))) {
+              findings.push(
+                finding(jsonApiObject.rule, {
+                  detail: `${where} answered a \`jsonapi.${member}\` that is not an array of strings`,
+                  expected: "an array of URI strings",
+                  observed: render(list),
+                  probe: observation.probe,
+                }),
+              );
+            }
+          });
+          return findings;
+        },
+      })(ctx);
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -1074,7 +1088,7 @@ const errorDocumentStructure: RuleImpl = {
     "Error objects MUST be returned as an array keyed by `errors` in the top level of a JSON:API document.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/errors/error-document-shape")(function* () {
       const observations = yield* errorProbes(ctx);
       if (Arr.isReadonlyArrayEmpty(observations)) {
         return skip(
@@ -1100,7 +1114,7 @@ const errorDocumentStructure: RuleImpl = {
         }
       });
       return settle(errorDocumentStructure.rule, observations.length, findings);
-    }),
+    })(),
 };
 
 const errorMemberTypes: RuleImpl = {
@@ -1112,7 +1126,7 @@ const errorMemberTypes: RuleImpl = {
     "An error object's `id`, `status`, `code`, `title` and `detail` members MUST be strings, and `links`, `source` and `meta` MUST be objects.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/errors/error-member-types")(function* () {
       const observations = yield* errorProbes(ctx);
       const errors = observations.flatMap((observation) =>
         errorObjectsOf(observation.body).map((error) => ({ error, observation })),
@@ -1147,7 +1161,7 @@ const errorMemberTypes: RuleImpl = {
         });
       });
       return settle(errorMemberTypes.rule, errors.length, findings);
-    }),
+    })(),
 };
 
 const errorSourceDiscrimination: RuleImpl = {
@@ -1159,7 +1173,7 @@ const errorSourceDiscrimination: RuleImpl = {
     "An error object's `source` member MUST contain only `pointer` (a JSON Pointer to the associated entity in the request document), `parameter` (a URI query parameter name) or `header` (a request header name).",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/errors/error-source-discrimination")(function* () {
       const observations = yield* errorProbes(ctx);
       const sources = observations.flatMap((observation) =>
         errorObjectsOf(observation.body)
@@ -1212,7 +1226,7 @@ const errorSourceDiscrimination: RuleImpl = {
         });
       });
       return settle(errorSourceDiscrimination.rule, sources.length, findings);
-    }),
+    })(),
 };
 
 const errorStatusMatches: RuleImpl = {
@@ -1224,7 +1238,7 @@ const errorStatusMatches: RuleImpl = {
     "An error object's `status` is the HTTP status code applicable to the problem, so in a single-error document it SHOULD equal the response's status code.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/errors/error-status-matches-response")(function* () {
       const observations = (yield* errorProbes(ctx)).filter(
         (observation) => errorObjectsOf(observation.body).length === 1,
       );
@@ -1247,7 +1261,7 @@ const errorStatusMatches: RuleImpl = {
         }
       });
       return settle(errorStatusMatches.rule, observations.length, findings);
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -1348,71 +1362,74 @@ const sparseFieldsets = (where: Slot): RuleImpl => {
   return {
     rule: impl,
     run: (ctx) =>
-      overFieldsetEndpoints(
-        ctx,
-        impl,
-        where === "included"
-          ? "no endpoint returned an `included` resource, of a type it declares `fields[TYPE]` for, carrying two or more fields to project"
-          : "no endpoint returned a primary resource, of a type it declares `fields[TYPE]` for, carrying two or more fields to project",
-        ({ endpoint, path }, tally) =>
-          Effect.gen(function* () {
-            // Learn the field names (attributes, then relationships) this
-            // endpoint actually emits, then ask for exactly the first one: a
-            // projection rule needs a field set the server is known to be able
-            // to return. The `included` variant needs a compound document, so
-            // the baseline is taken with `include` on — on a relationship
-            // endpoint, its own relationship.
-            const baseline = yield* ctx.request({ url: path, headers: jsonApiAccept });
-            tally.probes += 1;
-            let source = baseline;
-            let base = path;
-            if (where === "included") {
-              if (!endpoint.queryKeys.includes("include")) return;
-              const includable = compoundIncludable(endpoint, baseline);
-              if (Arr.isReadonlyArrayEmpty(includable)) return;
-              base = withQuery(path, [["include", includable.join(",")]]);
-              source = yield* ctx.request({ url: base, headers: jsonApiAccept });
+      Effect.fn(impl.id)(function* () {
+        return yield* overFieldsetEndpoints(
+          ctx,
+          impl,
+          where === "included"
+            ? "no endpoint returned an `included` resource, of a type it declares `fields[TYPE]` for, carrying two or more fields to project"
+            : "no endpoint returned a primary resource, of a type it declares `fields[TYPE]` for, carrying two or more fields to project",
+          ({ endpoint, path }, tally) =>
+            Effect.gen(function* () {
+              // Learn the field names (attributes, then relationships) this
+              // endpoint actually emits, then ask for exactly the first one: a
+              // projection rule needs a field set the server is known to be able
+              // to return. The `included` variant needs a compound document, so
+              // the baseline is taken with `include` on — on a relationship
+              // endpoint, its own relationship.
+              const baseline = yield* ctx.request({ url: path, headers: jsonApiAccept });
               tally.probes += 1;
-              if (source.status < 200 || source.status >= 300) return;
-            }
-            const byType = fieldsByType(source.body, where);
-            yield* Effect.forEach(
-              fieldsOf(endpoint.queryKeys),
-              (type) =>
-                Effect.gen(function* () {
-                  const fields = Option.getOrUndefined(MutableHashMap.get(byType, type));
-                  if (fields === undefined || fields.length < 2) return;
-                  const requested = fields[0];
-                  if (requested === undefined) return;
-                  const url = withQuery(base, [[`fields[${type}]`, requested]]);
-                  const observation = yield* ctx.request({ url, headers: jsonApiAccept });
-                  tally.probes += 1;
-                  if (observation.status < 200 || observation.status >= 300) return;
-                  const subjects = resourcesOf(observation.body).filter(
-                    ({ pointer, resource }) => inSlot(pointer, where) && resource["type"] === type,
-                  );
-                  // A projection request that returned no resource of that type in
-                  // that slot proves nothing either way.
-                  if (Arr.isReadonlyArrayEmpty(subjects)) return;
-                  tally.evaluated += 1;
-                  Arr.forEach(subjects, ({ pointer, resource }) => {
-                    const extra = fieldNamesOf(resource).filter((key) => key !== requested);
-                    if (Arr.isReadonlyArrayNonEmpty(extra)) {
-                      tally.findings.push(
-                        finding(impl, {
-                          detail: `\`fields[${type}]=${requested}\` still returned other fields at ${pointer}`,
-                          expected: `only \`${requested}\` among \`attributes\` and \`relationships\``,
-                          observed: `also returned: ${extra.join(", ")}`,
-                          probe: observation.probe,
-                        }),
-                      );
-                    }
-                  });
-                }),
-              { concurrency: 1, discard: true },
-            );
-          }),
-      ),
+              let source = baseline;
+              let base = path;
+              if (where === "included") {
+                if (!endpoint.queryKeys.includes("include")) return;
+                const includable = compoundIncludable(endpoint, baseline);
+                if (Arr.isReadonlyArrayEmpty(includable)) return;
+                base = withQuery(path, [["include", includable.join(",")]]);
+                source = yield* ctx.request({ url: base, headers: jsonApiAccept });
+                tally.probes += 1;
+                if (source.status < 200 || source.status >= 300) return;
+              }
+              const byType = fieldsByType(source.body, where);
+              yield* Effect.forEach(
+                fieldsOf(endpoint.queryKeys),
+                (type) =>
+                  Effect.gen(function* () {
+                    const fields = Option.getOrUndefined(MutableHashMap.get(byType, type));
+                    if (fields === undefined || fields.length < 2) return;
+                    const requested = fields[0];
+                    if (requested === undefined) return;
+                    const url = withQuery(base, [[`fields[${type}]`, requested]]);
+                    const observation = yield* ctx.request({ url, headers: jsonApiAccept });
+                    tally.probes += 1;
+                    if (observation.status < 200 || observation.status >= 300) return;
+                    const subjects = resourcesOf(observation.body).filter(
+                      ({ pointer, resource }) =>
+                        inSlot(pointer, where) && resource["type"] === type,
+                    );
+                    // A projection request that returned no resource of that type in
+                    // that slot proves nothing either way.
+                    if (Arr.isReadonlyArrayEmpty(subjects)) return;
+                    tally.evaluated += 1;
+                    Arr.forEach(subjects, ({ pointer, resource }) => {
+                      const extra = fieldNamesOf(resource).filter((key) => key !== requested);
+                      if (Arr.isReadonlyArrayNonEmpty(extra)) {
+                        tally.findings.push(
+                          finding(impl, {
+                            detail: `\`fields[${type}]=${requested}\` still returned other fields at ${pointer}`,
+                            expected: `only \`${requested}\` among \`attributes\` and \`relationships\``,
+                            observed: `also returned: ${extra.join(", ")}`,
+                            probe: observation.probe,
+                          }),
+                        );
+                      }
+                    });
+                  }),
+                { concurrency: 1, discard: true },
+              );
+            }),
+        );
+      })(),
   };
 };
 
@@ -1430,57 +1447,59 @@ const sparseFieldsetsEmpty: RuleImpl = {
     "An empty `fields[TYPE]` value indicates that no fields should be returned, so an endpoint MUST NOT include attributes or relationships in resource objects of that type in its response.",
   ),
   run: (ctx) =>
-    overFieldsetEndpoints(
-      ctx,
-      sparseFieldsetsEmpty.rule,
-      "no endpoint returned a resource, of a type it declares `fields[TYPE]` for, carrying a field to project away",
-      ({ endpoint, path }, tally) =>
-        Effect.gen(function* () {
-          // Only a type the baseline answered with a field can show an empty
-          // set honoured or ignored.
-          const baseline = yield* ctx.request({ url: path, headers: jsonApiAccept });
-          tally.probes += 1;
-          const types = MutableHashSet.fromIterable(
-            resourcesOf(baseline.body).flatMap(({ resource }) => {
-              const type = resource["type"];
-              return P.isString(type) && Arr.isReadonlyArrayNonEmpty(fieldNamesOf(resource))
-                ? [type]
-                : [];
-            }),
-          );
-          yield* Effect.forEach(
-            fieldsOf(endpoint.queryKeys).filter((type) => MutableHashSet.has(types, type)),
-            (type) =>
-              Effect.gen(function* () {
-                const observation = yield* ctx.request({
-                  url: withQuery(path, [[`fields[${type}]`, ""]]),
-                  headers: jsonApiAccept,
-                });
-                tally.probes += 1;
-                if (observation.status < 200 || observation.status >= 300) return;
-                const subjects = resourcesOf(observation.body).filter(
-                  ({ resource }) => resource["type"] === type,
-                );
-                if (Arr.isReadonlyArrayEmpty(subjects)) return;
-                tally.evaluated += 1;
-                Arr.forEach(subjects, ({ pointer, resource }) => {
-                  const names = fieldNamesOf(resource);
-                  if (Arr.isReadonlyArrayNonEmpty(names)) {
-                    tally.findings.push(
-                      finding(sparseFieldsetsEmpty.rule, {
-                        detail: `\`fields[${type}]=\` (no fields) still returned fields at ${pointer}`,
-                        expected: "no `attributes` or `relationships` members",
-                        observed: `returned: ${names.join(", ")}`,
-                        probe: observation.probe,
-                      }),
-                    );
-                  }
-                });
+    Effect.fn("spec/query/sparse-fieldsets-empty")(function* () {
+      return yield* overFieldsetEndpoints(
+        ctx,
+        sparseFieldsetsEmpty.rule,
+        "no endpoint returned a resource, of a type it declares `fields[TYPE]` for, carrying a field to project away",
+        ({ endpoint, path }, tally) =>
+          Effect.gen(function* () {
+            // Only a type the baseline answered with a field can show an empty
+            // set honoured or ignored.
+            const baseline = yield* ctx.request({ url: path, headers: jsonApiAccept });
+            tally.probes += 1;
+            const types = MutableHashSet.fromIterable(
+              resourcesOf(baseline.body).flatMap(({ resource }) => {
+                const type = resource["type"];
+                return P.isString(type) && Arr.isReadonlyArrayNonEmpty(fieldNamesOf(resource))
+                  ? [type]
+                  : [];
               }),
-            { concurrency: 1, discard: true },
-          );
-        }),
-    ),
+            );
+            yield* Effect.forEach(
+              fieldsOf(endpoint.queryKeys).filter((type) => MutableHashSet.has(types, type)),
+              (type) =>
+                Effect.gen(function* () {
+                  const observation = yield* ctx.request({
+                    url: withQuery(path, [[`fields[${type}]`, ""]]),
+                    headers: jsonApiAccept,
+                  });
+                  tally.probes += 1;
+                  if (observation.status < 200 || observation.status >= 300) return;
+                  const subjects = resourcesOf(observation.body).filter(
+                    ({ resource }) => resource["type"] === type,
+                  );
+                  if (Arr.isReadonlyArrayEmpty(subjects)) return;
+                  tally.evaluated += 1;
+                  Arr.forEach(subjects, ({ pointer, resource }) => {
+                    const names = fieldNamesOf(resource);
+                    if (Arr.isReadonlyArrayNonEmpty(names)) {
+                      tally.findings.push(
+                        finding(sparseFieldsetsEmpty.rule, {
+                          detail: `\`fields[${type}]=\` (no fields) still returned fields at ${pointer}`,
+                          expected: "no `attributes` or `relationships` members",
+                          observed: `returned: ${names.join(", ")}`,
+                          probe: observation.probe,
+                        }),
+                      );
+                    }
+                  });
+                }),
+              { concurrency: 1, discard: true },
+            );
+          }),
+      );
+    })(),
 };
 
 const unsupportedInclude: RuleImpl = {
@@ -1492,7 +1511,7 @@ const unsupportedInclude: RuleImpl = {
     "If a server is unable to identify a relationship path, or does not support inclusion of resources from a path, it MUST respond with 400 Bad Request.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/query/unsupported-include-path")(function* () {
       const target = readable(ctx).resolved.find(({ endpoint }) =>
         endpoint.queryKeys.includes("include"),
       );
@@ -1512,7 +1531,7 @@ const unsupportedInclude: RuleImpl = {
               }),
             ];
       return settle(unsupportedInclude.rule, 1, findings);
-    }),
+    })(),
 };
 
 const unsupportedSort: RuleImpl = {
@@ -1524,7 +1543,7 @@ const unsupportedSort: RuleImpl = {
     "If the server does not support sorting as specified in the query parameter `sort`, it MUST respond with 400 Bad Request.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/query/unsupported-sort-field")(function* () {
       const target = readable(ctx).resolved.find(({ endpoint }) =>
         endpoint.queryKeys.includes("sort"),
       );
@@ -1543,7 +1562,7 @@ const unsupportedSort: RuleImpl = {
               }),
             ];
       return settle(unsupportedSort.rule, 1, findings);
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -1832,22 +1851,25 @@ const undeclared = (parameter: string): string => `which does not declare \`${pa
 /** A rule that sends a candidate endpoint a parameter it does not declare, and expects 400. */
 const refusalRule = (refusal: Refusal): RuleImpl => ({
   rule: refusal.rule,
-  run: (ctx) => {
-    const impl = refusal.rule;
-    if (noEndpoint(probeable(ctx, refusal.roles)))
-      return Effect.succeed(skip(impl, noProbeReason(refusal.kind, [])));
-    const candidates = candidatesOf(ctx, refusal.roles, refusal.candidate);
-    if (noEndpoint(candidates))
-      return Effect.succeed(skip(impl, refusal.noCandidate(candidates.opaque)));
-    if (Arr.isReadonlyArrayEmpty(candidates.resolved))
-      return Effect.succeed(skip(impl, noProbeReason(refusal.what, candidates.unresolved)));
-    return probeFirstUsable(ctx, impl, {
-      targets: candidates.resolved,
-      queryFrom: refusal.queryFrom,
-      none: refusal.none,
-      why: undeclared,
-    });
-  },
+  run: (ctx) =>
+    Effect.fn(refusal.rule.id)(function* () {
+      const impl = refusal.rule;
+      if (noEndpoint(probeable(ctx, refusal.roles)))
+        return yield* Effect.succeed(skip(impl, noProbeReason(refusal.kind, [])));
+      const candidates = candidatesOf(ctx, refusal.roles, refusal.candidate);
+      if (noEndpoint(candidates))
+        return yield* Effect.succeed(skip(impl, refusal.noCandidate(candidates.opaque)));
+      if (Arr.isReadonlyArrayEmpty(candidates.resolved))
+        return yield* Effect.succeed(
+          skip(impl, noProbeReason(refusal.what, candidates.unresolved)),
+        );
+      return yield* probeFirstUsable(ctx, impl, {
+        targets: candidates.resolved,
+        queryFrom: refusal.queryFrom,
+        none: refusal.none,
+        why: undeclared,
+      });
+    })(),
 });
 
 /** `[parameter, value]` once the baseline succeeded; its status otherwise. */
@@ -1872,17 +1894,20 @@ const onSucceeded =
  */
 const parameterNameRefused = (decides: Rule, name: string, why: string): RuleImpl => ({
   rule: decides,
-  run: (ctx) => {
-    const { resolved, unresolved } = readable(ctx);
-    if (Arr.isReadonlyArrayEmpty(resolved))
-      return Effect.succeed(skip(decides, noProbeReason("JSON:API read endpoint", unresolved)));
-    return probeFirstUsable(ctx, decides, {
-      targets: resolved,
-      queryFrom: onSucceeded(() => Result.succeed([name, "1"])),
-      none: "no JSON:API read endpoint answered its baseline request with 2xx",
-      why: () => why,
-    });
-  },
+  run: (ctx) =>
+    Effect.fn(decides.id)(function* () {
+      const { resolved, unresolved } = readable(ctx);
+      if (Arr.isReadonlyArrayEmpty(resolved))
+        return yield* Effect.succeed(
+          skip(decides, noProbeReason("JSON:API read endpoint", unresolved)),
+        );
+      return yield* probeFirstUsable(ctx, decides, {
+        targets: resolved,
+        queryFrom: onSucceeded(() => Result.succeed([name, "1"])),
+        none: "no JSON:API read endpoint answered its baseline request with 2xx",
+        why: () => why,
+      });
+    })(),
 });
 
 const unknownQueryParameter: RuleImpl = parameterNameRefused(
@@ -2189,7 +2214,7 @@ const resourceNotFound: RuleImpl = {
     "A server MUST respond with 404 Not Found when processing a request to fetch a single resource that does not exist.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/status/resource-not-found")(function* () {
       const endpoint = ctx.endpoints.find((candidate) => candidate.role === "resource");
       if (endpoint === undefined || endpoint.params.length !== 1) {
         return skip(
@@ -2219,7 +2244,7 @@ const resourceNotFound: RuleImpl = {
         findings,
         Option.some(`probed with the absent id "${ctx.options.absentId}"`),
       );
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -2263,38 +2288,44 @@ const createResponseDocument: RuleImpl = {
     "If the requested resource has been created successfully and the server changes the resource in any way (for example, by assigning an id), the server MUST return a 201 Created response and a document that contains the resource as primary data.",
   ),
   run: (ctx) =>
-    overCreates(ctx, createResponseDocument.rule, (target, { observation, payload }) => {
-      if (observation.status === 202)
-        return undecided(
-          `creating a "${target.key}" resource answered 202 Accepted — the creation is deferred, so there is no created resource to check`,
-        );
-      if (observation.status !== 201)
-        return decided(1, [
-          finding(createResponseDocument.rule, {
-            detail: `creating a "${target.key}" resource without a client-generated id — so the server assigned one — did not answer 201`,
-            expected: "201 Created",
-            observed: describe(observation),
-            probe: observation.probe,
-          }),
-        ]);
-      const carried = Option.exists(
-        primaryIdentity(observation),
-        (named) => named.type === payload.type,
-      );
-      return decided(
-        1,
-        carried
-          ? []
-          : [
+    Effect.fn("spec/status/create-response-document")(function* () {
+      return yield* overCreates(
+        ctx,
+        createResponseDocument.rule,
+        (target, { observation, payload }) => {
+          if (observation.status === 202)
+            return undecided(
+              `creating a "${target.key}" resource answered 202 Accepted — the creation is deferred, so there is no created resource to check`,
+            );
+          if (observation.status !== 201)
+            return decided(1, [
               finding(createResponseDocument.rule, {
-                detail: `the 201 creating a "${target.key}" resource does not carry it as primary data`,
-                expected: `a document whose \`data\` is a "${payload.type}" resource object with a string \`id\``,
+                detail: `creating a "${target.key}" resource without a client-generated id — so the server assigned one — did not answer 201`,
+                expected: "201 Created",
                 observed: describe(observation),
                 probe: observation.probe,
               }),
-            ],
+            ]);
+          const carried = Option.exists(
+            primaryIdentity(observation),
+            (named) => named.type === payload.type,
+          );
+          return decided(
+            1,
+            carried
+              ? []
+              : [
+                  finding(createResponseDocument.rule, {
+                    detail: `the 201 creating a "${target.key}" resource does not carry it as primary data`,
+                    expected: `a document whose \`data\` is a "${payload.type}" resource object with a string \`id\``,
+                    observed: describe(observation),
+                    probe: observation.probe,
+                  }),
+                ],
+          );
+        },
       );
-    }),
+    })(),
 };
 
 /** The response's header names, for an `observed` line. */
@@ -2314,26 +2345,28 @@ const createLocation: RuleImpl = {
     "The 201 Created response to a POST that did not include a client-generated id SHOULD include a `Location` header identifying the location of the newly created resource.",
   ),
   run: (ctx) =>
-    overCreates(ctx, createLocation.rule, (target, { observation }) => {
-      if (observation.status !== 201) return not201(target, observation);
-      const located = Option.exists(
-        Option.fromUndefinedOr(observation.headers["location"]),
-        (location) => location !== "",
-      );
-      return decided(
-        1,
-        located
-          ? []
-          : [
-              finding(createLocation.rule, {
-                detail: `the 201 creating a "${target.key}" resource carried no \`Location\` header`,
-                expected: "a `Location` header identifying the created resource",
-                observed: `${describe(observation)} — headers: ${headerNames(observation)}`,
-                probe: observation.probe,
-              }),
-            ],
-      );
-    }),
+    Effect.fn("spec/status/create-location")(function* () {
+      return yield* overCreates(ctx, createLocation.rule, (target, { observation }) => {
+        if (observation.status !== 201) return not201(target, observation);
+        const located = Option.exists(
+          Option.fromUndefinedOr(observation.headers["location"]),
+          (location) => location !== "",
+        );
+        return decided(
+          1,
+          located
+            ? []
+            : [
+                finding(createLocation.rule, {
+                  detail: `the 201 creating a "${target.key}" resource carried no \`Location\` header`,
+                  expected: "a `Location` header identifying the created resource",
+                  observed: `${describe(observation)} — headers: ${headerNames(observation)}`,
+                  probe: observation.probe,
+                }),
+              ],
+        );
+      });
+    })(),
 };
 
 /** A link member, spelled as a URL string or as a link object. */
@@ -2365,29 +2398,31 @@ const createLocationMatchesSelf: RuleImpl = {
     "If the resource object returned by a 201 Created response contains a `self` key in its `links` member and a `Location` header is provided, the value of the `self` member MUST match the value of the `Location` header.",
   ),
   run: (ctx) =>
-    overCreates(ctx, createLocationMatchesSelf.rule, (target, { observation }) => {
-      if (observation.status !== 201) return not201(target, observation);
-      const location = Option.fromUndefinedOr(observation.headers["location"]);
-      const self = selfLink(observation);
-      if (Option.isNone(location) || Option.isNone(self))
-        return undecided(
-          `the 201 creating a "${target.key}" resource carried ${Option.isNone(location) ? "no `Location` header" : "no `data.links.self`"}, so there was nothing to compare`,
+    Effect.fn("spec/status/create-location-matches-self")(function* () {
+      return yield* overCreates(ctx, createLocationMatchesSelf.rule, (target, { observation }) => {
+        if (observation.status !== 201) return not201(target, observation);
+        const location = Option.fromUndefinedOr(observation.headers["location"]);
+        const self = selfLink(observation);
+        if (Option.isNone(location) || Option.isNone(self))
+          return undecided(
+            `the 201 creating a "${target.key}" resource carried ${Option.isNone(location) ? "no `Location` header" : "no `data.links.self`"}, so there was nothing to compare`,
+          );
+        const base = ctx.options.baseUrl;
+        return decided(
+          1,
+          absolute(location.value, base) === absolute(self.value, base)
+            ? []
+            : [
+                finding(createLocationMatchesSelf.rule, {
+                  detail: `the 201 creating a "${target.key}" resource names two different locations for it`,
+                  expected: `\`Location\` and \`data.links.self\` the same URL`,
+                  observed: `Location: ${location.value} · data.links.self: ${self.value}`,
+                  probe: observation.probe,
+                }),
+              ],
         );
-      const base = ctx.options.baseUrl;
-      return decided(
-        1,
-        absolute(location.value, base) === absolute(self.value, base)
-          ? []
-          : [
-              finding(createLocationMatchesSelf.rule, {
-                detail: `the 201 creating a "${target.key}" resource names two different locations for it`,
-                expected: `\`Location\` and \`data.links.self\` the same URL`,
-                observed: `Location: ${location.value} · data.links.self: ${self.value}`,
-                probe: observation.probe,
-              }),
-            ],
-      );
-    }),
+      });
+    })(),
 };
 
 const updateResponse: RuleImpl = {
@@ -2400,25 +2435,32 @@ const updateResponse: RuleImpl = {
     "A successful update is answered 202 Accepted when its processing has not completed; 200 OK and a document that contains the updated resource as primary data — or, when the server does not change the targeted resource in ways other than those specified by the request, a document that contains no primary data; or 204 No Content with no response document.",
   ),
   run: (ctx) =>
-    overTargets(ctx, updateResponse.rule, targets(ctx, "update"), "update endpoint", (target) =>
-      withCreated(
+    Effect.fn("spec/status/update-response")(function* () {
+      return yield* overTargets(
         ctx,
         updateResponse.rule,
-        target,
-        viaCreateEndpoint(ctx, target),
-        onAccepted(target, (created) =>
-          Result.match(Result.all({ id: ownId(created), patch: buildUpdate(target) }), {
-            onFailure: (reason) => Effect.succeed(undecided(reason)),
-            onSuccess: ({ id, patch }) =>
-              sendUpdate(ctx, target, created.payload.type, id, patch).pipe(
-                Effect.map((observation) =>
-                  judgeUpdate(target, created.payload.type, id, observation),
-                ),
-              ),
-          }),
-        ),
-      ),
-    ),
+        targets(ctx, "update"),
+        "update endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            updateResponse.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onAccepted(target, (created) =>
+              Result.match(Result.all({ id: ownId(created), patch: buildUpdate(target) }), {
+                onFailure: (reason) => Effect.succeed(undecided(reason)),
+                onSuccess: ({ id, patch }) =>
+                  sendUpdate(ctx, target, created.payload.type, id, patch).pipe(
+                    Effect.map((observation) =>
+                      judgeUpdate(target, created.payload.type, id, observation),
+                    ),
+                  ),
+              }),
+            ),
+          ),
+      );
+    })(),
 };
 
 const judgeUpdate = (target: Target, type: string, id: string, observation: Observation): Verdict =>
@@ -2525,33 +2567,35 @@ const includedOnIncludeWrite: RuleImpl = {
     "If an endpoint supports the `include` parameter and a client supplies it, the server's response MUST be a compound document with an `included` key — even if that `included` key holds an empty array. This holds for a create or update endpoint that declares `include` and answers with a document.",
   ),
   run: (ctx) =>
-    overTargets(
-      ctx,
-      includedOnIncludeWrite.rule,
-      writeTargets(ctx, (endpoint) => endpoint.queryKeys.includes("include")),
-      "create or update endpoint declaring `include`",
-      (target) =>
-        writeWithQuery(
-          ctx,
-          includedOnIncludeWrite.rule,
-          target,
-          () => Option.some([["include", ""]]),
-          (observation) =>
-            Result.match(answeredDocument(target, observation), {
-              onFailure: undecided,
-              onSuccess: ({ document }) =>
-                decided(
-                  1,
-                  isJsonArray(document["included"])
-                    ? []
-                    : against(includedOnIncludeWrite.rule, observation)(
-                        `${target.endpoint.method} ${target.endpoint.path}?include= answered with no top-level \`included\` array`,
-                        "a top-level `included` array, `[]` when nothing is included",
-                      ),
-                ),
-            }),
-        ),
-    ),
+    Effect.fn("spec/document/included-on-include-write")(function* () {
+      return yield* overTargets(
+        ctx,
+        includedOnIncludeWrite.rule,
+        writeTargets(ctx, (endpoint) => endpoint.queryKeys.includes("include")),
+        "create or update endpoint declaring `include`",
+        (target) =>
+          writeWithQuery(
+            ctx,
+            includedOnIncludeWrite.rule,
+            target,
+            () => Option.some([["include", ""]]),
+            (observation) =>
+              Result.match(answeredDocument(target, observation), {
+                onFailure: undecided,
+                onSuccess: ({ document }) =>
+                  decided(
+                    1,
+                    isJsonArray(document["included"])
+                      ? []
+                      : against(includedOnIncludeWrite.rule, observation)(
+                          `${target.endpoint.method} ${target.endpoint.path}?include= answered with no top-level \`included\` array`,
+                          "a top-level `included` array, `[]` when nothing is included",
+                        ),
+                  ),
+              }),
+          ),
+      );
+    })(),
 };
 
 const sparseFieldsetsEmptyWrite: RuleImpl = {
@@ -2564,39 +2608,41 @@ const sparseFieldsetsEmptyWrite: RuleImpl = {
     "An empty `fields[TYPE]` value indicates that no fields should be returned, so a create or update endpoint that declares `fields[TYPE]` MUST NOT include attributes or relationships in the resource it answers with.",
   ),
   run: (ctx) =>
-    overTargets(
-      ctx,
-      sparseFieldsetsEmptyWrite.rule,
-      writeTargets(ctx, (endpoint) => Arr.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys))),
-      "create or update endpoint declaring `fields[TYPE]`",
-      (target) =>
-        writeWithQuery(
-          ctx,
-          sparseFieldsetsEmptyWrite.rule,
-          target,
-          (type) =>
-            fieldsOf(target.endpoint.queryKeys).includes(type)
-              ? Option.some([[`fields[${type}]`, ""]])
-              : Option.none(),
-          (observation, type) =>
-            Result.match(answeredDocument(target, observation), {
-              onFailure: undecided,
-              onSuccess: ({ primary }) => {
-                const names = fieldNamesOf(primary);
-                return decided(
-                  1,
-                  Arr.isReadonlyArrayEmpty(names)
-                    ? []
-                    : against(sparseFieldsetsEmptyWrite.rule, observation)(
-                        `${target.endpoint.method} ${target.endpoint.path}?fields[${type}]= (no fields) still answered with fields`,
-                        "no `attributes` or `relationships` members",
-                        `returned: ${names.join(", ")}`,
-                      ),
-                );
-              },
-            }),
-        ),
-    ),
+    Effect.fn("spec/query/sparse-fieldsets-empty-write")(function* () {
+      return yield* overTargets(
+        ctx,
+        sparseFieldsetsEmptyWrite.rule,
+        writeTargets(ctx, (endpoint) => Arr.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys))),
+        "create or update endpoint declaring `fields[TYPE]`",
+        (target) =>
+          writeWithQuery(
+            ctx,
+            sparseFieldsetsEmptyWrite.rule,
+            target,
+            (type) =>
+              fieldsOf(target.endpoint.queryKeys).includes(type)
+                ? Option.some([[`fields[${type}]`, ""]])
+                : Option.none(),
+            (observation, type) =>
+              Result.match(answeredDocument(target, observation), {
+                onFailure: undecided,
+                onSuccess: ({ primary }) => {
+                  const names = fieldNamesOf(primary);
+                  return decided(
+                    1,
+                    Arr.isReadonlyArrayEmpty(names)
+                      ? []
+                      : against(sparseFieldsetsEmptyWrite.rule, observation)(
+                          `${target.endpoint.method} ${target.endpoint.path}?fields[${type}]= (no fields) still answered with fields`,
+                          "no `attributes` or `relationships` members",
+                          `returned: ${names.join(", ")}`,
+                        ),
+                  );
+                },
+              }),
+          ),
+      );
+    })(),
 };
 
 /** A finding of `rule` against `observation`, observed as `describe` renders it unless given. */
@@ -2703,49 +2749,51 @@ const deleteResponse: RuleImpl = {
     "A server MUST respond to a successful DELETE with 204 No Content and an empty body, 200 OK with only top-level `meta`, or 202 Accepted.",
   ),
   run: (ctx) =>
-    overTargets(
-      ctx,
-      deleteResponse.rule,
-      targets(ctx, "delete"),
-      "DELETE resource endpoint",
-      (target) =>
-        withCreated(
-          ctx,
-          deleteResponse.rule,
-          target,
-          viaCreateEndpoint(ctx, target),
-          onAccepted(target, (created) =>
-            Result.match(ownId(created), {
-              onFailure: (reason) => Effect.succeed(undecided(reason)),
-              onSuccess: (id) =>
-                idempotencyHeaders(target.endpoint).pipe(
-                  Effect.flatMap((key) =>
-                    ctx
-                      .request({
-                        method: target.endpoint.method,
-                        url: pathFor(target.endpoint, id),
-                        headers: { ...jsonApiAccept, ...key },
-                      })
-                      .pipe(
-                        // A completed deletion is the disposal; anything else still owes a cleanup.
-                        Effect.tap((observation) =>
-                          Effect.sync(() => {
-                            if (observation.status === 200 || observation.status === 204)
-                              created.entry.disposal = "deleted";
-                          }),
-                        ),
-                        Effect.map((observation) =>
-                          Option.getOrElse(unkeyedRefusal(target, key, observation), () =>
-                            decided(2, judgeDelete(observation)),
+    Effect.fn("spec/status/delete-response")(function* () {
+      return yield* overTargets(
+        ctx,
+        deleteResponse.rule,
+        targets(ctx, "delete"),
+        "DELETE resource endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            deleteResponse.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onAccepted(target, (created) =>
+              Result.match(ownId(created), {
+                onFailure: (reason) => Effect.succeed(undecided(reason)),
+                onSuccess: (id) =>
+                  idempotencyHeaders(target.endpoint).pipe(
+                    Effect.flatMap((key) =>
+                      ctx
+                        .request({
+                          method: target.endpoint.method,
+                          url: pathFor(target.endpoint, id),
+                          headers: { ...jsonApiAccept, ...key },
+                        })
+                        .pipe(
+                          // A completed deletion is the disposal; anything else still owes a cleanup.
+                          Effect.tap((observation) =>
+                            Effect.sync(() => {
+                              if (observation.status === 200 || observation.status === 204)
+                                created.entry.disposal = "deleted";
+                            }),
+                          ),
+                          Effect.map((observation) =>
+                            Option.getOrElse(unkeyedRefusal(target, key, observation), () =>
+                              decided(2, judgeDelete(observation)),
+                            ),
                           ),
                         ),
-                      ),
+                    ),
                   ),
-                ),
-            }),
+              }),
+            ),
           ),
-        ),
-    ),
+      );
+    })(),
 };
 
 /**
@@ -2833,21 +2881,28 @@ const createConflictType: RuleImpl = {
     "A server MUST return 409 Conflict when processing a POST request in which the resource object's `type` is not among the type(s) that constitute the collection represented by the endpoint.",
   ),
   run: (ctx) =>
-    overTargets(ctx, createConflictType.rule, targets(ctx, "create"), "create endpoint", (target) =>
-      withCreated(
+    Effect.fn("spec/status/create-conflict-type")(function* () {
+      return yield* overTargets(
         ctx,
         createConflictType.rule,
-        target,
-        viaUnservedType(ctx, target),
-        (created): Effect.Effect<Verdict> =>
-          Effect.succeed(
-            Created.$match(created, {
-              Unbuilt: ({ reason }) => undecided(reason),
-              Sent: ({ payload, observation }) => judgeConflict(target, payload, observation),
-            }),
+        targets(ctx, "create"),
+        "create endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            createConflictType.rule,
+            target,
+            viaUnservedType(ctx, target),
+            (created): Effect.Effect<Verdict> =>
+              Effect.succeed(
+                Created.$match(created, {
+                  Unbuilt: ({ reason }) => undecided(reason),
+                  Sent: ({ payload, observation }) => judgeConflict(target, payload, observation),
+                }),
+              ),
           ),
-      ),
-    ),
+      );
+    })(),
 };
 
 const judgeConflict = (target: Target, payload: Payload, observation: Observation): Verdict => {
@@ -2891,38 +2946,45 @@ const updateConflict = (
     creates: true,
     rule: conflictRule,
     run: (ctx) =>
-      overTargets(ctx, conflictRule, targets(ctx, "update"), "update endpoint", (target) =>
-        withCreated(
+      Effect.fn(conflictRule.id)(function* () {
+        return yield* overTargets(
           ctx,
           conflictRule,
-          target,
-          viaCreateEndpoint(ctx, target),
-          onAccepted(target, (created) =>
-            Result.match(Result.all({ id: ownId(created), patch: buildUpdate(target) }), {
-              onFailure: (reason) => Effect.succeed(undecided(reason)),
-              onSuccess: ({ id, patch }) => {
-                const type = created.payload.type;
-                const sent = replace(type, id);
-                return sendUpdate(ctx, target, type, id, patch, { [member]: sent }).pipe(
-                  Effect.map((observation): Verdict => {
-                    if (observation.status === 0)
-                      return undecided(`the PATCH got no answer (${describe(observation)})`);
-                    if (observation.status === 409) return decided(1, []);
-                    return decided(1, [
-                      finding(conflictRule, {
-                        detail: `a PATCH to ${observation.probe.url} of writes["${target.key}"].update with \`${member}\` ${render(sent)} in its resource object answered ${observation.status}${succeeded(observation) ? ", accepting it" : ""}`,
-                        expected: "409 Conflict",
-                        observed: describe(observation),
-                        probe: observation.probe,
+          targets(ctx, "update"),
+          "update endpoint",
+          (target) =>
+            withCreated(
+              ctx,
+              conflictRule,
+              target,
+              viaCreateEndpoint(ctx, target),
+              onAccepted(target, (created) =>
+                Result.match(Result.all({ id: ownId(created), patch: buildUpdate(target) }), {
+                  onFailure: (reason) => Effect.succeed(undecided(reason)),
+                  onSuccess: ({ id, patch }) => {
+                    const type = created.payload.type;
+                    const sent = replace(type, id);
+                    return sendUpdate(ctx, target, type, id, patch, { [member]: sent }).pipe(
+                      Effect.map((observation): Verdict => {
+                        if (observation.status === 0)
+                          return undecided(`the PATCH got no answer (${describe(observation)})`);
+                        if (observation.status === 409) return decided(1, []);
+                        return decided(1, [
+                          finding(conflictRule, {
+                            detail: `a PATCH to ${observation.probe.url} of writes["${target.key}"].update with \`${member}\` ${render(sent)} in its resource object answered ${observation.status}${succeeded(observation) ? ", accepting it" : ""}`,
+                            expected: "409 Conflict",
+                            observed: describe(observation),
+                            probe: observation.probe,
+                          }),
+                        ]);
                       }),
-                    ]);
-                  }),
-                );
-              },
-            }),
-          ),
-        ),
-      ),
+                    );
+                  },
+                }),
+              ),
+            ),
+        );
+      })(),
   };
 };
 
@@ -2951,42 +3013,49 @@ const createReadBack: RuleImpl = {
     "A 201 Created response MUST carry a document that contains the resource as primary data — so the created resource, fetched afterwards, shows the `attributes` and relationship linkage the 201 carried.",
   ),
   run: (ctx) =>
-    overTargets(ctx, createReadBack.rule, targets(ctx, "create"), "create endpoint", (target) =>
-      withCreated(
+    Effect.fn("spec/status/create-read-back")(function* () {
+      return yield* overTargets(
         ctx,
         createReadBack.rule,
-        target,
-        viaCreateEndpoint(ctx, target),
-        onAccepted(target, (created) => {
-          if (created.observation.status !== 201)
-            return Effect.succeed(not201(target, created.observation));
-          return Result.match(
-            Result.all({
-              id: ownId(created),
-              get: readEndpointFor(ctx, target),
-              answered: Result.fromOption(
-                primaryResource(created.observation),
-                () => `the 201 creating a "${target.key}" resource carried no resource object`,
-              ),
+        targets(ctx, "create"),
+        "create endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            createReadBack.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onAccepted(target, (created) => {
+              if (created.observation.status !== 201)
+                return Effect.succeed(not201(target, created.observation));
+              return Result.match(
+                Result.all({
+                  id: ownId(created),
+                  get: readEndpointFor(ctx, target),
+                  answered: Result.fromOption(
+                    primaryResource(created.observation),
+                    () => `the 201 creating a "${target.key}" resource carried no resource object`,
+                  ),
+                }),
+                {
+                  onFailure: (reason) => Effect.succeed(undecided(reason)),
+                  onSuccess: ({ id, get, answered }) =>
+                    readBack(
+                      ctx,
+                      createReadBack.rule,
+                      1,
+                      get,
+                      created.payload.type,
+                      id,
+                      "the 201 creating it answered",
+                      answered,
+                    ),
+                },
+              );
             }),
-            {
-              onFailure: (reason) => Effect.succeed(undecided(reason)),
-              onSuccess: ({ id, get, answered }) =>
-                readBack(
-                  ctx,
-                  createReadBack.rule,
-                  1,
-                  get,
-                  created.payload.type,
-                  id,
-                  "the 201 creating it answered",
-                  answered,
-                ),
-            },
-          );
-        }),
-      ),
-    ),
+          ),
+      );
+    })(),
 };
 
 /**
@@ -3036,38 +3105,45 @@ const updateReadBack: RuleImpl = {
     "A 200 OK to an update MUST carry the updated resource as primary data, and a 204 No Content (or a 200 with no primary data) means the server changed nothing beyond the request — so the resource, fetched afterwards, shows what the 200 carried, or the request's `attributes` and relationship linkage.",
   ),
   run: (ctx) =>
-    overTargets(ctx, updateReadBack.rule, targets(ctx, "update"), "update endpoint", (target) =>
-      withCreated(
+    Effect.fn("spec/status/update-read-back")(function* () {
+      return yield* overTargets(
         ctx,
         updateReadBack.rule,
-        target,
-        viaCreateEndpoint(ctx, target),
-        onAccepted(target, (created) =>
-          Result.match(
-            Result.all({
-              id: ownId(created),
-              patch: buildUpdate(target),
-              get: readEndpointFor(ctx, target),
-            }),
-            {
-              onFailure: (reason) => Effect.succeed(undecided(reason)),
-              onSuccess: ({ id, patch, get }) => {
-                const type = created.payload.type;
-                return sendUpdate(ctx, target, type, id, patch).pipe(
-                  Effect.flatMap((observation) =>
-                    Result.match(updateStated(type, id, patch, observation), {
-                      onFailure: (reason) => Effect.succeed(undecided(reason)),
-                      onSuccess: ({ what, expected }) =>
-                        readBack(ctx, updateReadBack.rule, 2, get, type, id, what, expected),
-                    }),
-                  ),
-                );
-              },
-            },
+        targets(ctx, "update"),
+        "update endpoint",
+        (target) =>
+          withCreated(
+            ctx,
+            updateReadBack.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onAccepted(target, (created) =>
+              Result.match(
+                Result.all({
+                  id: ownId(created),
+                  patch: buildUpdate(target),
+                  get: readEndpointFor(ctx, target),
+                }),
+                {
+                  onFailure: (reason) => Effect.succeed(undecided(reason)),
+                  onSuccess: ({ id, patch, get }) => {
+                    const type = created.payload.type;
+                    return sendUpdate(ctx, target, type, id, patch).pipe(
+                      Effect.flatMap((observation) =>
+                        Result.match(updateStated(type, id, patch, observation), {
+                          onFailure: (reason) => Effect.succeed(undecided(reason)),
+                          onSuccess: ({ what, expected }) =>
+                            readBack(ctx, updateReadBack.rule, 2, get, type, id, what, expected),
+                        }),
+                      ),
+                    );
+                  },
+                },
+              ),
+            ),
           ),
-        ),
-      ),
-    ),
+      );
+    })(),
 };
 // ---------------------------------------------------------------------------
 // Reachability
@@ -3139,7 +3215,7 @@ const reachable: RuleImpl = {
   // to report, once, rather than every rule's to be not decided by silently.
   ownsRedirects: true,
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("spec/target/reachable")(function* () {
       const { resolved, unresolved } = readable(ctx);
       if (Arr.isReadonlyArrayEmpty(resolved))
         return skip(reachable.rule, noProbeReason("JSON:API read endpoint", unresolved));
@@ -3164,7 +3240,7 @@ const reachable: RuleImpl = {
         ),
       ];
       return settle(reachable.rule, resolved.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 /**

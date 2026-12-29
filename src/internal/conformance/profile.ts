@@ -179,7 +179,7 @@ const advertisesProfile: RuleImpl = {
     `A server implementing the filter grammar MUST advertise it on the media type of responses from the endpoints that implement it: \`profile="${PROFILE_URI}"\`.`,
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/filter/advertises-profile-uri")(function* () {
       const targets = grammarEndpoints(ctx);
       if (Arr.isReadonlyArrayEmpty(targets)) return skip(advertisesProfile.rule, NO_GRAMMAR);
       const findings: Array<Finding> = [];
@@ -197,7 +197,7 @@ const advertisesProfile: RuleImpl = {
         }
       });
       return settle(advertisesProfile.rule, targets.length, findings);
-    }),
+    })(),
 };
 
 /**
@@ -214,7 +214,7 @@ const rejections: RuleImpl = {
     "An operator outside the closed core, an undeclared field, a malformed key depth, a repeated `filter[…]` key and a literal that fails the attribute's codec MUST each be rejected with 400 Bad Request and one error object whose `source.parameter` names the offending flat key.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/filter/rejections")(function* () {
       const target = grammarEndpoints(ctx)[0];
       if (target === undefined) return skip(rejections.rule, NO_GRAMMAR);
       const learned = yield* learnField(ctx, target.path);
@@ -289,7 +289,7 @@ const rejections: RuleImpl = {
         { concurrency: 1, discard: true },
       );
       return settle(rejections.rule, probes.length, findings);
-    }),
+    })(),
 };
 
 const spellingEquivalence: RuleImpl = {
@@ -301,7 +301,7 @@ const spellingEquivalence: RuleImpl = {
     "Shorthand is the desugared spelling of the group form and the canonical string is a function of the AST alone, so every URL that decodes to the same tree — whatever its key order, ids or `[eq]`/bare spelling — MUST produce the same response.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/filter/spelling-equivalence")(function* () {
       const target = grammarEndpoints(ctx)[0];
       if (target === undefined) return skip(spellingEquivalence.rule, NO_GRAMMAR);
       // The first string attribute, not the first attribute: a resource that
@@ -385,7 +385,7 @@ const spellingEquivalence: RuleImpl = {
         });
       }
       return settle(spellingEquivalence.rule, spellings.length, findings);
-    }),
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -567,16 +567,18 @@ const advertisesIdempotencyProfile: RuleImpl = {
     `Servers MUST specify the \`profile\` media type parameter in the \`Content-Type\` header when they have applied one or more profiles to a JSON:API document: the 2xx document answering a create or an update on an endpoint that accepts the \`Idempotency-Key\` header names \`${IDEMPOTENCY_PROFILE_URI}\` in the \`profile\` parameter of its media type. The top-level \`jsonapi.profile\` member (\`Idempotency.jsonapi\`) may name it too, but does not replace the parameter.`,
   ),
   run: (ctx) =>
-    overTargetsAll(
-      ctx,
-      advertisesIdempotencyProfile.rule,
-      idempotentTargets(ctx),
-      "create or update endpoint declaring the `Idempotency-Key` header",
-      (target) =>
-        target.endpoint.role === "update"
-          ? probeUpdate(ctx, advertisesIdempotencyProfile.rule, target)
-          : probeCreate(ctx, advertisesIdempotencyProfile.rule, target),
-    ),
+    Effect.fn("profile/idempotency/advertises-profile-uri")(function* () {
+      return yield* overTargetsAll(
+        ctx,
+        advertisesIdempotencyProfile.rule,
+        idempotentTargets(ctx),
+        "create or update endpoint declaring the `Idempotency-Key` header",
+        (target) =>
+          target.endpoint.role === "update"
+            ? probeUpdate(ctx, advertisesIdempotencyProfile.rule, target)
+            : probeCreate(ctx, advertisesIdempotencyProfile.rule, target),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -613,7 +615,7 @@ const revalidatedRead: RuleImpl = {
     "When a read endpoint declares a validator, re-sending its current `ETag` in `If-None-Match` while the representation is unchanged MUST answer 304 Not Modified with no body, the same `ETag`, and the original `Vary` fields.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/conditional/unchanged-read-304")(function* () {
       const { resolved, unresolved } = conditionalReadable(ctx);
       if (Arr.isReadonlyArrayEmpty(resolved)) {
         return skip(
@@ -697,7 +699,7 @@ const revalidatedRead: RuleImpl = {
       );
       if (evaluated === 0) return skip(revalidatedRead.rule, reasons.join("; "));
       return settle(revalidatedRead.rule, probes, findings, joinNotes(reasons));
-    }),
+    })(),
 };
 
 const declaresIfMatch = (endpoint: Discovered): boolean => endpoint.ifMatch !== "absent";
@@ -723,91 +725,102 @@ const staleWrite: RuleImpl = {
     "When an update or delete endpoint declares `If-Match`, a write carrying a strong validator other than the current resource version MUST answer 412 Precondition Failed.",
   ),
   run: (ctx) =>
-    overTargets(
-      ctx,
-      staleWrite.rule,
-      conditionalWriteTargets(ctx),
-      "update or delete endpoint declaring the `If-Match` header",
-      (target) =>
-        withCreated(
-          ctx,
-          staleWrite.rule,
-          target,
-          viaCreateEndpoint(ctx, target),
-          onOwnId(target, (created, id) =>
-            Result.match(readEndpointFor(ctx, target), {
-              onFailure: (reason) => Effect.succeed(undecided(reason)),
-              onSuccess: (get) =>
-                Effect.flatMap(
-                  ctx.request({ url: pathFor(get, id), headers: jsonApiAccept }),
-                  (current) => {
-                    const etag = current.headers["etag"]?.trim();
-                    if (current.status !== 200) {
-                      return Effect.succeed(
-                        undecided(
-                          `reading ${created.payload.type}:${id} through ${get.path} answered ${statusOf(current)} (${describe(current)})`,
-                        ),
-                      );
-                    }
-                    if (etag === undefined || !etag.startsWith('"') || !etag.endsWith('"')) {
-                      return Effect.succeed(
-                        undecided(
-                          `${get.path} returned no strong resource-version ETag for ${created.payload.type}:${id}; enable the api's "version" validator policy and declare the read conditional`,
-                        ),
-                      );
-                    }
-                    const stale = staleTag(etag);
-                    const judge = (observation: Observation): Verdict => {
-                      if (
-                        target.endpoint.role === "delete" &&
-                        (observation.status === 200 || observation.status === 204)
-                      ) {
-                        created.entry.disposal = "deleted";
-                      }
-                      return decided(
-                        3,
-                        observation.status === 412
-                          ? []
-                          : [
-                              finding(staleWrite.rule, {
-                                detail: `${target.endpoint.method} ${target.endpoint.path} did not reject the non-current validator ${stale}`,
-                                expected: "412 Precondition Failed",
-                                observed: describe(observation),
-                                probe: observation.probe,
-                              }),
-                            ],
-                      );
-                    };
-                    if (target.endpoint.role === "delete") {
-                      return Effect.map(
-                        idempotencyHeaders(target.endpoint).pipe(
-                          Effect.flatMap((key) =>
-                            ctx.request({
-                              method: target.endpoint.method,
-                              url: pathFor(target.endpoint, id),
-                              headers: { ...jsonApiAccept, ...key, "if-match": stale },
-                            }),
+    Effect.fn("profile/conditional/stale-write-412")(function* () {
+      return yield* overTargets(
+        ctx,
+        staleWrite.rule,
+        conditionalWriteTargets(ctx),
+        "update or delete endpoint declaring the `If-Match` header",
+        (target) =>
+          withCreated(
+            ctx,
+            staleWrite.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onOwnId(target, (created, id) =>
+              Result.match(readEndpointFor(ctx, target), {
+                onFailure: (reason) => Effect.succeed(undecided(reason)),
+                onSuccess: (get) =>
+                  Effect.flatMap(
+                    ctx.request({ url: pathFor(get, id), headers: jsonApiAccept }),
+                    (current) => {
+                      const etag = current.headers["etag"]?.trim();
+                      if (current.status !== 200) {
+                        return Effect.succeed(
+                          undecided(
+                            `reading ${created.payload.type}:${id} through ${get.path} answered ${statusOf(current)} (${describe(current)})`,
                           ),
-                        ),
-                        judge,
-                      );
-                    }
-                    return Result.match(buildUpdate(target), {
-                      onFailure: (reason) => Effect.succeed(undecided(reason)),
-                      onSuccess: (patch) =>
-                        Effect.map(
-                          sendUpdate(ctx, target, created.payload.type, id, patch, undefined, [], {
-                            "if-match": stale,
-                          }),
+                        );
+                      }
+                      if (etag === undefined || !etag.startsWith('"') || !etag.endsWith('"')) {
+                        return Effect.succeed(
+                          undecided(
+                            `${get.path} returned no strong resource-version ETag for ${created.payload.type}:${id}; enable the api's "version" validator policy and declare the read conditional`,
+                          ),
+                        );
+                      }
+                      const stale = staleTag(etag);
+                      const judge = (observation: Observation): Verdict => {
+                        if (
+                          target.endpoint.role === "delete" &&
+                          (observation.status === 200 || observation.status === 204)
+                        ) {
+                          created.entry.disposal = "deleted";
+                        }
+                        return decided(
+                          3,
+                          observation.status === 412
+                            ? []
+                            : [
+                                finding(staleWrite.rule, {
+                                  detail: `${target.endpoint.method} ${target.endpoint.path} did not reject the non-current validator ${stale}`,
+                                  expected: "412 Precondition Failed",
+                                  observed: describe(observation),
+                                  probe: observation.probe,
+                                }),
+                              ],
+                        );
+                      };
+                      if (target.endpoint.role === "delete") {
+                        return Effect.map(
+                          idempotencyHeaders(target.endpoint).pipe(
+                            Effect.flatMap((key) =>
+                              ctx.request({
+                                method: target.endpoint.method,
+                                url: pathFor(target.endpoint, id),
+                                headers: { ...jsonApiAccept, ...key, "if-match": stale },
+                              }),
+                            ),
+                          ),
                           judge,
-                        ),
-                    });
-                  },
-                ),
-            }),
+                        );
+                      }
+                      return Result.match(buildUpdate(target), {
+                        onFailure: (reason) => Effect.succeed(undecided(reason)),
+                        onSuccess: (patch) =>
+                          Effect.map(
+                            sendUpdate(
+                              ctx,
+                              target,
+                              created.payload.type,
+                              id,
+                              patch,
+                              undefined,
+                              [],
+                              {
+                                "if-match": stale,
+                              },
+                            ),
+                            judge,
+                          ),
+                      });
+                    },
+                  ),
+              }),
+            ),
           ),
-        ),
-    ),
+      );
+    })(),
 };
 
 // ---------------------------------------------------------------------------
@@ -822,7 +835,7 @@ const jsonApiMember: RuleImpl = {
     'The spec makes the top-level `jsonapi` member optional, but a v1.1 server SHOULD advertise the version it implements: every response document carries `jsonapi: { version: "1.1" }`.',
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/document/jsonapi-member")(function* () {
       const { resolved, unresolved } = readable(ctx);
       if (Arr.isReadonlyArrayEmpty(resolved))
         return skip(jsonApiMember.rule, noProbeReason("JSON:API read endpoint", unresolved));
@@ -843,7 +856,7 @@ const jsonApiMember: RuleImpl = {
         }
       });
       return settle(jsonApiMember.rule, resolved.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 /**
@@ -859,7 +872,7 @@ const repeatedKeySpelling: RuleImpl = {
     "Every comma-separated query family accepts both the comma spelling (`?include=a,b`) and the repeated-key spelling (`?include=a&include=b`), and the two denote the same set.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/query/repeated-key-spelling")(function* () {
       const { resolved, unresolved } = readable(ctx);
       if (Arr.isReadonlyArrayEmpty(resolved)) {
         return skip(repeatedKeySpelling.rule, noProbeReason("JSON:API read endpoint", unresolved));
@@ -931,7 +944,7 @@ const repeatedKeySpelling: RuleImpl = {
         );
       }
       return settle(repeatedKeySpelling.rule, probes, findings);
-    }),
+    })(),
 };
 
 /**

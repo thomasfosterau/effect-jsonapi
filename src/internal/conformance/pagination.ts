@@ -869,7 +869,7 @@ const declaresSize = (endpoint: Discovered): boolean =>
 export const linksEnumerateCollection: RuleImpl = {
   rule,
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn(rule.id)(function* () {
       const { resolved, unresolved } = probeable(
         { ...ctx, endpoints: ctx.endpoints.filter(declaresSize) },
         COLLECTION_ROLES,
@@ -889,7 +889,7 @@ export const linksEnumerateCollection: RuleImpl = {
         { concurrency: 1 },
       );
       return outcomeOf(assessments, io.spent(), unresolved);
-    }),
+    })(),
 };
 
 /**
