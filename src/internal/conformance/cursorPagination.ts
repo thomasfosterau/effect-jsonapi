@@ -77,7 +77,7 @@ const prevNext: RuleImpl = {
     "Every page of paginated data MUST carry `links.prev` and `links.next`, and a page requested without `page[after]` MUST carry `prev: null` when it starts the collection, as the first page does.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/cursor-pagination/prev-next")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
       if (Arr.isReadonlyArrayEmpty(targets)) return skip(prevNext.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
@@ -112,7 +112,7 @@ const prevNext: RuleImpl = {
         { concurrency: 1, discard: true },
       );
       return settle(prevNext.rule, targets.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 const pageSize: RuleImpl = {
@@ -123,7 +123,7 @@ const pageSize: RuleImpl = {
     "A response to `page[size]=1` MUST hold exactly one item when the collection has one.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/cursor-pagination/page-size")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
       if (Arr.isReadonlyArrayEmpty(targets)) return skip(pageSize.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
@@ -154,7 +154,7 @@ const pageSize: RuleImpl = {
       );
       if (probes === 0) return skip(pageSize.rule, "no cursor-paginated collection had an item");
       return settle(pageSize.rule, probes, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 const invalidSize: RuleImpl = {
@@ -165,7 +165,7 @@ const invalidSize: RuleImpl = {
     "A `page[size]` that is not a positive base-10 integer (`0`, `1e1`) MUST be answered 400 Bad Request with an error naming `page[size]` in `source.parameter`.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/cursor-pagination/invalid-size")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
       if (Arr.isReadonlyArrayEmpty(targets)) return skip(invalidSize.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
@@ -197,7 +197,7 @@ const invalidSize: RuleImpl = {
         { concurrency: 1, discard: true },
       );
       return settle(invalidSize.rule, probes.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 const MaxSizeError = Schema.Struct({
@@ -214,7 +214,7 @@ const maxSizeExceeded: RuleImpl = {
     `A \`page[size]\` over the server's maximum MUST be answered 400 Bad Request with an error whose \`links.type\` is ${ERROR_TYPE}, whose \`source.parameter\` is \`page[size]\` and whose \`meta.page.maxSize\` is the maximum, an integer. A server with no maximum serves the page.`,
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/cursor-pagination/max-size-exceeded")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
       if (Arr.isReadonlyArrayEmpty(targets)) return skip(maxSizeExceeded.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
@@ -244,7 +244,7 @@ const maxSizeExceeded: RuleImpl = {
         { concurrency: 1, discard: true },
       );
       return settle(maxSizeExceeded.rule, targets.length, findings, coverageNote(unresolved));
-    }),
+    })(),
 };
 
 /**

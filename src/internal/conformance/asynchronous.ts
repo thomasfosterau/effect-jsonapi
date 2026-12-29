@@ -139,22 +139,24 @@ const acceptedLocation: RuleImpl = {
     "A create that is accepted to finish later answers 202 Accepted with the job's URL in `Content-Location`, not in `Location`, and that URL answers with the job.",
   ),
   run: (ctx) =>
-    overTargets(
-      ctx,
-      acceptedLocation.rule,
-      targets(ctx, "create", ({ asynchronous }) => Option.isSome(asynchronous)),
-      "create endpoint declared `async`",
-      (target) =>
-        withCreated(
-          ctx,
-          acceptedLocation.rule,
-          target,
-          viaCreateEndpoint(ctx, target),
-          onAccepted(target, ({ observation }) =>
-            judgeAccepted(ctx, acceptedLocation.rule, target, observation),
+    Effect.fn("profile/async/accepted-content-location")(function* () {
+      return yield* overTargets(
+        ctx,
+        acceptedLocation.rule,
+        targets(ctx, "create", ({ asynchronous }) => Option.isSome(asynchronous)),
+        "create endpoint declared `async`",
+        (target) =>
+          withCreated(
+            ctx,
+            acceptedLocation.rule,
+            target,
+            viaCreateEndpoint(ctx, target),
+            onAccepted(target, ({ observation }) =>
+              judgeAccepted(ctx, acceptedLocation.rule, target, observation),
+            ),
           ),
-        ),
-    ),
+      );
+    })(),
 };
 
 const judgeFinished = (
@@ -202,7 +204,7 @@ const seeOtherTarget: RuleImpl = {
     "A request for a finished job answers 303 See Other, with a `Location` that answers with the resource the job produced.",
   ),
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn("profile/async/see-other-target")(function* () {
       const { rule } = seeOtherTarget;
       const { resolved, unresolved } = probeable(
         {
@@ -242,7 +244,7 @@ const seeOtherTarget: RuleImpl = {
             joinNotes([...undecidedFor, ...Option.toArray(coverageNote(unresolved))]),
           ),
       });
-    }),
+    })(),
 };
 
 /** The asynchronous processing rules, in report order. */

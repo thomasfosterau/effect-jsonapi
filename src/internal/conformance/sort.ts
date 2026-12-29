@@ -686,7 +686,7 @@ const probeEndpoint = <A>(ctx: Context, suite: Suite<A>, budget: Budget, at: At)
 const runSuite = <A>(suite: Suite<A>): RuleImpl => ({
   rule: suite.rule,
   run: (ctx) =>
-    Effect.gen(function* () {
+    Effect.fn(suite.rule.id)(function* () {
       const { resolved, unresolved } = sortable(ctx, suite);
       if (Arr.isReadonlyArrayEmpty(resolved)) {
         return skip(
@@ -718,7 +718,7 @@ const runSuite = <A>(suite: Suite<A>): RuleImpl => ({
         Arr.flatMap(probed, ({ findings }) => findings),
         joinNotes(notes),
       );
-    }),
+    })(),
 });
 
 /** The start of a note on a baseline answer of `count` resources, no two of which show something. */
