@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.36.1
+
+### Patch Changes
+
+- 133aed9: Conformance rule runners now execute under `Effect.fn` named spans, so a traced `Conformance.verify` run shows one span per rule id instead of an anonymous generator per rule.
+
 ## 0.36.0
 
 ### Minor Changes
