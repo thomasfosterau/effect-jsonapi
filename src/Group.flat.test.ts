@@ -378,3 +378,26 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
     expect(decode(successOf(open.group, "get"))({ data: kit({ totalCount: "2" }) })).toBeDefined();
   });
 });
+
+describe("the flat documents", () => {
+  it("are built when first read, not when an endpoint declares them", () => {
+    let reads = 0;
+    const document = Endpoint.CommittedDocument({
+      get identifier() {
+        reads += 1;
+        return Widget.identifier;
+      },
+    });
+    const annotated = document.annotate({ description: "A widget only its writer can't read." });
+    HttpApiEndpoint.post("create", "/widgets", { payload: document, success: annotated });
+    expect(reads).toBe(0);
+
+    const wire = {
+      data: { type: "widgets", id: "0b2f6c5e-3f0f-4c57-8f0e-3d1f3ea0f1a7" },
+    };
+    expect(decode(annotated)(wire).data.type).toBe("widgets");
+    expect(R.keys(annotated.fields)).toContain("data");
+    expect(document.fields.data).toBe(annotated.fields.data);
+    expect(reads).toBe(1);
+  });
+});

@@ -13,6 +13,7 @@
 import * as Arr from "effect/Array";
 import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
+import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
@@ -243,3 +244,38 @@ export const reference = <S extends Schema.Top>(schema: S): S =>
   schema.ast.encoding !== undefined || SchemaAST.resolveIdentifier(schema.ast) === undefined
     ? schema
     : rebuilt(schema, referenceTo(schema.ast));
+
+/**
+ * A schema built when it is first read: decoded or encoded with, asked for one
+ * of its `members`, or walked for a generated document. A schema annotated from
+ * it is as lazy. An api declares a document per operation, and a program that
+ * calls one operation never builds the others'.
+ *
+ * `members` names the properties the schema has beside `Schema.Top`'s, such as
+ * a struct's `fields`.
+ *
+ * @internal
+ */
+export function lazy<S extends Schema.Top>(
+  build: () => S,
+  members: ReadonlyArray<Exclude<keyof S, keyof Schema.Top>>,
+): S;
+// Erased: the getters put back the members `S` declares.
+export function lazy<S extends Schema.Top>(
+  build: () => S,
+  members: ReadonlyArray<keyof S>,
+): Schema.Top {
+  let schema = Option.none<S>();
+  const built = (): S => {
+    const value = Option.getOrElse(schema, build);
+    schema = Option.some(value);
+    return value;
+  };
+  const getters = R.fromIterableWith(members, (member) => [
+    String(member),
+    { enumerable: true, get: () => built()[member] },
+  ]);
+  const over = (ast: SchemaAST.AST): Schema.Top =>
+    Object.defineProperties(Schema.make<Schema.Top>(ast), { ...getters, rebuild: { value: over } });
+  return over(new SchemaAST.Suspend(() => built().ast));
+}
