@@ -27,7 +27,7 @@ catalog:
   # missing from the `components` table in
   # node_modules/@effect/tsgo/dist/effect-tsgo.cjs. Read it before bumping any
   # of them.
-  "@effect/tsgo": 0.73.4
+  "@effect/tsgo": 0.81.1
   # The SQLite driver `src/SqlService.test.ts` runs the adapter against (over
   # `node:sqlite`, no native build). Peers `effect` at its own version.
   "@effect/sql-sqlite-node": 4.2.1
@@ -45,7 +45,7 @@ catalog:
   "@thomasfosterau/effect-domain": ^0.2.0
   "@types/node": ^26.4.1
   # Must equal the vitest vite-plus bundles.
-  "@vitest/coverage-istanbul": 5.1.1
+  "@vitest/coverage-istanbul": 5.1.2
   # Tracks `latest`; consumers see the `catalogs.peers` range.
   effect: 4.2.1
   fallow: 3.48.0
@@ -56,9 +56,9 @@ catalog:
   "@typescript/native": "npm:typescript@7.0.2"
   # `vite` and `vitest` must equal what vite-plus itself depends on (`npm view
   # vite-plus@<v> dependencies`); `vite` no longer equals vite-plus.
-  vite-plus: 1.8.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vitest: 5.1.1
+  vite-plus: 1.12.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
 
 # Published peer ranges. Raise `effect` only when a dependency (or effect's own
 # HttpApi types) needs it; `vp run typecheck:floor` (test/floor/) compiles a
