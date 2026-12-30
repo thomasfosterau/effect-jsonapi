@@ -82,17 +82,21 @@
     "coverage": "coverage/coverage-final.json"
   },
   "rules": {
-    "unused-files": "error",
-    "unused-exports": "warn",
-    "unused-types": "warn",
-    "unused-dependencies": "error",
-    "unused-dev-dependencies": "warn",
-    "unused-enum-members": "error",
-    "unused-class-members": "warn",
-    "unresolved-imports": "error",
-    "unlisted-dependencies": "error",
-    "duplicate-exports": "error",
-    "circular-dependencies": "warn",
-    "stale-suppressions": "warn"
+    "unused-file": "error",
+    "unused-export": "warn",
+    "unused-type": "warn",
+    "unused-dependency": "error",
+    "unused-dev-dependency": "warn",
+    "unused-enum-member": "error",
+    "unused-class-member": "warn",
+    "unresolved-import": "error",
+    "unlisted-dependency": "error",
+    "duplicate-export": "error",
+    "circular-dependency": "warn",
+    "stale-suppression": "warn",
+    // Fallow 4 only warns on these by default; here they fail the audit.
+    "complexity": "error",
+    "unresolved-catalog-reference": "error",
+    "misconfigured-dependency-override": "error"
   }
 }
