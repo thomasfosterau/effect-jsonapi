@@ -113,7 +113,7 @@ import {
 } from "./internal/linkRoutes.js";
 import { documented } from "./internal/openApi.js";
 import { AtomicOperation, Operation } from "./internal/operation.js";
-import { identifierOf as identifierOfSchema, linkagePayload } from "./internal/components.js";
+import { identifierOf as identifierOfSchema, lazy, linkagePayload } from "./internal/components.js";
 import { indefinite, sentence, singular, spaced } from "./internal/words.js";
 import { PathIdentified, ServedTypes } from "./internal/servedTypes.js";
 import { ContentNegotiation, CreatedLocation, SchemaErrors } from "./Middleware.js";
@@ -7439,15 +7439,19 @@ export const ResourceDocument = <
   options?: FlatDocumentOptions<Included, TM>,
 ): DataDocument<WireSchema<S, TM>, WireSchema<IncludedOrNone<Included>, TM>> =>
   asJsonApi(
-    DataDocument(
-      wire(resource, { ...definedMember("toManyMeta", options?.toManyMeta) }),
-      options?.included === undefined
-        ? undefined
-        : {
-            included: wire(options.included, {
-              ...definedMember("toManyMeta", options.toManyMeta),
-            }),
-          },
+    lazy(
+      () =>
+        DataDocument(
+          wire(resource, { ...definedMember("toManyMeta", options?.toManyMeta) }),
+          options?.included === undefined
+            ? undefined
+            : {
+                included: wire(options.included, {
+                  ...definedMember("toManyMeta", options.toManyMeta),
+                }),
+              },
+        ),
+      ["fields", "mapFields"],
     ),
   );
 
@@ -7503,7 +7507,11 @@ export const CommittedDocument = <F extends Schema.Struct.Fields>(resource: {
   readonly identifier: { readonly fields: F };
 }): DataDocument<Schema.Struct<F>> =>
   asJsonApi(
-    DataDocument(closedStruct(resource.identifier.fields, defaultMaxUndeclaredMemberErrors)),
+    lazy(
+      () =>
+        DataDocument(closedStruct(resource.identifier.fields, defaultMaxUndeclaredMemberErrors)),
+      ["fields", "mapFields"],
+    ),
   );
 
 /**
@@ -7531,10 +7539,14 @@ export const WriteDocument = <
   options?: FlatDocumentOptions<Included, TM>,
 ): WriteDocument<S, Included, TM> =>
   asJsonApi(
-    Schema.Union<WriteDocumentMembers<S, Included, TM>>([
-      ResourceDocument(resource, options),
-      CommittedDocument(resource),
-    ]),
+    lazy(
+      () =>
+        Schema.Union<WriteDocumentMembers<S, Included, TM>>([
+          ResourceDocument(resource, options),
+          CommittedDocument(resource),
+        ]),
+      ["members", "mapMembers"],
+    ),
   );
 
 /** A resource definition whose identifier is a struct, as `Resource.make`'s is. */
@@ -7578,9 +7590,13 @@ export const RelatedDocument = <
   options?: FlatDocumentOptions<Included>,
 ): DataDocument<Schema.NullOr<WireSchema<S>>, WireSchema<Included>> =>
   asJsonApi(
-    DataDocument(
-      Schema.NullOr(wire(resource)),
-      options?.included === undefined ? undefined : { included: wire(options.included) },
+    lazy(
+      () =>
+        DataDocument(
+          Schema.NullOr(wire(resource)),
+          options?.included === undefined ? undefined : { included: wire(options.included) },
+        ),
+      ["fields", "mapFields"],
     ),
   );
 
@@ -7602,15 +7618,19 @@ export const FlatCollectionDocument = <
   options?: FlatDocumentOptions<Included, TM>,
 ): CollectionDocument<WireSchema<S, TM>, WireSchema<IncludedOrNone<Included>, TM>> =>
   asJsonApi(
-    CollectionDocument(
-      wire(resource, { ...definedMember("toManyMeta", options?.toManyMeta) }),
-      options?.included === undefined
-        ? undefined
-        : {
-            included: wire(options.included, {
-              ...definedMember("toManyMeta", options.toManyMeta),
-            }),
-          },
+    lazy(
+      () =>
+        CollectionDocument(
+          wire(resource, { ...definedMember("toManyMeta", options?.toManyMeta) }),
+          options?.included === undefined
+            ? undefined
+            : {
+                included: wire(options.included, {
+                  ...definedMember("toManyMeta", options.toManyMeta),
+                }),
+              },
+        ),
+      ["fields", "mapFields"],
     ),
   );
 
