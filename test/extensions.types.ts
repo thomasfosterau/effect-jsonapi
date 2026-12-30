@@ -95,7 +95,7 @@ same<Pick<(typeof Draft)["Type"], "version:id">, { readonly "version:id"?: strin
 
 // A resource without extensions has no such member.
 // rejects: `people` declares no extension
-void ((person: (typeof Person)["Type"]) => person["version:id"]);
+export const undeclaredMember = (person: (typeof Person)["Type"]) => person["version:id"];
 
 // rejects: the member's schema decides its type
 void Article.make({ id: Article.Id.make("1"), attributes: { title: "" }, "version:id": 1 });

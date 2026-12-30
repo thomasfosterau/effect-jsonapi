@@ -210,6 +210,8 @@ export default defineConfig({
           // An assertion such as `Equal<A, B>` is made of type parameters.
           "typescript/no-unnecessary-type-parameters": "off",
           "effect/avoid-untagged-errors": "off",
+          // A `// rejects:` line is a deliberate type error; test/typecheck.ts checks it.
+          "effecttsgo/missing-effect-error": "off",
         },
       },
       // Run in bare Node, outside any Effect runtime.
