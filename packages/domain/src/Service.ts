@@ -16,8 +16,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { HttpServerResponse } from "effect/http";
 import * as Query from "@thomasfosterau/effect-ext/Query";
-import { Locale as DomainLocale } from "@thomasfosterau/effect-domain";
-import type { Errors, OpenStatement, Read, Type } from "@thomasfosterau/effect-domain";
+import { Locale as DomainLocale, Read } from "@thomasfosterau/effect-domain";
+import type { OpenStatement, Type } from "@thomasfosterau/effect-domain";
 import { Handlers, Resource, type ResourceService } from "@thomasfosterau/effect-jsonapi";
 import * as Encoding from "./Encoding.js";
 import * as Filter from "./Filter.js";
@@ -224,18 +224,17 @@ export function make(
   const run = (read: Read.Any, query: Query.Query<unknown>): Erased<ReadonlyArray<Row>> =>
     Effect.map(
       Effect.orDie(
-        // SAFETY: the catalog was built over these reads, so their
-        // implementations are in its requirements, and each takes no
-        // parameters.
-        (
-          read as Read.Read<string, Type.Any, Record<never, never>, Record<never, never>>
-        ).Implementation.use(
-          (implementation): Effect.Effect<ReadonlyArray<unknown>, Errors.TransientFailure> =>
-            Effect.flatMap(Effect.service(Locale.Request), ({ preferences }) =>
-              implementation.run({}, query as Query.Query<Record<never, never>>, {
-                locales: preferences,
-              }),
-            ),
+        Effect.flatMap(Effect.service(Locale.Request), ({ preferences }) =>
+          // `Read.run`, not the implementation: it adds the read's own filter and the tenant (`TENANT-001`).
+          Read.run(
+            // SAFETY: the catalog was built over these reads, so their
+            // implementations are in its requirements, and each takes no
+            // parameters.
+            read as Read.Read<string, Type.Any, Record<never, never>, Record<never, never>>,
+            {},
+            query as Query.Query<Record<never, never>>,
+            { locales: preferences },
+          ),
         ),
       ),
       Array.filter(isRow),
