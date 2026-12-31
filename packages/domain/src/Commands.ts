@@ -1,8 +1,8 @@
 /**
  * Writes behind a derived resource's endpoints: each create, update and
  * delete becomes one command on the type's aggregate, committed in a
- * `Transaction` (effect-domain ADR-0008), and each rejection a JSON:API
- * error.
+ * `Transaction` (effect-domain ADR-0008) or sent through an Alchemy Domain
+ * client, and each rejection a JSON:API error.
  *
  * @since 0.1.0
  */
@@ -48,21 +48,29 @@ export type KernelError =
   | ApiError.UnprocessableEntity
   | ApiError.ServiceUnavailable;
 
+// Structs, not the classes: an Alchemy command rejects with effect-domain's
+// `DomainErrors`, whose classes differ but whose tags and fields are these.
+const Missing = Schema.Union([
+  Schema.Struct(Errors.AggregateNotFound.fields),
+  Schema.Struct(Errors.CrossTenantAccess.fields),
+]);
+
 const KernelFailure = Schema.Union([
-  Errors.AggregateNotFound,
-  Errors.CrossTenantAccess,
-  Errors.AggregateAlreadyExists,
-  Errors.VersionConflict,
-  Errors.InstanceArchived,
-  Errors.CommandNotApplicable,
-  Errors.RelationshipOutOfRange,
-  Errors.FieldRoleViolated,
-  Errors.TransientFailure,
+  Missing,
+  Schema.Struct(Errors.AggregateAlreadyExists.fields),
+  Schema.Struct(Errors.VersionConflict.fields),
+  Schema.Struct(Errors.InstanceArchived.fields),
+  Schema.Struct(Errors.CommandNotApplicable.fields),
+  Schema.Struct(Errors.RelationshipOutOfRange.fields),
+  Schema.Struct(Errors.FieldRoleViolated.fields),
+  Schema.Struct(Errors.TransientFailure.fields),
 ]);
 
 /**
  * A failure the kernel's `Aggregate.execute` and `Transaction` can fail a
- * command with, beside the aggregate's own rejections.
+ * command with, beside the aggregate's own rejections. The `DomainErrors` an
+ * Alchemy command rejects with have the same tags and fields, so they are
+ * kernel failures too.
  *
  * @category models
  * @since 0.1.0
@@ -71,10 +79,10 @@ export type KernelFailure = typeof KernelFailure.Type;
 
 const isKernelFailure = Schema.is(KernelFailure);
 
-const isMissing = Schema.is(Schema.Union([Errors.AggregateNotFound, Errors.CrossTenantAccess]));
+const isMissing = Schema.is(Missing);
 
 const kernelError = (
-  failure: Exclude<KernelFailure, Errors.AggregateNotFound | Errors.CrossTenantAccess>,
+  failure: Exclude<KernelFailure, typeof Missing.Type>,
   id: string,
 ): KernelError =>
   Match.valueTags(failure, {
@@ -141,6 +149,18 @@ export const atomically = <A, E, R>(
 export type Fields<T extends Type.Any> = Partial<Type.FieldsOf<T>>;
 
 /**
+ * The part of an Alchemy Domain aggregate's client the writes use.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface Client<Command, Rejection, R> {
+  readonly send: (
+    command: Command,
+  ) => Effect.Effect<unknown, Rejection | { readonly _tag: "CommandIdReused" }, R>;
+}
+
+/**
  * Which command each write of a resource becomes. A write left out is not
  * served.
  *
@@ -191,7 +211,36 @@ export interface Options<
    * The JSON:API error for one of the aggregate's own rejections; by default
    * a `422` naming the rejection.
    */
-  readonly rejection?: (rejection: Rejection) => E;
+  readonly rejection?: (rejection: Exclude<Rejection, KernelFailure>) => E;
+}
+
+/**
+ * {@link Options} for an aggregate that effect-domain's `DomainPlatform`
+ * hosts.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface HostedOptions<
+  T extends Type.Any,
+  Name extends string,
+  Id,
+  State,
+  Event extends Aggregate.Tagged,
+  Command extends Aggregate.Tagged,
+  Rejection,
+  E,
+  IR,
+  HR,
+  SR,
+> extends Options<T, Name, Id, State, Event, Command, Rejection, E, IR> {
+  /**
+   * The Alchemy `Domain.Aggregate` that `aggregate` was made from, whose client
+   * sends every command. Leave it out and the commands skip the model's views
+   * and policies. The commands carry the instance's id, so build each with the
+   * one `create` and `update` are given.
+   */
+  readonly client: Effect.Effect<Client<Command, NoInfer<Rejection>, SR>, never, HR>;
 }
 
 /**
@@ -245,6 +294,12 @@ const fieldsOf = (data: WriteData): Record.ReadonlyRecord<string, unknown> => ({
   ),
 });
 
+/** An Alchemy client's kernel failures, which are defects unless the command declares them. */
+const surfaced = <A, E, R>(sent: Effect.Effect<A, E, R>): Effect.Effect<A, E | KernelFailure, R> =>
+  Effect.catchDefect(sent, (defect): Effect.Effect<never, KernelFailure> =>
+    isKernelFailure(defect) ? Effect.fail(defect) : Effect.die(defect),
+  );
+
 /**
  * The `ResourceService.Service` for a derived resource: `catalog`'s reads,
  * and each write in `options` as one command on `options.aggregate` in its
@@ -253,12 +308,38 @@ const fieldsOf = (data: WriteData): Record.ReadonlyRecord<string, unknown> => ({
  * {@link atomically}, the command nests in the request's transaction, so a
  * later rejection rolls it back.
  *
+ * With `options.client`, the commands go through an Alchemy aggregate's client
+ * instead, so the views they feed and the policies they trigger commit with
+ * them. What the platform refuses without the command declaring it (a lost
+ * race, another tenant's instance, an archived one) is answered as the same
+ * kernel failure is.
+ *
  * Fails with the catalog's not-found error, a {@link KernelError}, or what
  * `options.rejection` maps a rejection to.
  *
  * @category constructors
  * @since 0.1.0
  */
+export function service<
+  Res extends ResourceService.Definition,
+  CE,
+  CR,
+  T extends Type.Any,
+  Name extends string,
+  Id,
+  State,
+  Event extends Aggregate.Tagged,
+  Command extends Aggregate.Tagged,
+  Rejection,
+  HR,
+  SR,
+  E = ApiError.UnprocessableEntity,
+  IR = never,
+>(
+  catalog: Service.Catalog<CE, CR>,
+  resource: Res,
+  options: HostedOptions<T, Name, Id, State, Event, Command, Rejection, E, IR, HR, SR>,
+): ResourceService.Service<Res, CE | KernelError | E, CR | IR | HR | SR>;
 export function service<
   Res extends ResourceService.Definition,
   CE,
@@ -290,7 +371,9 @@ export function service(
     unknown,
     unknown,
     unknown
-  >,
+  > & {
+    readonly client?: Effect.Effect<Client<Aggregate.Tagged, unknown, unknown>, never, unknown>;
+  },
 ): ResourceService.Service<ResourceService.Definition, unknown, unknown> {
   const encoding = Encoding.encodingOrThrow(resource);
   if (encoding.domainType !== options.type) {
@@ -311,13 +394,17 @@ export function service(
             ? failure._tag
             : "rejected",
       }));
-  const run = (id: string, command: Aggregate.Tagged) =>
+  const send = Option.match(Option.fromUndefinedOr(options.client), {
+    onNone: () => (id: unknown, command: Aggregate.Tagged) =>
+      Transaction.atomically(Aggregate.execute(aggregate, id, command)),
+    // The client opens the transaction itself, and runs it again after a lost race.
+    onSome: (client) => (_id: unknown, command: Aggregate.Tagged) =>
+      Effect.flatMap(client, (each) => surfaced(each.send(command))),
+  });
+  // The command is built once the id has decoded, since it may carry it.
+  const run = (id: string, command: () => Aggregate.Tagged) =>
     Effect.mapError(
-      Transaction.atomically(
-        Effect.flatMap(Schema.decodeEffect(aggregate.id)(id), (decoded) =>
-          Aggregate.execute(aggregate, decoded, command),
-        ),
-      ),
+      Effect.flatMap(Schema.decodeEffect(aggregate.id)(id), (decoded) => send(decoded, command())),
       (failure) =>
         isKernelFailure(failure)
           ? fromKernel(failure, id, catalog.notFound)
@@ -336,7 +423,7 @@ export function service(
             const given = fields(data);
             const id = yield* create.id(given);
             const { target } = yield* Effect.service(Locale.Request);
-            yield* run(id, create.command(given, id, target));
+            yield* run(id, () => create.command(given, id, target));
             return yield* reads.find(id, {});
           }),
       }),
@@ -347,7 +434,7 @@ export function service(
         update: (id: string, data: WriteData) =>
           Effect.gen(function* () {
             const { target } = yield* Effect.service(Locale.Request);
-            yield* run(id, update(id, fields(data), target));
+            yield* run(id, () => update(id, fields(data), target));
             return yield* reads.find(id, {});
           }),
       }),
@@ -355,7 +442,7 @@ export function service(
     ...Option.match(Option.fromUndefinedOr(options.delete), {
       onNone: () => ({}),
       onSome: (remove) => ({
-        delete: (id: string) => Effect.asVoid(run(id, remove(id))),
+        delete: (id: string) => Effect.asVoid(run(id, () => remove(id))),
       }),
     }),
   };
