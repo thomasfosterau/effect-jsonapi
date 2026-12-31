@@ -1,5 +1,5 @@
 /**
- * Type-level tests for the two collection assemblers:
+ * Type-level tests for the collection assemblers and `Assemble.resource`:
  *
  * - `Assemble.collection` keeps its call shape and its return type exactly —
  *   `links` and `meta.totalCount` required;
@@ -7,6 +7,8 @@
  *   and **no** `meta` member at all (absent, not optional), so a handler can't
  *   read page math off a document that has none, and the result is not
  *   mistakable for a paginated `CollectionDocument`;
+ * - `Assemble.resource` types its document's `included` by the members the
+ *   caller resolved, as the collections do;
  * - given a `self`, its document has a required `links.self` and still
  *   no `meta`; `query` rides on `self` and is rejected without it;
  * - given a `meta`, its document has `meta` typed as passed and
@@ -52,6 +54,28 @@ assertType<number>(pagedDocument.meta.totalCount);
 // `pagination` is still required.
 // rejects: the paginated form takes its page math
 export const missingPagination = Assemble.collection(people);
+
+// ── Members the caller resolved type `included` ─────────────────────
+
+interface Place extends Assemble.ResourceLike {
+  readonly type: "places";
+}
+declare const person: Person;
+declare const resolvedPlaces: ReadonlyArray<Place>;
+const alone = Assemble.resource(person);
+assertType<
+  Equals<
+    typeof alone,
+    Effect.Effect<Assemble.ResourceDocument<Person, never>, Assemble.IncludeError>
+  >
+>(true);
+const compound = Assemble.resource(person, { included: resolvedPlaces });
+assertType<
+  Equals<
+    typeof compound,
+    Effect.Effect<Assemble.ResourceDocument<Person, Place>, Assemble.IncludeError>
+  >
+>(true);
 
 // ── The unpaginated form has no page math ───────────────────────────
 
