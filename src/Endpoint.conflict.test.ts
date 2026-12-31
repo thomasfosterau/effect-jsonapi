@@ -98,7 +98,8 @@ const send = async (
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide(Live),
     Layer.provide(Middleware.layer),
-    Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+    Layer.provide(Idempotency.layer()),
+    Layer.provide(Idempotency.layerMemory()),
     Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);

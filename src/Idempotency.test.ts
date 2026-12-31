@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { TestClock } from "effect/testing";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpApiGroup } from "effect/http-api";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -159,10 +160,10 @@ const attempt = (key: string, fingerprint: string): Idempotency.Attempt => ({
   request: HttpServerRequest.fromWeb(new Request("http://localhost/articles")),
 });
 
-describe("Idempotency.memoryStore", () => {
+describe("Idempotency.makeMemory", () => {
   it.effect("claims a fresh key, then reports the in-progress claim", () =>
     Effect.gen(function* () {
-      const store = Idempotency.memoryStore();
+      const store = yield* Idempotency.makeMemory();
       const first = yield* store.claim(attempt("k", "fp"));
       const second = yield* store.claim(attempt("k", "fp"));
       expect(first).toEqual({ _tag: "Claimed" });
@@ -172,7 +173,7 @@ describe("Idempotency.memoryStore", () => {
 
   it.effect("reports a completed claim with the recorded response", () =>
     Effect.gen(function* () {
-      const store = Idempotency.memoryStore();
+      const store = yield* Idempotency.makeMemory();
       const recorded = { status: 201, headers: { "content-type": MEDIA_TYPE }, body: "{}" };
       yield* store.claim(attempt("k", "fp"));
       yield* store.complete(attempt("k", "fp"), recorded);
@@ -186,10 +187,36 @@ describe("Idempotency.memoryStore", () => {
 
   it.effect("makes a released key claimable again", () =>
     Effect.gen(function* () {
-      const store = Idempotency.memoryStore();
+      const store = yield* Idempotency.makeMemory();
       yield* store.claim(attempt("k", "fp"));
       yield* store.release(attempt("k", "fp"));
       expect(yield* store.claim(attempt("k", "fp"))).toEqual({ _tag: "Claimed" });
+    }),
+  );
+
+  it.effect("forgets a recorded response once its retention has passed", () =>
+    Effect.gen(function* () {
+      const store = yield* Idempotency.makeMemory({ retention: "1 hour" });
+      yield* TestClock.adjust("30 minutes");
+      yield* store.claim(attempt("k", "fp"));
+      yield* store.complete(attempt("k", "fp"), { status: 201, headers: {}, body: "{}" });
+      // Counted from the recording, not from when the store was made.
+      yield* TestClock.adjust("59 minutes");
+      expect(yield* store.claim(attempt("k", "fp"))).toMatchObject({ _tag: "Completed" });
+      yield* TestClock.adjust("1 minute");
+      expect(yield* store.claim(attempt("k", "other"))).toEqual({ _tag: "Claimed" });
+    }),
+  );
+
+  it.effect("keeps an attempt that is still running claimed, however long it takes", () =>
+    Effect.gen(function* () {
+      const store = yield* Idempotency.makeMemory({ retention: "1 hour" });
+      yield* store.claim(attempt("k", "fp"));
+      yield* TestClock.adjust("3 hours");
+      expect(yield* store.claim(attempt("k", "fp"))).toEqual({
+        _tag: "InProgress",
+        fingerprint: "fp",
+      });
     }),
   );
 });
@@ -258,18 +285,22 @@ type LiveGroup = Layer.Layer<
 const liveGroup = (api: HttpApi.Constraint, group: string, handlers: LooseHandlers): LiveGroup =>
   HttpApiBuilder.group(erase(api), group, (builder) => builder.handleAll(handlers));
 
-// One server per test, over a store the test owns, so replays and conflicts are
+const storeLayer = (store?: Idempotency.Store["Service"]): Layer.Layer<Idempotency.Store> =>
+  store === undefined ? Idempotency.layerMemory() : Layer.succeed(Idempotency.Store, store);
+
+// One server per test, over a store the test may own, so replays and conflicts are
 // observed on the wire — status, headers and body — rather than in a decoder.
 const server = (options: {
   readonly api: HttpApi.Constraint;
   readonly live: LiveGroup;
-  readonly store: Idempotency.Store;
+  readonly store?: Idempotency.Store["Service"];
   readonly idempotency?: Idempotency.LayerOptions;
 }) => {
   const appLayer = HttpApiBuilder.layer(erase(options.api)).pipe(
     Layer.provide(options.live),
     Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
-    Layer.provide(Idempotency.layer(options.store, options.idempotency)),
+    Layer.provide(Idempotency.layer(options.idempotency)),
+    Layer.provide(storeLayer(options.store)),
     Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
@@ -320,7 +351,7 @@ describe("Idempotency.layer", () => {
         return { data: { ...sample, id: String(calls) } };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const first = await request({ key: "k1", body: createBody });
     const second = await request({ key: "k1", body: createBody });
@@ -342,7 +373,7 @@ describe("Idempotency.layer", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     await request({ key: "k1", body: createBody });
     const replay = await request({ key: `"k1"`, body: createBody });
@@ -359,7 +390,7 @@ describe("Idempotency.layer", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     await request({ key: "k1", body: createBody });
     const conflicting = await request({
@@ -384,7 +415,7 @@ describe("Idempotency.layer", () => {
       create: () => Effect.succeed({ data: sample }),
       draft: () => Effect.succeed({ data: sample }),
     });
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     await request({ key: "k1", body: createBody });
     const elsewhere = await request({
@@ -396,9 +427,10 @@ describe("Idempotency.layer", () => {
   });
 
   it("answers 409 while an attempt with the same key and body is still in flight", async () => {
-    const store: Idempotency.Store = {
-      ...Idempotency.memoryStore(),
+    const store: Idempotency.Store["Service"] = {
       claim: (value) => Effect.succeed({ _tag: "InProgress", fingerprint: value.fingerprint }),
+      complete: () => Effect.void,
+      release: () => Effect.void,
     };
     const api = articlesApi(true);
     const live = articlesLive(api, () => Effect.succeed({ data: sample }));
@@ -410,9 +442,10 @@ describe("Idempotency.layer", () => {
   });
 
   it("prefers the mismatch over the in-flight conflict", async () => {
-    const store: Idempotency.Store = {
-      ...Idempotency.memoryStore(),
+    const store: Idempotency.Store["Service"] = {
       claim: () => Effect.succeed({ _tag: "InProgress", fingerprint: "some-other-request" }),
+      complete: () => Effect.void,
+      release: () => Effect.void,
     };
     const api = articlesApi(true);
     const live = articlesLive(api, () => Effect.succeed({ data: sample }));
@@ -431,7 +464,7 @@ describe("Idempotency.layer", () => {
           return { data: sample };
         }),
       );
-      const store = Idempotency.memoryStore();
+      const store = yield* Idempotency.makeMemory();
       const { dispose, request } = server({ api, live, store });
       yield* Effect.addFinalizer(() =>
         Effect.orDie(
@@ -465,7 +498,7 @@ describe("Idempotency.layer", () => {
         calls += 1;
       }).pipe(Effect.andThen(Effect.fail(new TitleTaken()))),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const first = await request({ key: "k1", body: createBody });
     const second = await request({ key: "k1", body: createBody });
@@ -486,7 +519,7 @@ describe("Idempotency.layer", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const malformed = await request({
       key: "k1",
@@ -511,7 +544,7 @@ describe("Idempotency.layer", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const failed = await request({ key: "k1", body: createBody });
     const retried = await request({ key: "k1", body: createBody });
@@ -524,7 +557,7 @@ describe("Idempotency.layer", () => {
   it("answers a missing required key with the standard 400 naming the header", async () => {
     const api = articlesApi("required");
     const live = articlesLive(api, () => Effect.succeed({ data: sample }));
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const missing = await request({ body: createBody });
     expect(missing.status).toBe(400);
@@ -544,7 +577,7 @@ describe("Idempotency.layer", () => {
           calls += 1;
         }),
     });
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const first = await request({
       method: "DELETE",
@@ -570,7 +603,7 @@ describe("Idempotency.layer", () => {
         Group.make(Article, Endpoint.get(Article).middleware(Idempotency.Middleware)),
       );
       const live = liveGroup(api, "articles", { get: () => Effect.succeed({ data: sample }) });
-      const store = Idempotency.memoryStore();
+      const store = yield* Idempotency.makeMemory();
       const { dispose, request } = server({ api, live, store });
       yield* Effect.addFinalizer(() =>
         Effect.orDie(
@@ -604,7 +637,7 @@ describe("Idempotency scoping", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const auth = { authorization: "Bearer alice" };
     const first = await request({ key: "k1", body: createBody, headers: auth });
@@ -623,7 +656,7 @@ describe("Idempotency scoping", () => {
         return { data: { ...sample, id: `article-${calls}` } };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const first = await request({
       key: "k1",
@@ -653,7 +686,7 @@ describe("Idempotency scoping", () => {
         return { data: sample };
       }),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     await request({ key: "k1", body: createBody, headers: { cookie: "session=alice" } });
     const other = await request({
@@ -677,7 +710,6 @@ describe("Idempotency scoping", () => {
     const { dispose, request } = server({
       api,
       live,
-      store: Idempotency.memoryStore(),
       idempotency: { scope: "global" },
     });
     onTestFinished(() => dispose());
@@ -705,7 +737,6 @@ describe("Idempotency scoping", () => {
     const { dispose, request } = server({
       api,
       live,
-      store: Idempotency.memoryStore(),
       idempotency: { scope: tenant },
     });
     onTestFinished(() => dispose());
@@ -736,7 +767,7 @@ describe("Idempotency scoping", () => {
         }),
       ),
     );
-    const { dispose, request } = server({ api, live, store: Idempotency.memoryStore() });
+    const { dispose, request } = server({ api, live });
     onTestFinished(() => dispose());
     const first = await request({ key: "k1", body: createBody });
     const replay = await request({ key: "k1", body: createBody });
@@ -778,7 +809,6 @@ describe("Idempotency and the atomic operations extension", () => {
     const { dispose, request } = server({
       api: operationsApi,
       live,
-      store: Idempotency.memoryStore(),
     });
     onTestFinished(() => dispose());
     const first = await request({
@@ -805,7 +835,6 @@ describe("Idempotency and the atomic operations extension", () => {
     const { dispose, request } = server({
       api: operationsApi,
       live,
-      store: Idempotency.memoryStore(),
     });
     onTestFinished(() => dispose());
     await request({ key: "k1", url: "http://localhost/operations", body: operationsBody });

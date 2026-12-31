@@ -813,30 +813,32 @@ const OperationsLive = HttpApiBuilder.group(Api, "operations", (handlers) =>
       const lids = Lid.make()
       const entries = []
       for (const operation of payload["atomic:operations"]) {
-        entries.push(Match.value(operation).pipe(
+        entries.push(yield* Match.value(operation).pipe(
           Match.when(Atomic.targetsRelationship(Article, "comments"), (op) => {
             // op.data is ReadonlyArray<comment ref>; op.op is "add" | "update" | "remove"
-            return Atomic.emptyResult
+            return Effect.succeed(Atomic.emptyResult)
           }),
           Match.when(Atomic.targetsResource(Article), (op) =>
             Match.value(op).pipe(
-              Match.when({ op: "add" }, (add) => {
+              Match.when({ op: "add" }, (add) => Effect.gen(function*() {
                 const id = Article.Id.make(newId())
-                const resolved = lids.resolveLinkage(Article, add.data.relationships) // lids → real ids
+                // lids → real ids; an unknown one fails with `UnknownLidError`
+                const resolved = yield* Effect.fromResult(lids.resolveLinkage(Article, add.data.relationships))
+                const author = yield* Effect.fromResult(lids.identifier(Person, add.data.relationships.author.data))
                 const article = Article.make({
                   id,
                   attributes: add.data.attributes,
                   relationships: {
                     // `author` is required (`one`), so the operation always carries it
-                    author: { data: lids.identifier(Person, add.data.relationships.author.data) },
+                    author: { data: author },
                     tags: resolved.tags ?? { data: [] },
                     // `comments` is paginated: new articles start with an empty collection
                     comments: Handlers.paginatedRelationship("articles", id, "comments")
                   }
                 })
-                if (add.data.lid !== undefined) lids.assign(add.data.lid, article.id)
+                if (add.data.lid !== undefined) lids.assign("articles", add.data.lid, article.id)
                 return { data: article }
-              }),
+              })),
               Match.when({ op: "update" }, (update) => /* … */),
               Match.when({ op: "remove" }, (remove) => /* … */),
               Match.exhaustive
@@ -932,16 +934,17 @@ const people = Group.resource(Person, { idempotency: true });
 
 A retry carrying the same key gets the original response back **verbatim** — the same status, headers (a create's `Location` among them) and body, plus `Idempotency-Replayed: true` — instead of running again. The same key carrying a _different_ request is a `422`, never a silent replay; a retry arriving while the original is still in flight is a `409`. Both are JSON:API error documents sourced at the header.
 
-This package stores nothing, so the application supplies the store — the same division `Lid.make()` draws:
+This package stores nothing, so the application provides the `Idempotency.Store` service — the same division `Lid.make()` draws:
 
 ```ts
 const ApiLive = Layer.mergeAll(ArticlesLive).pipe(
   Layer.provideMerge(Middleware.layer),
-  Layer.provideMerge(Idempotency.layer(myStore)), // `Idempotency.Store`: claim / complete / release
+  Layer.provideMerge(Idempotency.layer()),
+  Layer.provide(Layer.succeed(Idempotency.Store, { claim, complete, release })),
 );
 ```
 
-`Idempotency.memoryStore()` implements the contract for tests and single-process development. Opting in attaches a real middleware service, so **the api won't build until the store is provided**.
+`Idempotency.layerMemory({ retention })` provides one that keeps records in memory, for tests and single-process deployments; it forgets a recorded response after `retention` (24 hours by default). Opting in attaches a real middleware service, so **the api won't build until the store is provided**.
 
 For the atomic extension, one key covers the **whole request** — the extension's own unit of atomicity — and replays the whole `atomic:results` document, which is what makes a replayed `lid` resolve to the id it resolved to the first time.
 

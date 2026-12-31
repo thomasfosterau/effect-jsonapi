@@ -419,7 +419,7 @@ export interface RelationshipWriteOptions<
   /**
    * Declare the `Idempotency-Key` request header and honour it: `true` to
    * accept a key, `"required"` to insist on one. Off by default; opting in
-   * needs an `Idempotency.layer(store)`.
+   * needs an `Idempotency.layer()` over an `Idempotency.Store`.
    */
   readonly idempotency?: Idem;
   /** The operation's OpenAPI text, as the constructors' `openApi` option (since 0.34.0). */
@@ -1827,7 +1827,7 @@ const defaultCreatePayload = (
  * declares the `Idempotency-Key` header, `"required"` insists on it. A retry
  * carrying the same key replays the original 201 verbatim rather than creating
  * a second resource; the same key with a different body is a 422. It attaches
- * `Idempotency.Middleware`, so the api needs an `Idempotency.layer(store)`.
+ * `Idempotency.Middleware`, so the api needs an `Idempotency.layer()` over an `Idempotency.Store`.
  *
  * A 201 answers with a `Location` header (§Creating Resources → 201 Created),
  * copied verbatim from the created resource's `data.links.self` — or, when it
@@ -1895,7 +1895,7 @@ const defaultCreatePayload = (
  * )
  *
  * // …or accepting an Idempotency-Key, so a retried POST replays rather than
- * // creating a second article (provide `Idempotency.layer(store)`)
+ * // creating a second article (provide `Idempotency.layer()` over an `Idempotency.Store`)
  * const idempotentArticles = Group.make(
  *   Article,
  *   Endpoint.create(Article, { idempotency: true })
@@ -2046,7 +2046,7 @@ export function create<
        * Declare the `Idempotency-Key` request header and honour it: `true` to
        * accept a key, `"required"` to insist on one. Off by default. Opting in
        * attaches `Idempotency.Middleware`, so the api cannot be built without an
-       * `Idempotency.layer(store)`.
+       * `Idempotency.layer()` over an `Idempotency.Store`.
        *
        * @since 0.15.0
        */
@@ -2332,7 +2332,7 @@ export function update<
        * Declare the `Idempotency-Key` request header and honour it: `true` to
        * accept a key, `"required"` to insist on one. Off by default. Opting in
        * attaches `Idempotency.Middleware`, so the api cannot be built without an
-       * `Idempotency.layer(store)`.
+       * `Idempotency.layer()` over an `Idempotency.Store`.
        *
        * @since 0.15.0
        */
@@ -2542,7 +2542,7 @@ function deleteEndpoint<
        * Declare the `Idempotency-Key` request header and honour it: `true` to
        * accept a key, `"required"` to insist on one. Off by default. Opting in
        * attaches `Idempotency.Middleware`, so the api cannot be built without an
-       * `Idempotency.layer(store)`.
+       * `Idempotency.layer()` over an `Idempotency.Store`.
        *
        * @since 0.15.0
        */
@@ -6902,7 +6902,7 @@ export interface ResourceOptions<
    * endpoint (`create` / `update` / `delete`) and honour it: `true` to accept
    * a key, `"required"` to insist on one. Off by default, and overridable per
    * endpoint. Opting in attaches `Idempotency.Middleware`, so the api cannot
-   * be built without an `Idempotency.layer(store)`.
+   * be built without an `Idempotency.layer()` over an `Idempotency.Store`.
    *
    * @since 0.15.0
    */

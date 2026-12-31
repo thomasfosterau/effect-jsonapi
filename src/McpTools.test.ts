@@ -146,7 +146,8 @@ const ApiLive = Layer.unwrap(
   }),
 ).pipe(
   Layer.provide(Middleware.layer),
-  Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+  Layer.provide(Idempotency.layer()),
+  Layer.provide(Idempotency.layerMemory()),
   Layer.provide(layerPlatform),
   Layer.provide(JsonApiConfig.layer({ conditionalRequests: { validators: "version" } })),
 );

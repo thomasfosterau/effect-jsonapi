@@ -58,7 +58,8 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
 const App = HttpApiBuilder.layer(Api).pipe(
   Layer.provide(ArticlesLive),
   Layer.provide(Middleware.layer),
-  Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+  Layer.provide(Idempotency.layer()),
+  Layer.provide(Idempotency.layerMemory()),
   Layer.provide(platformLayer),
 );
 
