@@ -2,6 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/Effect-TS/language-service/refs/heads/main/schema.json",
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    // For vite.config.ts, which Node runs as it is.
+    "allowImportingTsExtensions": true,
     "types": ["node"],
     // Resolve the library to its source, as the examples do, so the adapter is
     // checked against the live `src/`. Relative to this file.

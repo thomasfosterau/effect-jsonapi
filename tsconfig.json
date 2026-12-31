@@ -3,6 +3,8 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
+    // Node and Vite run the config and scripts as they are, `.ts` imports and all.
+    "allowImportingTsExtensions": true,
     // The sources, their colocated tests and the type-level tests under
     // `test/*.types.ts` all resolve the package name to `./src`, exactly as
     // the vitest alias does — so a `// rejects` marker there asserts what
@@ -14,6 +16,6 @@
       "@thomasfosterau/effect-jsonapi/*": ["./src/*.ts"]
     }
   },
-  "include": ["alchemy.run.ts", "src", "test", "vite.config.ts"],
+  "include": ["alchemy.run.ts", "scripts/*.ts", "src", "test", "vite.config.ts"],
   "exclude": ["node_modules", "dist", "test/emitted", "test/floor"]
 }

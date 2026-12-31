@@ -18,6 +18,7 @@
 | `vp run check` | The type gates: sources and type-level tests, the emitted declarations, the examples |
 | `vp run -r test:unit` | The root and example test suites |
 | `vp run build` | `dist/`; `vp run -r build` adds the adapter's |
+| `vp run bundle:budgets` | Checks what each entry costs an app, and that it tree-shakes, against `bundle-budgets.json`; `-- --write` resets the budgets |
 | `vp run docgen` | Compiles and runs every JSDoc `@example` against `dist/`; writes `docs/api/` |
 | `vp run ci` | All of the above plus `pnpm audit` and `typecheck:floor` (network), as CI runs it |
 | `vp run test:coverage` | The coverage map `fallow audit` reads |
@@ -46,6 +47,8 @@ Use Effect idioms throughout, and strongly prefer Effect v4's own modules (`Opti
 - Relative imports carry `.js`.
 - Exports follow Effect's layout: one PascalCase module per file, re-exported as a namespace from `src/index.ts` (`export * as Resource from "./Resource.js"`) and importable through its own subpath (`./Resource`). A new module needs its `exports` entry.
 - Fix lint findings in code; a rule is relaxed only in `vite.config.ts`, with its reason.
+
+`dist/` must tree-shake: an app that uses one export must not ship the rest. `vp pack` writes one file per module (`unbundle`), so `export * as X` stays a namespace a bundler can take apart, and `scripts/pure-calls.ts` marks every call a module makes while loading as pure. So a call made for its effect is a statement of its own, never the value of a `const`.
 
 [architecture.md](architecture.md) explains how the modules derive from one resource definition.
 
