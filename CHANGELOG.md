@@ -1,5 +1,22 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.38.0
+
+### Minor Changes
+
+- 0fd34a3: **Breaking:** `Idempotency.Store` is a service, and `Idempotency.layer` reads it instead of taking the store as its first argument.
+  
+  - `Idempotency.layer(store, options)` becomes `Idempotency.layer(options)` with `Layer.provide(Layer.succeed(Idempotency.Store, store))`.
+  - The type of a store is `Idempotency.Store["Service"]`.
+  - `Idempotency.memoryStore()` is replaced by `Idempotency.layerMemory()`, or `Idempotency.makeMemory()` for the store itself. It now forgets a recorded response after `retention`, 24 hours by default; before, it kept every record for as long as the process ran.
+- 0fd34a3: **Breaking:** `Lid.make()`'s `identifier` and `resolveLinkage` return a `Result` that fails with `Lid.UnknownLidError`, instead of throwing it. In a handler, replace `Effect.try` with `yield* Effect.fromResult(lids.identifier(…))` and recover with `Effect.catchTag("UnknownLidError", …)`.
+  
+  `UnknownLidError` is now a `Schema.TaggedError` that also carries the resource `type`; construct it with `new Lid.UnknownLidError({ type, lid })`.
+
+### Patch Changes
+
+- 21f1390: Bundlers now drop the parts of the library an app doesn't use. Importing one module from the root entry kept all of it, and all it reached, so a browser that used the client also shipped the server's middleware. `dist/` has one file per module, and the calls each makes while loading are marked pure.
+
 ## 0.37.0
 
 ### Minor Changes
