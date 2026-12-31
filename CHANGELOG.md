@@ -1,5 +1,18 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.37.0
+
+### Minor Changes
+
+- 37c863a: `Assemble.resource` takes `included`, the members the caller already resolved, as `Assemble.collection` does. They join the include walk's members in the document and its type: links stringified, fieldsets projected, capabilities stamped unless `capabilitiesOnIncluded` is `false`, and duplicates dropped.
+  
+  `Assemble.resource` has a new last type parameter, which matters only where you write its type arguments out.
+
+### Patch Changes
+
+- 54bf753: Accept `@thomasfosterau/effect-ext` 0.14 to 0.17, so an app on a current effect-ext installs one copy. Behaviour is unchanged.
+- 350fc3c: Spell out the one-letter parameter names in the declarations and doc comments, so an editor shows what each argument is. Behaviour is unchanged.
+
 ## 0.36.2
 
 ### Patch Changes
