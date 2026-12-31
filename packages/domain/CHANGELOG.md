@@ -1,5 +1,15 @@
 # @thomasfosterau/effect-jsonapi-domain
 
+## 0.1.2
+
+### Patch Changes
+
+- 21f1390: Bundlers now drop the parts of the library an app doesn't use. Importing one module from the root entry kept all of it, and all it reached, so a browser that used the client also shipped the server's middleware. `dist/` has one file per module, and the calls each makes while loading are marked pure.
+- Updated dependencies [0fd34a3]
+- Updated dependencies [0fd34a3]
+- Updated dependencies [21f1390]
+  - @thomasfosterau/effect-jsonapi@0.38.0
+
 ## 0.1.1
 
 ### Patch Changes
