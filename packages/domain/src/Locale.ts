@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -68,9 +68,9 @@ export const Request: Context.Reference<Request> = Context.Reference<Request>(
  * @since 0.1.0
  */
 export const preferences = (header: string): ReadonlyArray<string> =>
-  Arr.takeWhile(
-    Arr.map(
-      Arr.filter(AcceptLanguage.parse(header), ({ quality }) => quality > 0),
+  Array.takeWhile(
+    Array.map(
+      Array.filter(AcceptLanguage.parse(header), ({ quality }) => quality > 0),
       ({ range }) => range,
     ),
     (range) => range !== "*",
@@ -105,8 +105,8 @@ const varyLanguage = (existing: Option.Option<string>): string =>
     {
       onNone: () => "Accept-Language",
       onSome: (value) =>
-        Arr.some(value.split(","), (field) =>
-          Arr.contains(["*", "accept-language"], field.trim().toLowerCase()),
+        Array.some(value.split(","), (field) =>
+          Array.contains(["*", "accept-language"], field.trim().toLowerCase()),
         )
           ? value
           : `${value}, Accept-Language`,
@@ -122,7 +122,7 @@ const respond = (
     "vary",
     varyLanguage(Headers.get(response.headers, "vary")),
   );
-  return response.status < 300 && Arr.isReadonlyArrayNonEmpty(locales)
+  return response.status < 300 && Array.isReadonlyArrayNonEmpty(locales)
     ? HttpServerResponse.setHeader(varied, "content-language", locales.join(", "))
     : varied;
 };
@@ -171,7 +171,7 @@ export const layer: Layer.Layer<Negotiation> = Layer.succeed(
     return yield* Effect.provideService(httpEffect, Request, {
       preferences: [...Option.toArray(target), ...accepted],
       target,
-      served: (locale) => Ref.update(locales, (seen) => Arr.dedupe([...seen, locale])),
+      served: (locale) => Ref.update(locales, (seen) => Array.dedupe([...seen, locale])),
     });
   }),
 );

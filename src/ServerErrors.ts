@@ -36,7 +36,7 @@ import * as Issues from "@thomasfosterau/effect-ext/Issues";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { HttpServerResponse } from "effect/http";
@@ -347,13 +347,13 @@ const decodeValidationIssue = Schema.decodeUnknownOption(ValidationIssue);
 
 /** A Standard Schema path segment is either a property key or a `{ key }` object. */
 const pathSegment = (segment: string | number | { readonly key: unknown }): PropertyKey =>
-  P.isObject(segment) ? String(segment.key) : segment;
+  Predicate.isObject(segment) ? String(segment.key) : segment;
 
 const VALIDATION = { status: "400", code: "validation", title: "Validation failed" } as const;
 
 /** A decoded {@link ValidationIssue} as its error object. */
 const validationIssueToError = (issue: typeof ValidationIssue.Type): ErrorObject => {
-  if (P.isString(issue)) return { ...VALIDATION, detail: issue };
+  if (Predicate.isString(issue)) return { ...VALIDATION, detail: issue };
   const pointer = pathToJsonPointer([...ATTRIBUTES_PREFIX, ...(issue.path ?? []).map(pathSegment)]);
   return { ...VALIDATION, detail: issue.message, source: { pointer } };
 };
@@ -371,9 +371,9 @@ const isApiError = (
   if (!ApiError.isApiError(error)) return false;
   const ctor: unknown = error.constructor;
   return (
-    P.hasProperty(ctor, "status") &&
-    P.isNumber(ctor.status) &&
-    P.hasProperty(ctor, "wire") &&
+    Predicate.hasProperty(ctor, "status") &&
+    Predicate.isNumber(ctor.status) &&
+    Predicate.hasProperty(ctor, "wire") &&
     Schema.isSchema(ctor.wire)
   );
 };

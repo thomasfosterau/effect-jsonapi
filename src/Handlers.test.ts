@@ -1,7 +1,7 @@
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Document from "./Document.js";
 import * as Handlers from "./Handlers.js";
@@ -535,7 +535,7 @@ describe("Handlers.project", () => {
       const resource = {
         type: "articles",
         id: "3",
-        attributes: R.fromEntries([
+        attributes: Record.fromEntries([
           [key, { inner: 2 }],
           ["title", "T"],
           ["body", "B"],
@@ -658,8 +658,8 @@ describe("the per-resource transform pass", () => {
     expect(document.included?.[0]?.attributes).toEqual({ title: "Yo" });
     // the assertion that matters: one type, one shape
     assert(document.included !== undefined);
-    expect(R.keys<string, unknown>(document.data?.attributes ?? {})).toEqual(
-      R.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
+    expect(Record.keys<string, unknown>(document.data?.attributes ?? {})).toEqual(
+      Record.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
     );
     // …and the relationship that carried the linkage went with the
     // fieldset, which exempts the member it linked
@@ -674,8 +674,8 @@ describe("the per-resource transform pass", () => {
     expect(document.data[0]?.attributes).toEqual({ title: "Hi" });
     expect(document.included?.[0]?.attributes).toEqual({ title: "Yo" });
     assert(document.included !== undefined);
-    expect(R.keys<string, unknown>(document.data[0]?.attributes ?? {})).toEqual(
-      R.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
+    expect(Record.keys<string, unknown>(document.data[0]?.attributes ?? {})).toEqual(
+      Record.keys<string, unknown>(document.included?.[0]?.attributes ?? {}),
     );
   });
 
@@ -867,11 +867,11 @@ describe("the per-resource transform pass", () => {
       id: "1",
       relationships: { author: { data: { type: "people", id: "0" } } },
     };
-    const chain = Arr.makeBy(length, (i) => ({
+    const chain = Array.makeBy(length, (index) => ({
       type: "people",
-      id: String(i),
+      id: String(index),
       relationships: {
-        manager: { data: i + 1 < length ? { type: "people", id: String(i + 1) } : null },
+        manager: { data: index + 1 < length ? { type: "people", id: String(index + 1) } : null },
       },
     }));
     expect(Handlers.buildIncluded([primary], chain)).toHaveLength(length);
@@ -966,7 +966,7 @@ describe("the sparse-fieldset exemption from full linkage", () => {
 
   it("is carried through `compose`, on either side", () => {
     const stamp = Handlers.withMeta(() => Option.some({ seen: true }));
-    Arr.forEach(
+    Array.forEach(
       [
         Handlers.compose(stamp, Handlers.project({ articles: ["title"] })),
         Handlers.compose(Handlers.project({ articles: ["title"] }), stamp),
@@ -1039,7 +1039,7 @@ describe("relationship URL helpers", () => {
   it("paginatedRelationship with self: false omits the self link", () => {
     const value = Handlers.paginatedRelationship("people", "9", "articles", { self: false });
     expect(value).toEqual({ links: { related: "/people/9/articles" } });
-    expect(R.keys(value.links)).toEqual(["related"]);
+    expect(Record.keys(value.links)).toEqual(["related"]);
   });
 
   it("paginatedRelationship with a self string uses that path verbatim", () => {
@@ -1142,9 +1142,9 @@ describe("pagination links", () => {
     });
 
     it("number: the same, for page-number pagination", () => {
-      const q: typeof numberQuery.Type = { ...query, page: { number: 2, size: 10 } };
-      const links = Handlers.numberPaginationLinks("/articles", q.page ?? {}, 35, {
-        query: Query.canonicalPairs(numberQuery)(q),
+      const value: typeof numberQuery.Type = { ...query, page: { number: 2, size: 10 } };
+      const links = Handlers.numberPaginationLinks("/articles", value.page ?? {}, 35, {
+        query: Query.canonicalPairs(numberQuery)(value),
       });
       expect(links).toEqual({
         self: `/articles?${others}&page[number]=2&page[size]=10`,
@@ -1153,7 +1153,7 @@ describe("pagination links", () => {
         next: `/articles?${others}&page[number]=3&page[size]=10`,
         last: `/articles?${others}&page[number]=4&page[size]=10`,
       });
-      expect(links.self).toBe(`/articles?${Query.canonical(numberQuery)(q)}`);
+      expect(links.self).toBe(`/articles?${Query.canonical(numberQuery)(value)}`);
     });
 
     it("slots the page cursor before a consumer's own keys and after the families", () => {

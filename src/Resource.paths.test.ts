@@ -1,4 +1,4 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
@@ -38,7 +38,7 @@ const Person = Resource("people", {
 describe("relationship paths", () => {
   it("add the target's own filterable keys, one hop, through a `traverse` relationship only", () => {
     const fields = filterable(Article);
-    expect(R.keys(fields)).toEqual(["title", "author.name", "author.age", "author.employer"]);
+    expect(Record.keys(fields)).toEqual(["title", "author.name", "author.age", "author.employer"]);
     expect(fields["author.name"].operators).toEqual(["eq", "contains"]);
     expect(fields["author.age"]).toBe(filterable(Person).age);
     expectTypeOf<FilterableKeys<typeof Article>>().toEqualTypeOf<
@@ -46,7 +46,7 @@ describe("relationship paths", () => {
     >();
     expectTypeOf<FilterOperators<typeof Article, "author.age">>().toEqualTypeOf<"gt" | "lt">();
     // the target's own paths are its own
-    expect(R.keys(filterable(Person))).toContain("employer.name");
+    expect(Record.keys(filterable(Person))).toContain("employer.name");
   });
 
   it("add the target's own sortable attributes", () => {

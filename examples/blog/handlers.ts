@@ -14,19 +14,19 @@
  * (`Handlers.collection`), validated against the endpoint's schema on the
  * way out.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiBuilder } from "effect/http-api";
 import {
@@ -62,9 +62,9 @@ function definedAttributes<A extends Record<string, unknown>>(
 ): { readonly [K in keyof A]: Exclude<A[K], undefined> };
 // Erased: the overload names the members the filter keeps.
 function definedAttributes<V>(
-  attributes: R.ReadonlyRecord<string, V>,
-): R.ReadonlyRecord<string, Exclude<V, undefined>> {
-  return R.filter(attributes, P.isNotUndefined);
+  attributes: Record.ReadonlyRecord<string, V>,
+): Record.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return Record.filter(attributes, Predicate.isNotUndefined);
 }
 
 /**
@@ -154,7 +154,7 @@ const store = {
   // The paginated comments relationship is backed by its own index, not by
   // inline linkage on the article.
   articleComments: MutableHashMap.fromIterable<string, Array<string>>([
-    [sampleArticle.id, sampleComments.map((c) => c.id)],
+    [sampleArticle.id, sampleComments.map((sampleComment) => sampleComment.id)],
   ]),
 };
 
@@ -206,7 +206,7 @@ const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, 
     const articles = MutableHashMap.fromIterable(store.articles);
     const comments = MutableHashMap.fromIterable(store.comments);
     const articleComments = MutableHashMap.fromIterable<string, Array<string>>(
-      Arr.map(Arr.fromIterable(store.articleComments), ([id, ids]) => [id, [...ids]]),
+      Array.map(Array.fromIterable(store.articleComments), ([id, ids]) => [id, [...ids]]),
     );
     return Effect.onError(effect, () =>
       Effect.sync(() => {
@@ -241,7 +241,7 @@ const missingTarget = (
 type DefinedMember<K extends string, A> = { readonly [Prop in K]?: Exclude<A, undefined> };
 const definedMember = <const K extends string, A>(key: K, value: A): DefinedMember<K, A> => {
   const member: { [Prop in K]?: Exclude<A, undefined> } = {};
-  if (P.isNotUndefined(value)) member[key] = value;
+  if (Predicate.isNotUndefined(value)) member[key] = value;
   return member;
 };
 
@@ -259,7 +259,7 @@ const resolveIncluded = (article: Article, include?: ReadonlyArray<string>) => {
     if (person !== undefined) included.push(person);
   }
   if (include?.includes("tags")) {
-    Arr.forEach(article.relationships?.tags.data ?? [], (identifier) => {
+    Array.forEach(article.relationships?.tags.data ?? [], (identifier) => {
       const tag = Option.getOrUndefined(MutableHashMap.get(store.tags, identifier.id));
       if (tag !== undefined) included.push(tag);
     });
@@ -280,16 +280,17 @@ const articleComments = (articleId: string): Array<Comment> =>
 const loader =
   <A extends Handlers.ResourceValue>(map: () => MutableHashMap.MutableHashMap<string, A>) =>
   (ids: ReadonlyArray<string>) =>
-    Effect.sync(() => Arr.getSomes(ids.map((id) => MutableHashMap.get(map(), id))));
+    Effect.sync(() => Array.getSomes(ids.map((id) => MutableHashMap.get(map(), id))));
 
 // The window of the offset page the `Pages` strategy resolved, over `total`
 // items: from `offset`, `limit` items, or every remaining one.
 const windowOf = (query: ResourceService.ListQuery, total: number) => {
   const page = query.pagination;
-  const offset = P.hasProperty(page, "offset") && P.isNumber(page.offset) ? page.offset : 0;
+  const offset =
+    Predicate.hasProperty(page, "offset") && Predicate.isNumber(page.offset) ? page.offset : 0;
   const limit =
-    P.hasProperty(page, "limit") && Option.isOption(page.limit)
-      ? Option.filter(page.limit, P.isNumber)
+    Predicate.hasProperty(page, "limit") && Option.isOption(page.limit)
+      ? Option.filter(page.limit, Predicate.isNumber)
       : Option.none<number>();
   return { offset, end: offset + Option.getOrElse(limit, () => total) };
 };
@@ -306,7 +307,7 @@ const windowOf = (query: ResourceService.ListQuery, total: number) => {
 
 // The list endpoint declares only article attributes sortable.
 const isArticleAttribute = (field: string): field is keyof Article["attributes"] =>
-  Arr.some(R.keys(Article.fields.attributes.fields), (key) => key === field);
+  Array.some(Record.keys(Article.fields.attributes.fields), (key) => key === field);
 
 const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleTaken> = {
   find: (id) => loadArticle(id),
@@ -315,18 +316,19 @@ const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleT
   list: (query) =>
     Effect.sync(() => {
       const author = query.filter?.["author"];
-      const filtered = Arr.fromIterable(MutableHashMap.values(store.articles)).filter(
-        (article) => P.isUndefined(author) || article.relationships?.author.data.id === author,
+      const filtered = Array.fromIterable(MutableHashMap.values(store.articles)).filter(
+        (article) =>
+          Predicate.isUndefined(author) || article.relationships?.author.data.id === author,
       );
-      const sorted = Arr.reduce((query.sort ?? []).toReversed(), filtered, (rows, term) => {
+      const sorted = Array.reduce((query.sort ?? []).toReversed(), filtered, (rows, term) => {
         const field = term.field;
         if (!isArticleAttribute(field)) return rows;
-        const ascending = Order.make<Article>((a, b) => {
-          const left = a.attributes[field] ?? "";
-          const right = b.attributes[field] ?? "";
+        const ascending = Order.make<Article>((first, second) => {
+          const left = first.attributes[field] ?? "";
+          const right = second.attributes[field] ?? "";
           return left < right ? -1 : left > right ? 1 : 0;
         });
-        return Arr.sort(rows, term.direction === "desc" ? Order.flip(ascending) : ascending);
+        return Array.sort(rows, term.direction === "desc" ? Order.flip(ascending) : ascending);
       });
       const { offset, end } = windowOf(query, sorted.length);
       return { items: sorted.slice(offset, end), total: sorted.length };
@@ -334,8 +336,8 @@ const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleT
   create: (data) => {
     const title = data.attributes.title;
     if (
-      Arr.some(
-        Arr.fromIterable(MutableHashMap.values(store.articles)),
+      Array.some(
+        Array.fromIterable(MutableHashMap.values(store.articles)),
         (existing) => existing.attributes.title === title,
       )
     ) {
@@ -400,12 +402,14 @@ const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleT
         Article.make({
           ...article,
           relationships:
-            name === "author" && P.isNotNull(data) && "id" in data
+            name === "author" && Predicate.isNotNull(data) && "id" in data
               ? { ...relationships, author: { data: Person.ref(Person.Id.make(data.id)) } }
               : {
                   ...relationships,
                   tags: {
-                    data: Arr.map(Arr.ensure(data ?? []), (tag) => Tag.ref(Tag.Id.make(tag.id))),
+                    data: Array.map(Array.ensure(data ?? []), (tag) =>
+                      Tag.ref(Tag.Id.make(tag.id)),
+                    ),
                   },
                 },
         }),
@@ -416,7 +420,7 @@ const articles: ResourceService.Service<typeof Article, ArticleNotFound | TitleT
   addToRelationship: (id, name, data) =>
     Effect.map(loadArticle(id), (article) =>
       linkTo(article, name, (current) =>
-        Arr.union(
+        Array.union(
           current,
           data.map((identifier) => identifier.id),
         ),
@@ -504,7 +508,7 @@ const comments: ResourceService.Service<typeof Comment, CommentNotFound> = {
   delete: (id) =>
     Effect.map(loadComment(id), (comment) => {
       MutableHashMap.remove(store.comments, comment.id);
-      Arr.forEach(Arr.fromIterable(store.articleComments), ([articleId, ids]) => {
+      Array.forEach(Array.fromIterable(store.articleComments), ([articleId, ids]) => {
         MutableHashMap.set(
           store.articleComments,
           articleId,
@@ -515,7 +519,7 @@ const comments: ResourceService.Service<typeof Comment, CommentNotFound> = {
   // PATCH /comments/:id/relationships/author (`one`: never null)
   setRelationship: (id, _, data) =>
     Effect.map(loadComment(id), (comment) => {
-      if (P.isNull(data) || !("id" in data)) return;
+      if (Predicate.isNull(data) || !("id" in data)) return;
       MutableHashMap.set(
         store.comments,
         comment.id,
@@ -544,14 +548,14 @@ const matches = (haystack: ReadonlyArray<string>, needle: string): boolean =>
 export const SearchLive = HttpApiBuilder.group(Api, "search", (handlers) =>
   handlers.handle("search", ({ query }) => {
     // no filter[q] → match everything
-    const q = query.filter?.q ?? "";
+    const filterQ = query.filter?.q ?? "";
 
     // search across both resource types; results stay discriminated by `type`
-    const articles = Arr.fromIterable(MutableHashMap.values(store.articles)).filter((article) =>
-      matches([article.attributes.title, article.attributes.body], q),
+    const articles = Array.fromIterable(MutableHashMap.values(store.articles)).filter((article) =>
+      matches([article.attributes.title, article.attributes.body], filterQ),
     );
-    const people = Arr.fromIterable(MutableHashMap.values(store.people)).filter((person) =>
-      matches([person.attributes.firstName, person.attributes.lastName], q),
+    const people = Array.fromIterable(MutableHashMap.values(store.people)).filter((person) =>
+      matches([person.attributes.firstName, person.attributes.lastName], filterQ),
     );
     const results = [...articles, ...people];
 
@@ -600,8 +604,8 @@ const setStatus = (job: ExportJob, attributes: Partial<ExportJob["attributes"]>)
 const csvField = (field: string) => `"${field.replaceAll('"', '""')}"`;
 
 const written = (format: Export["attributes"]["format"]) => {
-  const titles = Arr.map(
-    Arr.fromIterable(MutableHashMap.values(store.articles)),
+  const titles = Array.map(
+    Array.fromIterable(MutableHashMap.values(store.articles)),
     ({ attributes }) => attributes.title,
   );
   return format === "csv"
@@ -629,6 +633,7 @@ export const ExportsLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     // The layer's scope, so the work outlives the request that asked for it.
     const scope = yield* Effect.scope;
+
     return handlers
       .handle(
         "create",
@@ -642,6 +647,7 @@ export const ExportsLive = HttpApiBuilder.group(
             Effect.onError(() => setStatus(job, { status: "failed" })),
             Effect.forkIn(scope),
           );
+
           return Handlers.accepted(job, { retryAfter: EXPORT_TIME, jsonapi: Document.v1_1 });
         }),
       )

@@ -10,7 +10,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { HttpServerResponse } from "effect/http";
@@ -78,21 +78,22 @@ describe("schemaIssueToErrors", () => {
   });
 
   it("flattens a hand-rolled Composite into one error per child", () => {
-    const a = new SchemaIssue.Pointer(["name"], new SchemaIssue.MissingKey(undefined));
-    const b = new SchemaIssue.Pointer(["seats"], new SchemaIssue.InvalidValue());
+    const firstPointer = new SchemaIssue.Pointer(["name"], new SchemaIssue.MissingKey(undefined));
+    const secondPointer = new SchemaIssue.Pointer(["seats"], new SchemaIssue.InvalidValue());
     const errors = ServerErrors.schemaIssueToErrors(
-      new SchemaIssue.Composite(Schema.String.ast, [a, b]),
+      new SchemaIssue.Composite(Schema.String.ast, [firstPointer, secondPointer]),
     );
-    expect(errors.map((e) => e.source)).toEqual(
+    expect(errors.map((error) => error.source)).toEqual(
       expect.arrayContaining([
         { pointer: "/data/attributes/name" },
         { pointer: "/data/attributes/seats" },
       ]),
     );
-    expect(errors.map((e) => e.code).toSorted((a, b) => (a ?? "").localeCompare(b ?? ""))).toEqual([
-      "InvalidValue",
-      "MissingKey",
-    ]);
+    expect(
+      errors
+        .map((error) => error.code)
+        .toSorted((left, right) => (left ?? "").localeCompare(right ?? "")),
+    ).toEqual(["InvalidValue", "MissingKey"]);
   });
 
   it("handles array index paths", () => {
@@ -153,11 +154,11 @@ describe("schemaIssueToErrors", () => {
       slug: Schema.String.check(Schema.isMinLength(3)),
       handle: Schema.String.check(
         // oxlint-disable-next-line effect/require-filter-metadata -- only the annotation under test
-        Schema.makeFilter((s) => s.startsWith("@"), { message: "Handles start with @" }),
+        Schema.makeFilter((text) => text.startsWith("@"), { message: "Handles start with @" }),
       ),
       code: Schema.String.check(
         // oxlint-disable-next-line effect/require-filter-metadata -- only the annotation under test
-        Schema.makeFilter((s) => s.length === 4, { expected: "a four-character code" }),
+        Schema.makeFilter((text) => text.length === 4, { expected: "a four-character code" }),
       ),
       kind: Schema.Literals(["a", "b"]),
     });
@@ -224,7 +225,10 @@ describe("schemaIssueToErrors", () => {
       );
     const input = { password: "a", confirm: "b" };
     const detailsFor = (schema: Schema.Codec<unknown, unknown>) =>
-      ServerErrors.schemaIssueToErrors(issueFor(schema, input)).map((e) => [e.source, e.detail]);
+      ServerErrors.schemaIssueToErrors(issueFor(schema, input)).map((schemaIssueToError) => [
+        schemaIssueToError.source,
+        schemaIssueToError.detail,
+      ]);
 
     // A pointed issue: Effect's own formatter renders the check's message too,
     // followed (since effect 4.1) by the path, which the error carries as its
@@ -255,9 +259,12 @@ describe("schemaIssueToErrors", () => {
   });
 
   it("emits one error per branch for a non-empty AnyOf, one leaf for an empty one", () => {
-    const a = new SchemaIssue.Pointer(["name"], new SchemaIssue.InvalidValue());
-    const b = new SchemaIssue.Pointer(["seats"], new SchemaIssue.MissingKey(undefined));
-    const anyOf = new SchemaIssue.AnyOf(Schema.Union([Schema.String, Schema.Finite]).ast, [a, b]);
+    const firstPointer = new SchemaIssue.Pointer(["name"], new SchemaIssue.InvalidValue());
+    const secondPointer = new SchemaIssue.Pointer(["seats"], new SchemaIssue.MissingKey(undefined));
+    const anyOf = new SchemaIssue.AnyOf(Schema.Union([Schema.String, Schema.Finite]).ast, [
+      firstPointer,
+      secondPointer,
+    ]);
     expect(ServerErrors.schemaIssueToErrors(anyOf)).toHaveLength(2);
     const literal = ServerErrors.schemaIssueToErrors(
       issueFor(Schema.Union([Schema.Literal("a"), Schema.Literal("b")]), "c"),
@@ -435,6 +442,7 @@ describe("JsonapiError.toDocument", () => {
 const responseOf = (effect: Effect.Effect<unknown>) =>
   Effect.gen(function* () {
     const value = yield* effect;
+
     assert(HttpServerResponse.isHttpServerResponse(value), "expected a response");
     const web = HttpServerResponse.toWeb(value);
     return {
@@ -494,7 +502,7 @@ describe("respond", () => {
   it.effect("consults the caller's extra arms after the catalogue", () =>
     Effect.gen(function* () {
       const materialise = (cause: unknown) =>
-        P.isObjectOrArray(cause) && "code" in cause && cause.code === "23505"
+        Predicate.isObjectOrArray(cause) && "code" in cause && cause.code === "23505"
           ? Option.some(
               new ServerErrors.JsonapiError({
                 status: 409,
@@ -517,7 +525,7 @@ describe("respond", () => {
   it.effect("consults the caller's override ahead of the catalogue", () =>
     Effect.gen(function* () {
       const override = (cause: unknown) =>
-        P.isTagged(cause, "Conflict")
+        Predicate.isTagged(cause, "Conflict")
           ? Option.some(
               new ServerErrors.JsonapiError({
                 status: 409,

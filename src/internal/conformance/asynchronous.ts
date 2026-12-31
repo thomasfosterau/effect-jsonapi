@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -81,7 +81,7 @@ const judgeAccepted = (
     );
   }
   const job = jobOf(target.createEndpoint);
-  const misplaced = Arr.map(
+  const misplaced = Array.map(
     Option.toArray(headerOf(observation, "location")),
     (location): Finding =>
       finding(rule, {
@@ -209,11 +209,11 @@ const seeOtherTarget: RuleImpl = {
       const { resolved, unresolved } = probeable(
         {
           ...ctx,
-          endpoints: Arr.filter(ctx.endpoints, ({ asynchronous }) => Option.isSome(asynchronous)),
+          endpoints: Array.filter(ctx.endpoints, ({ asynchronous }) => Option.isSome(asynchronous)),
         },
         ["resource"],
       );
-      if (Arr.isReadonlyArrayEmpty(resolved)) {
+      if (Array.isReadonlyArrayEmpty(resolved)) {
         return skip(rule, noProbeReason("job declared with a `completion`", unresolved));
       }
       const answers = yield* Effect.forEach(
@@ -233,14 +233,15 @@ const seeOtherTarget: RuleImpl = {
           ),
         { concurrency: 1 },
       );
-      const [findings, undecidedFor] = Arr.separate(answers);
-      return Arr.match(findings, {
+
+      const [findings, undecidedFor] = Array.separate(answers);
+      return Array.match(findings, {
         onEmpty: () => skip(rule, undecidedFor.join("; ")),
         onNonEmpty: (settled) =>
           settle(
             rule,
             settled.length,
-            Arr.flatten(settled),
+            Array.flatten(settled),
             joinNotes([...undecidedFor, ...Option.toArray(coverageNote(unresolved))]),
           ),
       });

@@ -1,13 +1,13 @@
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Endpoint from "./Endpoint.js";
 import * as Handlers from "./Handlers.js";
@@ -84,10 +84,10 @@ describe("paths", () => {
     });
     expect(declared).toEqual(["comments", "comments.author", "comments.author.company"]);
     const order: ReadonlyArray<string> = declared;
-    Arr.forEach(order, (path) => {
+    Array.forEach(order, (path) => {
       const segments = path.split(".");
       // Every proper prefix of the path.
-      Arr.forEach(segments.slice(1), (_, index) => {
+      Array.forEach(segments.slice(1), (_, index) => {
         expect(order.indexOf(segments.slice(0, index + 1).join("."))).toBeLessThan(
           order.indexOf(path),
         );
@@ -137,8 +137,8 @@ describe("included", () => {
       }),
     });
     expect(union.members).toEqual([Comment, Person, Company]);
-    Arr.forEach(union.members, (member: { readonly type?: unknown }) => {
-      expect(P.isString(member.type)).toBe(true);
+    Array.forEach(union.members, (member: { readonly type?: unknown }) => {
+      expect(Predicate.isString(member.type)).toBe(true);
     });
   });
 });
@@ -166,9 +166,9 @@ describe("make", () => {
     expect(HashMap.get(surface.targets, "comments.author")).toEqual(Option.some(Person));
     // Every prefix of an accepted path is itself accepted, so a level-by-level
     // walk can always look up the hop it is about to load.
-    Arr.forEach(surface.paths, (path) => {
+    Array.forEach(surface.paths, (path) => {
       const segments = path.split(".");
-      Arr.forEach(segments, (_, index) => {
+      Array.forEach(segments, (_, index) => {
         expect(HashMap.has(surface.targets, segments.slice(0, index + 1).join("."))).toBe(true);
       });
     });
@@ -329,7 +329,7 @@ describe("the advertised parameter", () => {
   it("is absent from a query that declares no include surface", () => {
     const query = Query.schema(Article, { include: false });
     const { fields }: { readonly fields: object } = query.from;
-    expect(R.keys({ ...fields })).not.toContain("include");
+    expect(Record.keys({ ...fields })).not.toContain("include");
   });
 
   it("decodes through a whole query schema", () => {
@@ -479,7 +479,10 @@ describe("feeding the resolver", () => {
         includable: surface.paths,
         maxDepth,
       });
-      expect(validated.map((v) => v.path)).toEqual(["author", "comments.author"]);
+      expect(validated.map((includePathSegments) => includePathSegments.path)).toEqual([
+        "author",
+        "comments.author",
+      ]);
     }),
   );
 
@@ -502,7 +505,7 @@ describe("feeding the resolver", () => {
           targets,
         ),
       );
-      expect(resolved.map((r) => `${r.type}:${r.id}`)).toEqual([
+      expect(resolved.map((resourceValue) => `${resourceValue.type}:${resourceValue.id}`)).toEqual([
         "people:9",
         "comments:5",
         "people:7",
@@ -511,9 +514,9 @@ describe("feeding the resolver", () => {
       // same declaration — which is the whole point: nothing the resolver hoists
       // can be stripped on encode for want of an arm.
       const admitted = surface.included.members.map((member) => member.type);
-      expect(Arr.sort(Arr.dedupe(resolved.map((r) => r.type)), Order.String)).toEqual(
-        Arr.sort([...admitted], Order.String),
-      );
+      expect(
+        Array.sort(Array.dedupe(resolved.map((resourceValue) => resourceValue.type)), Order.String),
+      ).toEqual(Array.sort([...admitted], Order.String));
       // …and the union is not simply wide enough to admit anything.
       expect(admitted).not.toContain("tags");
     }),

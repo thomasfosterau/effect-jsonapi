@@ -6,7 +6,7 @@
 import { layer } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -14,8 +14,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpApiTest, OpenApi } from "effect/http-api";
 import { Atomic, Client, Middleware, Resource, Registry } from "@thomasfosterau/effect-jsonapi";
@@ -94,7 +94,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
 
-        const types = Arr.sort(
+        const types = Array.sort(
           document.included?.map((resource) => resource.type) ?? [],
           Order.String,
         );
@@ -145,7 +145,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
         expect(document.data.attributes).toEqual({ title: sampleArticle.attributes.title });
-        expect(R.keys<string, unknown>(document.data.relationships ?? {})).toEqual(["author"]);
+        expect(Record.keys<string, unknown>(document.data.relationships ?? {})).toEqual(["author"]);
         expect(document.data.relationships?.author?.data).toEqual(Person.ref(sampleAuthor.id));
       }),
     );
@@ -475,6 +475,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           const [bare, firstPage, secondPage] = yield* run(
             Effect.gen(function* () {
               const client = yield* buildClient;
+
               const params = { id: Article.Id.make("1") };
               return [
                 yield* client.articles.commentsRelationship({ params, query: {} }),
@@ -511,6 +512,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           const [bare, compound] = yield* run(
             Effect.gen(function* () {
               const client = yield* buildClient;
+
               const params = { id: Article.Id.make("1") };
               return [
                 yield* client.articles.tagsRelationship({ params, query: {} }),
@@ -579,6 +581,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: Article.Id.make("1") },
               query: {},
             });
+
             expect(article.data?.relationships?.author?.data.id).toBe(sampleAuthor.id);
             return replaced;
           }),
@@ -616,12 +619,12 @@ layer(Provided, { buildPerTest: true })((it) => {
               payload: { data: [Comment.ref(firstComment.id)] },
             });
             expect(
-              Arr.sort(
+              Array.sort(
                 afterAdd.data.map((identifier) => identifier.id),
                 Order.String,
               ),
             ).toEqual(
-              Arr.sort(
+              Array.sort(
                 sampleComments.map((comment) => comment.id),
                 Order.String,
               ),
@@ -735,15 +738,15 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
 
-        const types = Arr.sort(
-          Arr.dedupe(document.data.map((result) => result.type)),
+        const types = Array.sort(
+          Array.dedupe(document.data.map((result) => result.type)),
           Order.String,
         );
         expect(types).toEqual(["articles", "people"]);
 
         // the union is discriminated by the `type` tag; the endpoint declares
         // `fields`, so a client reads each attribute as optional
-        Arr.forEach(document.data, (result) => {
+        Array.forEach(document.data, (result) => {
           if (result.type === "articles") {
             expectTypeOf<Pick<typeof result.attributes, "title">>().toEqualTypeOf<{
               readonly title?: string;
@@ -755,7 +758,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }
           // each member still carries its own type's attribute at runtime
           expect(
-            P.isString(
+            Predicate.isString(
               result.type === "articles" ? result.attributes.title : result.attributes.firstName,
             ),
           ).toBe(true);
@@ -797,13 +800,13 @@ layer(Provided, { buildPerTest: true })((it) => {
         );
 
         const next = document.links?.next;
-        assert(P.isString(next));
+        assert(Predicate.isString(next));
         expect(next).toBe(
           "/search?include=author&fields[articles]=title&filter[q]=e&page[offset]=1&page[limit]=1",
         );
         // `next` is the same query on the next page, decoded through the schema
         // the endpoint decodes.
-        const search = R.fromEntries(new URL(next, "https://example.test").searchParams);
+        const search = Record.fromEntries(new URL(next, "https://example.test").searchParams);
         expect(yield* Schema.decodeEffect(SearchQuery)(search)).toEqual({
           include: ["author"],
           fields: { articles: ["title"] },

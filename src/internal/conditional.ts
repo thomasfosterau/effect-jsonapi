@@ -4,10 +4,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { Etag } from "effect/http/Etag";
 import { HttpApiSchema } from "effect/http-api";
@@ -70,7 +70,7 @@ const entityTagList = (
 ): Option.Option<ReadonlyArray<Etag>> => {
   const parsed = entityTag(header, index);
   if (Option.isNone(parsed)) return Option.none();
-  const nextTags = Arr.append(tags, parsed.value.tag);
+  const nextTags = Array.append(tags, parsed.value.tag);
   const next = whitespace(header, parsed.value.next);
   if (next === header.length) return Option.some(nextTags);
   if (header[next] !== ",") return Option.none();
@@ -100,5 +100,5 @@ export const ifNoneMatch = (header: string, current: Etag): boolean => {
 
 export const matches = (precondition: IfMatch, current: Etag): boolean =>
   precondition === "*" ||
-  (P.isTagged(current, "Strong") &&
-    precondition.some((tag) => P.isTagged(tag, "Strong") && tag.value === current.value));
+  (Predicate.isTagged(current, "Strong") &&
+    precondition.some((tag) => Predicate.isTagged(tag, "Strong") && tag.value === current.value));

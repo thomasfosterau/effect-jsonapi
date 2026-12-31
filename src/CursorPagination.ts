@@ -5,7 +5,7 @@
  *
  * @since 0.23.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -195,10 +195,11 @@ export class MaxSizeExceeded extends ApiError.make<MaxSizeExceeded>()("MaxSizeEx
   code: "max-size-exceeded",
   title: "Page size requested is too large.",
   fields: { maxSize: Schema.Int },
-  detail: (e) => `You requested a size larger than ${e.maxSize}, the largest this endpoint serves.`,
+  detail: (entry) =>
+    `You requested a size larger than ${entry.maxSize}, the largest this endpoint serves.`,
   source: { parameter: "page[size]" },
   links: { type: errorType("max-size-exceeded") },
-  meta: (e) => ({ page: { maxSize: e.maxSize } }),
+  meta: (entry) => ({ page: { maxSize: entry.maxSize } }),
   fromMeta: (meta) => ({
     maxSize: Schema.is(Schema.Struct({ maxSize: Schema.Int }))(meta["page"])
       ? meta["page"].maxSize
@@ -255,8 +256,8 @@ export class InvalidCursor extends ApiError.make<InvalidCursor>()("InvalidCursor
   code: "invalid-parameter-value",
   title: "Invalid parameter value.",
   fields: { parameter: Schema.Literals(["page[after]", "page[before]"]) },
-  detail: (e) => `${e.parameter} is not a cursor this endpoint issued.`,
-  source: (e) => ({ parameter: e.parameter }),
+  detail: (entry) => `${entry.parameter} is not a cursor this endpoint issued.`,
+  source: (entry) => ({ parameter: entry.parameter }),
 }) {}
 
 /**
@@ -392,7 +393,7 @@ export const links = (
     return query === "" ? path : `${path}${path.includes("?") ? "&" : "?"}${query}`;
   };
   const size: Pair = ["page[size]", String(page.size)];
-  const cursorPairs = Arr.getSomes([
+  const cursorPairs = Array.getSomes([
     Option.map(page.after, (after): Pair => ["page[after]", after]),
     Option.map(page.before, (before): Pair => ["page[before]", before]),
   ]);

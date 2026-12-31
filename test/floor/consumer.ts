@@ -5,7 +5,8 @@
  * without an error at the call site; the assertions below turn that silent
  * loss into a compile error. Never executed.
  */
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
+import * as Schema from "effect/Schema";
 import { HttpApi } from "effect/http-api";
 import { Client, Group, Resource } from "@thomasfosterau/effect-jsonapi";
 
@@ -24,6 +25,7 @@ const assert = <_T extends true>(): void => {};
 export const program = Effect.gen(function* () {
   const client = yield* Client.make(Api, { baseUrl: "http://localhost" });
   const list = yield* client.articles.list({ query: {} });
+
   const title = list.data[0]!.attributes.title;
   assert<Equal<IsAny<typeof list>, false>>();
   // Sparse fieldsets may omit an attribute, hence the `undefined`.

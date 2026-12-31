@@ -4,12 +4,12 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 
 // Plurals the suffix rules below would get wrong.
-const IRREGULAR: R.ReadonlyRecord<string, string> = {
+const IRREGULAR: Record.ReadonlyRecord<string, string> = {
   aliases: "alias",
   analyses: "analysis",
   axes: "axis",
@@ -63,9 +63,9 @@ const SUFFIXES: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 const singularWord = (word: string): string =>
-  Option.getOrElse(R.get(IRREGULAR, word), () =>
+  Option.getOrElse(Record.get(IRREGULAR, word), () =>
     Option.match(
-      Arr.findFirst(SUFFIXES, ([suffix]) => suffix.test(word)),
+      Array.findFirst(SUFFIXES, ([suffix]) => suffix.test(word)),
       { onNone: () => word, onSome: ([suffix, end]) => word.replace(suffix, end) },
     ),
   );

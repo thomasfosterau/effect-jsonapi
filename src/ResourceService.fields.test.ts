@@ -6,7 +6,7 @@
  * atomic batch).
  */
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -177,6 +177,7 @@ const serve = () => {
           },
         },
       );
+
       return HttpApiBuilder.layer(Api).pipe(
         Layer.provide(ResourceService.layer(Api, "companies", Company, companiesLive)),
         Layer.provide(
@@ -262,9 +263,9 @@ type DocumentBody = typeof Document.Type;
 type MemberBody = typeof Member.Type;
 
 const isMember = (data: DocumentBody["data"]): data is MemberBody =>
-  data !== undefined && data !== null && !Arr.isArray(data);
+  data !== undefined && data !== null && !Array.isArray(data);
 const isMemberArray = (data: DocumentBody["data"]): data is ReadonlyArray<MemberBody> =>
-  data !== undefined && Arr.isArray(data);
+  data !== undefined && Array.isArray(data);
 
 const memberOf = (body: DocumentBody) => {
   const data = body.data;
@@ -297,7 +298,7 @@ describe("ResourceService.authorize fields policy", () => {
       expect(listed.status).toBe(200);
       const items = membersOf(listed.body);
       expect(items).toHaveLength(2);
-      Arr.forEach(items, (item) => expect(item.attributes).not.toHaveProperty("email"));
+      Array.forEach(items, (item) => expect(item.attributes).not.toHaveProperty("email"));
     });
 
     it("leaves a hidden attribute out of `included`", async () => {

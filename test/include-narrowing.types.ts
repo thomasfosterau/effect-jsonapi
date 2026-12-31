@@ -70,7 +70,7 @@ const bad3: Paths = "revisions";
 
 // Only "author" requested → included is just Person
 type A = Resource.IncludedFor<typeof Article, ["author"]>;
-const a: A = Person;
+const currentPerson: A = Person;
 // rejects: Comment is not included when only "author" is requested
 const aBad: A = Comment;
 
@@ -148,4 +148,4 @@ if (tag !== undefined) {
   assertType<string>(tag.attributes.firstName);
 }
 
-export { a, b1, b2, c1, c2, narrowed, p1, p2, p3, program };
+export { currentPerson as a, b1, b2, c1, c2, narrowed, p1, p2, p3, program };

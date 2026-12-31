@@ -7,11 +7,11 @@
  *
  * @since 0.25.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type * as Schema from "effect/Schema";
 import * as CursorPagination from "./CursorPagination.js";
 import type { LinksValue, MetaValue, PaginationLinksOptions } from "./Handlers.js";
@@ -203,8 +203,10 @@ export type ServedOf<S> = S extends Strategy<infer _F, infer _P, infer V, infer 
  * @since 0.25.0
  * @category guards
  */
-export const isStrategy = (u: unknown): u is Strategy<Schema.Struct.Fields, unknown, unknown> =>
-  P.hasProperty(u, TypeId);
+export const isStrategy = (
+  input: unknown,
+): input is Strategy<Schema.Struct.Fields, unknown, unknown> =>
+  Predicate.hasProperty(input, TypeId);
 
 /**
  * Builds a {@link Strategy} for a pagination style of your own. `errors` and
@@ -460,20 +462,24 @@ export interface CursorServed extends CursorPagination.Served {
   readonly rangeTruncated?: boolean;
 }
 
-const sameOrder = (a: ReadonlyArray<Sort.Term>, b: ReadonlyArray<Sort.Term>): boolean =>
-  a.length === b.length &&
-  Arr.every(a, (term, i) => term.field === b[i]?.field && term.direction === b[i]?.direction);
+const sameOrder = (left: ReadonlyArray<Sort.Term>, right: ReadonlyArray<Sort.Term>): boolean =>
+  left.length === right.length &&
+  Array.every(
+    left,
+    (term, index) =>
+      term.field === right[index]?.field && term.direction === right[index]?.direction,
+  );
 
 const cursorMeta = (_: CursorPage, served: CursorServed): Option.Option<MetaValue> => {
-  const members: R.ReadonlyRecord<string, Option.Option<unknown>> = {
+  const members: Record.ReadonlyRecord<string, Option.Option<unknown>> = {
     total: Option.fromUndefinedOr(served.total),
     estimatedTotal: Option.map(Option.fromUndefinedOr(served.estimatedTotal), (bestGuess) => ({
       bestGuess,
     })),
     rangeTruncated: served.rangeTruncated === true ? Option.some(true) : Option.none(),
   };
-  const page = R.getSomes(members);
-  return R.isEmptyRecord(page) ? Option.none() : Option.some({ page });
+  const page = Record.getSomes(members);
+  return Record.isEmptyRecord(page) ? Option.none() : Option.some({ page });
 };
 
 /**
@@ -546,7 +552,7 @@ export const cursor = (
     resolve: (request) => {
       const requested = Option.filter(
         Option.fromUndefinedOr(request.sort),
-        Arr.isReadonlyArrayNonEmpty,
+        Array.isReadonlyArrayNonEmpty,
       );
       const unsupported = Option.exists(declared, (order) =>
         Option.exists(requested, (sort) => !sameOrder(sort, order)),

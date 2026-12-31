@@ -4,7 +4,7 @@
  * list, the slug, the list-input factory, and the tri-state reader.
  */
 import { describe, expect, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as FlatQuery from "./FlatQuery.js";
@@ -62,7 +62,7 @@ describe("SortParam", () => {
   });
 
   it("rejects an empty value, a trailing comma, a dotted name, whitespace and a fourth key", () => {
-    Arr.forEach(["", "a,", "a.b", "a, b", "a,b,c,d", "-", "1a"], (bad) => {
+    Array.forEach(["", "a,", "a.b", "a, b", "a,b,c,d", "-", "1a"], (bad) => {
       expect(() => sort(bad), bad).toThrow();
     });
     expect(FlatQuery.MAX_SORT_FIELDS).toBe(3);
@@ -80,23 +80,27 @@ describe("SortParam", () => {
 });
 
 describe("idList", () => {
-  const A = "5f0c3f9a-8a18-4f6e-9b2e-7a8a1b2c3d4e";
-  const B = "7d1e4c2b-3a5f-4b8c-9d0e-1f2a3b4c5d6e";
+  const firstText = "5f0c3f9a-8a18-4f6e-9b2e-7a8a1b2c3d4e";
+  const secondText = "7d1e4c2b-3a5f-4b8c-9d0e-1f2a3b4c5d6e";
 
   it("decodes the comma form and the repeated-key spelling to a UUID array", () => {
-    expect(decode(FlatQuery.IdList)(`${A},${B}`)).toEqual([A, B]);
-    expect(decode(FlatQuery.IdList)([A, B])).toEqual([A, B]);
+    expect(decode(FlatQuery.IdList)(`${firstText},${secondText}`)).toEqual([firstText, secondText]);
+    expect(decode(FlatQuery.IdList)([firstText, secondText])).toEqual([firstText, secondText]);
   });
 
   it("rejects a non-UUID, an empty list and one past the bound", () => {
     expect(() => decode(FlatQuery.IdList)("nope")).toThrow();
     expect(() => decode(FlatQuery.IdList)("")).toThrow();
-    expect(() => decode(FlatQuery.idList({ maxLength: 1 }))(`${A},${B}`)).toThrow();
-    expect(decode(FlatQuery.idList({ maxLength: 2 }))(`${A},${B}`)).toHaveLength(2);
+    expect(() =>
+      decode(FlatQuery.idList({ maxLength: 1 }))(`${firstText},${secondText}`),
+    ).toThrow();
+    expect(decode(FlatQuery.idList({ maxLength: 2 }))(`${firstText},${secondText}`)).toHaveLength(
+      2,
+    );
   });
 
   it("encodes back to the comma form", () => {
-    expect(encode(FlatQuery.IdList)([A, B])).toBe(`${A},${B}`);
+    expect(encode(FlatQuery.IdList)([firstText, secondText])).toBe(`${firstText},${secondText}`);
   });
 });
 
@@ -106,7 +110,7 @@ describe("slug", () => {
   it("accepts lowercase kebab-case and rejects everything else", () => {
     expect(decode(Slug)("my-post-title")).toBe("my-post-title");
     expect(decode(Slug)("a1")).toBe("a1");
-    Arr.forEach(["My-Post", "my_post", "-lead", "trail-", "a--b", "", "a b"], (bad) => {
+    Array.forEach(["My-Post", "my_post", "-lead", "trail-", "a--b", "", "a b"], (bad) => {
       expect(() => decode(Slug)(bad), bad).toThrow();
     });
   });

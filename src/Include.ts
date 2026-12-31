@@ -65,9 +65,9 @@
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
-import * as P from "effect/Predicate";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { IncludedResources } from "./internal/includeGraph.js";
 import { includedResources, includePathsFor } from "./internal/includeGraph.js";
@@ -268,8 +268,8 @@ export function nested(target: Any, children: AnySpec): AnyBranch {
  * @since 0.15.0
  * @category guards
  */
-export const isBranch = (u: unknown): u is AnyBranch =>
-  P.hasProperty(u, TAG) && u[TAG] === "branch";
+export const isBranch = (input: unknown): input is AnyBranch =>
+  Predicate.hasProperty(input, TAG) && input[TAG] === "branch";
 
 // ---------------------------------------------------------------------------
 // The derivations
@@ -432,8 +432,8 @@ export type SurfaceFor<Res extends Any> = AnySurface & { readonly resource: Res 
  * @since 0.15.0
  * @category guards
  */
-export const isSurface = (u: unknown): u is AnySurface =>
-  P.hasProperty(u, TAG) && u[TAG] === "surface";
+export const isSurface = (input: unknown): input is AnySurface =>
+  Predicate.hasProperty(input, TAG) && input[TAG] === "surface";
 
 // ---------------------------------------------------------------------------
 // The walk
@@ -479,7 +479,7 @@ const walk = (
   depth: number,
   out: Array<Entry>,
 ): void => {
-  Arr.forEach(R.toEntries(spec), ([key, value]) => {
+  Array.forEach(Record.toEntries(spec), ([key, value]) => {
     // `Spec` marks every key optional, so an explicitly-undefined key is
     // representable; it declares nothing.
     if (value === undefined) return;
@@ -538,7 +538,7 @@ export function paths<const S extends AnySpec>(spec: S): ReadonlyArray<Paths<S>>
 export function paths(spec: AnySpec): ReadonlyArray<string> {
   const seen = MutableHashSet.empty<string>();
   const out: Array<string> = [];
-  Arr.forEach(entriesOf(Option.none(), spec), (entry) => {
+  Array.forEach(entriesOf(Option.none(), spec), (entry) => {
     if (MutableHashSet.has(seen, entry.path)) return;
     MutableHashSet.add(seen, entry.path);
     out.push(entry.path);
@@ -639,7 +639,7 @@ const endpointIncluded = (resources: ReadonlyArray<Any>, include: IncludeInput):
 // Whether `included`'s first argument is the members of a heterogeneous
 // endpoint, rather than one resource or a declaration.
 const isMembers = (source: AnySpec | Any | ReadonlyArray<Any>): source is ReadonlyArray<Any> =>
-  Array.isArray(source);
+  globalThis.Array.isArray(source);
 
 /**
  * The `included` union a declaration derives, or the one a read endpoint's
@@ -765,8 +765,8 @@ export function included(
   // By identity: `Arr.dedupe` compares structurally, which would hash whole
   // schema graphs.
   return Schema.Union(
-    Arr.dedupeWith(
-      Arr.map(entriesOf(Option.none(), source), (entry) => entry.target),
+    Array.dedupeWith(
+      Array.map(entriesOf(Option.none(), source), (entry) => entry.target),
       Object.is,
     ),
   );
@@ -840,7 +840,7 @@ export function make<Res extends Any, const S extends Spec<Res>>(
 // `spec` produced, which the overload derives.
 export function make(resource: Any, spec: AnySpec): BuiltSurface {
   const entries = entriesOf(Option.some(resource), spec);
-  if (Arr.isReadonlyArrayEmpty(entries)) {
+  if (Array.isReadonlyArrayEmpty(entries)) {
     throw declarationError(
       `Include.make: the surface for "${resource.type}" declares no paths; ` +
         "omit the `include` option entirely for an endpoint that serves no walk",
@@ -850,7 +850,7 @@ export function make(resource: Any, spec: AnySpec): BuiltSurface {
   const seenPath = MutableHashSet.empty<string>();
   const declared: Array<string> = [];
   const targetEntries: Array<readonly [string, Any]> = [];
-  Arr.forEach(entries, (entry) => {
+  Array.forEach(entries, (entry) => {
     if (MutableHashSet.has(seenPath, entry.path)) return;
     MutableHashSet.add(seenPath, entry.path);
     declared.push(entry.path);
@@ -859,8 +859,8 @@ export function make(resource: Any, spec: AnySpec): BuiltSurface {
   const targets = HashMap.fromIterable(targetEntries);
   // By identity: `Arr.dedupe` compares structurally, which would hash whole
   // schema graphs.
-  const members = Arr.dedupeWith(
-    Arr.map(entries, (entry) => entry.target),
+  const members = Array.dedupeWith(
+    Array.map(entries, (entry) => entry.target),
     Object.is,
   );
 

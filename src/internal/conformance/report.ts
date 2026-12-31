@@ -10,10 +10,10 @@
  * @since 0.15.0
  * @internal
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { Disposal, Gap, Outcome, Rule, Tier, WriteRecord } from "./core.js";
 import { resolved, type SampleRecord } from "./samples.js";
@@ -38,7 +38,7 @@ export const summarise = (outcomes: ReadonlyArray<Outcome>): Summary => {
   let errored = 0;
   let findings = 0;
   let probes = 0;
-  Arr.forEach(outcomes, (outcome) => {
+  Array.forEach(outcomes, (outcome) => {
     Match.value(outcome).pipe(
       Match.tagsExhaustive({
         Passed: (outcome) => {
@@ -104,7 +104,7 @@ const wrap = (text: string, width: number): ReadonlyArray<string> => {
   const words = text.split(/\s+/).filter((word) => word !== "");
   const lines: Array<string> = [];
   let line = "";
-  Arr.forEach(words, (word) => {
+  Array.forEach(words, (word) => {
     if (line === "") line = word;
     else if (`${line} ${word}`.length <= width) line = `${line} ${word}`;
     else {
@@ -138,14 +138,14 @@ const renderOutcome = (outcome: Outcome, width: number): string => {
         lines.push(indent(`not decided — the rule died: ${outcome.message}`, "      "));
       },
       Failed: (outcome) => {
-        Arr.forEach(wrap(outcome.rule.requirement, width - 6), (line) => {
+        Array.forEach(wrap(outcome.rule.requirement, width - 6), (line) => {
           lines.push(indent(line, "      "));
         });
         lines.push(indent(outcome.rule.reference, "      "));
-        Arr.forEach(outcome.findings, (found) => {
+        Array.forEach(outcome.findings, (found) => {
           lines.push(hang(found.detail, "      · ", "        "));
           if (found.probe !== undefined) {
-            const headers = R.toEntries(found.probe.headers)
+            const headers = Record.toEntries(found.probe.headers)
               .map(([name, value]) => `${name}: ${value}`)
               .join(", ");
             lines.push(
@@ -196,17 +196,17 @@ const renderWrite = (write: WriteRecord): ReadonlyArray<string> => [
  * report is unchanged.
  */
 const renderWrites = (writes: ReadonlyArray<WriteRecord>): ReadonlyArray<string> =>
-  Arr.match(writes, {
+  Array.match(writes, {
     onEmpty: () => [],
     onNonEmpty: (all) => {
-      const [gone, remaining] = Arr.partition(all, (write) =>
+      const [gone, remaining] = Array.partition(all, (write) =>
         remains(write) ? Result.fail(write) : Result.succeed(write),
       );
       return [
         "WRITES",
         `  ${all.length} resource${all.length === 1 ? "" : "s"} created · ${remaining.length} still in place`,
         "",
-        ...Arr.flatMap([...remaining, ...gone], renderWrite),
+        ...Array.flatMap([...remaining, ...gone], renderWrite),
         "",
       ];
     },
@@ -225,13 +225,13 @@ const renderSamples = (
   samples: ReadonlyArray<SampleRecord>,
   width: number,
 ): ReadonlyArray<string> =>
-  Arr.match(
-    Arr.filter(samples, (sample) => !resolved(sample)),
+  Array.match(
+    Array.filter(samples, (sample) => !resolved(sample)),
     {
       onEmpty: () => [],
       onNonEmpty: (unresolved) => [
         "SAMPLES",
-        ...Arr.map(
+        ...Array.map(
           wrap(
             `${unresolved.length} of ${samples.length} \`ids\` sample${samples.length === 1 ? "" : "s"} answered non-2xx, so every rule that reads ${unresolved.length === 1 ? "it" : "them"} saw less of the api: ${unresolved
               .map((sample) => `${sample.type}:${sample.id} (GET ${sample.url}: ${answer(sample)})`)
@@ -272,19 +272,19 @@ export const format = (
   out.push(`  target: JSON:API v${report.version} · transport: ${report.transport}`);
   out.push("");
 
-  Arr.forEach(["spec", "profile"] as const, (tier) => {
+  Array.forEach(["spec", "profile"] as const, (tier) => {
     const outcomes = report.outcomes.filter((outcome) => outcome.rule.tier === tier);
-    if (Arr.isReadonlyArrayEmpty(outcomes)) return;
+    if (Array.isReadonlyArrayEmpty(outcomes)) return;
     const tierSummary = summarise(outcomes);
     out.push(TIER_TITLE[tier].toUpperCase());
     out.push(
       `  ${tierSummary.failed} failed${died(tierSummary.errored)} · ${tierSummary.passed} passed · ${tierSummary.skipped} not checked`,
     );
     out.push("");
-    const ordered = Arr.flatMap(ORDER, (tag) =>
-      Arr.filter(outcomes, (outcome) => P.isTagged(outcome, tag)),
+    const ordered = Array.flatMap(ORDER, (tag) =>
+      Array.filter(outcomes, (outcome) => Predicate.isTagged(outcome, tag)),
     );
-    Arr.forEach(ordered, (outcome) => {
+    Array.forEach(ordered, (outcome) => {
       out.push(indent(renderOutcome(outcome, width), "  "));
       out.push("");
     });
@@ -294,19 +294,19 @@ export const format = (
   out.push(...renderWrites(report.writes ?? []));
 
   out.push("NOT COVERED BY THIS KIT");
-  if (Arr.isReadonlyArrayEmpty(report.gaps)) {
+  if (Array.isReadonlyArrayEmpty(report.gaps)) {
     out.push("  (none declared)");
   } else {
     out.push("  Areas the kit does not check at all. A rule that is absent here and");
     out.push("  absent above is simply unwritten — treat this list as the kit's own");
     out.push("  statement of its limits, not as a complete account of the specification.");
     out.push("");
-    Arr.forEach(report.gaps, (gap) => {
+    Array.forEach(report.gaps, (gap) => {
       out.push(`  · ${gap.area}`);
-      Arr.forEach(wrap(gap.reason, width - 6), (line) => {
+      Array.forEach(wrap(gap.reason, width - 6), (line) => {
         out.push(indent(line, "      "));
       });
-      if (Arr.isReadonlyArrayNonEmpty(gap.tracking))
+      if (Array.isReadonlyArrayNonEmpty(gap.tracking))
         out.push(indent(`tracking: ${gap.tracking.join(", ")}`, "      "));
     });
   }

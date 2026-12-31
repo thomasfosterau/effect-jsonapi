@@ -16,7 +16,7 @@ import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -199,134 +199,141 @@ const cases: ReadonlyArray<Case> = [
     "createPayload attributes (no attributes declared)",
     "POST",
     "/flags",
-    (m) => `{"data":{"type":"flags","attributes":{"${m}":${memberValue}}}}`,
-    (m) => `/data/attributes/${m}`,
+    (message) => `{"data":{"type":"flags","attributes":{"${message}":${memberValue}}}}`,
+    (message) => `/data/attributes/${message}`,
   ],
   [
     "updatePayload attributes (no attributes declared)",
     "PATCH",
     "/flags/1",
-    (m) => `{"data":{"type":"flags","id":"1","attributes":{"${m}":${memberValue}}}}`,
-    (m) => `/data/attributes/${m}`,
+    (message) => `{"data":{"type":"flags","id":"1","attributes":{"${message}":${memberValue}}}}`,
+    (message) => `/data/attributes/${message}`,
   ],
   [
     "createPayload relationships (no relationships declared)",
     "POST",
     "/notes",
-    (m) =>
-      `{"data":{"type":"notes","attributes":{"body":"b"},"relationships":{"${m}":${ownerLinkage}}}}`,
-    (m) => `/data/relationships/${m}`,
+    (message) =>
+      `{"data":{"type":"notes","attributes":{"body":"b"},"relationships":{"${message}":${ownerLinkage}}}}`,
+    (message) => `/data/relationships/${message}`,
   ],
   [
     "updatePayload relationships (no relationships declared)",
     "PATCH",
     "/notes/1",
-    (m) => `{"data":{"type":"notes","id":"1","relationships":{"${m}":${ownerLinkage}}}}`,
-    (m) => `/data/relationships/${m}`,
+    (message) =>
+      `{"data":{"type":"notes","id":"1","relationships":{"${message}":${ownerLinkage}}}}`,
+    (message) => `/data/relationships/${message}`,
   ],
   [
     "atomic add attributes (no attributes declared)",
     "POST",
     "/operations",
-    (m) => op(`{"op":"add","data":{"type":"flags","attributes":{"${m}":${memberValue}}}}`),
-    (m) => `/atomic:operations/0/data/attributes/${m}`,
+    (message) =>
+      op(`{"op":"add","data":{"type":"flags","attributes":{"${message}":${memberValue}}}}`),
+    (message) => `/atomic:operations/0/data/attributes/${message}`,
   ],
   [
     "atomic update attributes (no attributes declared)",
     "POST",
     "/operations",
-    (m) =>
-      op(`{"op":"update","data":{"type":"flags","id":"1","attributes":{"${m}":${memberValue}}}}`),
-    (m) => `/atomic:operations/0/data/attributes/${m}`,
+    (message) =>
+      op(
+        `{"op":"update","data":{"type":"flags","id":"1","attributes":{"${message}":${memberValue}}}}`,
+      ),
+    (message) => `/atomic:operations/0/data/attributes/${message}`,
   ],
   [
     "atomic add relationships (no relationships declared)",
     "POST",
     "/operations",
-    (m) =>
+    (message) =>
       op(
-        `{"op":"add","data":{"type":"notes","attributes":{"body":"b"},"relationships":{"${m}":${ownerLinkage}}}}`,
+        `{"op":"add","data":{"type":"notes","attributes":{"body":"b"},"relationships":{"${message}":${ownerLinkage}}}}`,
       ),
-    (m) => `/atomic:operations/0/data/relationships/${m}`,
+    (message) => `/atomic:operations/0/data/relationships/${message}`,
   ],
   [
     "atomic update relationships (no relationships declared)",
     "POST",
     "/operations",
-    (m) =>
+    (message) =>
       op(
-        `{"op":"update","data":{"type":"notes","id":"1","relationships":{"${m}":${ownerLinkage}}}}`,
+        `{"op":"update","data":{"type":"notes","id":"1","relationships":{"${message}":${ownerLinkage}}}}`,
       ),
-    (m) => `/atomic:operations/0/data/relationships/${m}`,
+    (message) => `/atomic:operations/0/data/relationships/${message}`,
   ],
   // Members that declare fields: the declared member is sent too.
   [
     "createPayload attributes (attributes declared)",
     "POST",
     "/notes",
-    (m) => `{"data":{"type":"notes","attributes":{"body":"b","${m}":${memberValue}}}}`,
-    (m) => `/data/attributes/${m}`,
+    (message) => `{"data":{"type":"notes","attributes":{"body":"b","${message}":${memberValue}}}}`,
+    (message) => `/data/attributes/${message}`,
   ],
   [
     "updatePayload attributes (attributes declared)",
     "PATCH",
     "/notes/1",
-    (m) => `{"data":{"type":"notes","id":"1","attributes":{"body":"b","${m}":${memberValue}}}}`,
-    (m) => `/data/attributes/${m}`,
+    (message) =>
+      `{"data":{"type":"notes","id":"1","attributes":{"body":"b","${message}":${memberValue}}}}`,
+    (message) => `/data/attributes/${message}`,
   ],
   [
     "createPayload relationships (relationships declared)",
     "POST",
     "/flags",
-    (m) =>
-      `{"data":{"type":"flags","attributes":{},"relationships":{"owner":${ownerLinkage},"${m}":${ownerLinkage}}}}`,
-    (m) => `/data/relationships/${m}`,
+    (message) =>
+      `{"data":{"type":"flags","attributes":{},"relationships":{"owner":${ownerLinkage},"${message}":${ownerLinkage}}}}`,
+    (message) => `/data/relationships/${message}`,
   ],
   [
     "updatePayload relationships (relationships declared)",
     "PATCH",
     "/flags/1",
-    (m) =>
-      `{"data":{"type":"flags","id":"1","relationships":{"owner":${ownerLinkage},"${m}":${ownerLinkage}}}}`,
-    (m) => `/data/relationships/${m}`,
+    (message) =>
+      `{"data":{"type":"flags","id":"1","relationships":{"owner":${ownerLinkage},"${message}":${ownerLinkage}}}}`,
+    (message) => `/data/relationships/${message}`,
   ],
   [
     "atomic add attributes (attributes declared)",
     "POST",
     "/operations",
-    (m) =>
-      op(`{"op":"add","data":{"type":"notes","attributes":{"body":"b","${m}":${memberValue}}}}`),
-    (m) => `/atomic:operations/0/data/attributes/${m}`,
+    (message) =>
+      op(
+        `{"op":"add","data":{"type":"notes","attributes":{"body":"b","${message}":${memberValue}}}}`,
+      ),
+    (message) => `/atomic:operations/0/data/attributes/${message}`,
   ],
   [
     "atomic update attributes (attributes declared)",
     "POST",
     "/operations",
-    (m) =>
+    (message) =>
       op(
-        `{"op":"update","data":{"type":"notes","id":"1","attributes":{"body":"b","${m}":${memberValue}}}}`,
+        `{"op":"update","data":{"type":"notes","id":"1","attributes":{"body":"b","${message}":${memberValue}}}}`,
       ),
-    (m) => `/atomic:operations/0/data/attributes/${m}`,
+    (message) => `/atomic:operations/0/data/attributes/${message}`,
   ],
   [
     "atomic add relationships (relationships declared)",
     "POST",
     "/operations",
-    (m) =>
+    (message) =>
       op(
-        `{"op":"add","data":{"type":"flags","attributes":{},"relationships":{"owner":${ownerLinkage},"${m}":${ownerLinkage}}}}`,
+        `{"op":"add","data":{"type":"flags","attributes":{},"relationships":{"owner":${ownerLinkage},"${message}":${ownerLinkage}}}}`,
       ),
-    (m) => `/atomic:operations/0/data/relationships/${m}`,
+    (message) => `/atomic:operations/0/data/relationships/${message}`,
   ],
   [
     "atomic update relationships (relationships declared)",
     "POST",
     "/operations",
-    (m) =>
+    (message) =>
       op(
-        `{"op":"update","data":{"type":"flags","id":"1","relationships":{"owner":${ownerLinkage},"${m}":${ownerLinkage}}}}`,
+        `{"op":"update","data":{"type":"flags","id":"1","relationships":{"owner":${ownerLinkage},"${message}":${ownerLinkage}}}}`,
       ),
-    (m) => `/atomic:operations/0/data/relationships/${m}`,
+    (message) => `/atomic:operations/0/data/relationships/${message}`,
   ],
   // The flat payloads: `createInput` is the create attributes struct itself,
   // `updateInput` the update attributes plus `id`.
@@ -334,15 +341,15 @@ const cases: ReadonlyArray<Case> = [
     "createInput (flat create payload)",
     "POST",
     "/memos",
-    (m) => `{"body":"b","${m}":${memberValue}}`,
-    (m) => `/${m}`,
+    (message) => `{"body":"b","${message}":${memberValue}}`,
+    (message) => `/${message}`,
   ],
   [
     "updateInput (flat update payload)",
     "PATCH",
     "/memos/1",
-    (m) => `{"id":"1","body":"b","${m}":${memberValue}}`,
-    (m) => `/${m}`,
+    (message) => `{"id":"1","body":"b","${message}":${memberValue}}`,
+    (message) => `/${message}`,
   ],
 ];
 
@@ -350,30 +357,33 @@ const members = ["isAdmin", "__proto__", "constructor"] as const;
 
 describe("a request body member the resource doesn't declare", () => {
   describe.each(cases)("%s", (_, method, path, body, pointer) => {
-    it.each(members)("answers 400 at the member %s and never calls the handler", async (m) => {
-      received.length = 0;
-      receivedFlat.length = 0;
-      const response = await send(method, path, body(m));
-      expect(response.status).toBe(400);
-      const errors = errorsOf(response.text);
-      // An atomic operation decodes against a union of every resource's
-      // operations, and a rejected union reports an error per candidate (the
-      // other resource's `data/type`, an update's missing `ref`). So the
-      // assertion is on the errors at the member; elsewhere that is all of them.
-      const atMember = errors.filter(({ source }) => source?.pointer === pointer(m));
-      expect(path === "/operations" ? atMember : errors).toEqual([
-        {
-          status: "400",
-          code: "bad_request",
-          title: "Bad Request",
-          detail: "Expected no excess property",
-          source: { pointer: pointer(m) },
-        },
-      ]);
-      expect(received).toEqual([]);
-      expect(receivedFlat).toEqual([]);
-      expect(polluted()).toBe(false);
-    });
+    it.each(members)(
+      "answers 400 at the member %s and never calls the handler",
+      async (message) => {
+        received.length = 0;
+        receivedFlat.length = 0;
+        const response = await send(method, path, body(message));
+        expect(response.status).toBe(400);
+        const errors = errorsOf(response.text);
+        // An atomic operation decodes against a union of every resource's
+        // operations, and a rejected union reports an error per candidate (the
+        // other resource's `data/type`, an update's missing `ref`). So the
+        // assertion is on the errors at the member; elsewhere that is all of them.
+        const atMember = errors.filter(({ source }) => source?.pointer === pointer(message));
+        expect(path === "/operations" ? atMember : errors).toEqual([
+          {
+            status: "400",
+            code: "bad_request",
+            title: "Bad Request",
+            detail: "Expected no excess property",
+            source: { pointer: pointer(message) },
+          },
+        ]);
+        expect(received).toEqual([]);
+        expect(receivedFlat).toEqual([]);
+        expect(polluted()).toBe(false);
+      },
+    );
   });
 
   // Below the cap, so every one is reported.
@@ -410,10 +420,10 @@ describe("a request body member the resource doesn't declare", () => {
 
 describe("the errors a 400 reports for undeclared members are capped", () => {
   // `n` undeclared members, `k0` … `k<n-1>`, as the inside of a JSON object.
-  const keys = (n: number): string =>
-    Array.from({ length: n }, (_, index) => `"k${index}":1`).join(",");
-  const pointersTo = (member: string, n: number): ReadonlyArray<string> =>
-    Array.from({ length: n }, (_, index) => `${member}/k${index}`);
+  const keys = (count: number): string =>
+    Array.from({ length: count }, (_, index) => `"k${index}":1`).join(",");
+  const pointersTo = (member: string, count: number): ReadonlyArray<string> =>
+    Array.from({ length: count }, (_, index) => `${member}/k${index}`);
 
   // Every write body member, with a body that sends `members` in it.
   const sites: ReadonlyArray<
@@ -494,8 +504,8 @@ describe("the errors a 400 reports for undeclared members are capped", () => {
   // A flat payload's member is the body itself: its summary is an error with
   // no `source`, as the middleware renders any error at the whole body.
   const memberPointer = (member: string) => (member === "" ? undefined : member);
-  const excess = (member: string, n: number) =>
-    pointersTo(member, n).map((pointer) => ["Expected no excess property", pointer]);
+  const excess = (member: string, count: number) =>
+    pointersTo(member, count).map((pointer) => ["Expected no excess property", pointer]);
 
   describe.each(sites)("%s", (_, method, path, body, member) => {
     it("10,000 undeclared members: 12 at their own pointers, one summary, a bounded body", async () => {
@@ -577,8 +587,8 @@ describe("the maxUndeclaredMemberErrors option", () => {
       onFailure: (error) => SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues,
       onSuccess: () => [],
     });
-  const extras = (n: number): Record<string, number> =>
-    R.fromEntries(Array.from({ length: n }, (_, index) => [`k${index}`, 1] as const));
+  const extras = (count: number): Record<string, number> =>
+    Record.fromEntries(Array.from({ length: count }, (_, index) => [`k${index}`, 1] as const));
   // What a member with five undeclared members reports under a cap of 2.
   const cappedAt = (path: ReadonlyArray<string>) => [
     { path: [...path, "k0"], message: "Expected no excess property" },
@@ -691,13 +701,15 @@ describe("the maxUndeclaredMemberErrors option", () => {
     const Child = extend(Capped, "children", { attributes: { extra: Schema.String } });
     const Wider = extend(Capped, "wider", { maxUndeclaredMemberErrors: 4 });
     const Annotated = annotate(Capped, { "acme/table": "capped" });
-    expect([Child, Wider, Annotated].map((r) => r.maxUndeclaredMemberErrors)).toEqual([2, 4, 2]);
+    expect([Child, Wider, Annotated].map((resource) => resource.maxUndeclaredMemberErrors)).toEqual(
+      [2, 4, 2],
+    );
     expect(
       issuesOf(Schema.decodeResult(Child.createInput)({ body: "b", extra: "e", ...extras(5) })),
     ).toEqual(cappedAt([]));
     expect(issuesOf(Schema.decodeResult(Wider.createInput)({ body: "b", ...extras(5) }))).toEqual([
-      ...["k0", "k1", "k2", "k3"].map((k) => ({
-        path: [k],
+      ...["k0", "k1", "k2", "k3"].map((key) => ({
+        path: [key],
         message: "Expected no excess property",
       })),
       { path: [], message: "1 more undeclared member not listed" },
@@ -877,57 +889,59 @@ describe("a non-object member answers 400 at the member, whether or not it decla
       "createPayload attributes (none declared)",
       "POST",
       "/flags",
-      (v) => `{"data":{"type":"flags","attributes":${v}}}`,
+      (value) => `{"data":{"type":"flags","attributes":${value}}}`,
       "/data/attributes",
     ],
     [
       "updatePayload attributes (none declared)",
       "PATCH",
       "/flags/1",
-      (v) => `{"data":{"type":"flags","id":"1","attributes":${v}}}`,
+      (value) => `{"data":{"type":"flags","id":"1","attributes":${value}}}`,
       "/data/attributes",
     ],
     [
       "createPayload relationships (none declared)",
       "POST",
       "/notes",
-      (v) => `{"data":{"type":"notes","attributes":{"body":"b"},"relationships":${v}}}`,
+      (value) => `{"data":{"type":"notes","attributes":{"body":"b"},"relationships":${value}}}`,
       "/data/relationships",
     ],
     [
       "updatePayload relationships (none declared)",
       "PATCH",
       "/notes/1",
-      (v) => `{"data":{"type":"notes","id":"1","relationships":${v}}}`,
+      (value) => `{"data":{"type":"notes","id":"1","relationships":${value}}}`,
       "/data/relationships",
     ],
     [
       "atomic add attributes (none declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"add","data":{"type":"flags","attributes":${v}}}`),
+      (value) => op(`{"op":"add","data":{"type":"flags","attributes":${value}}}`),
       "/atomic:operations/0/data/attributes",
     ],
     [
       "atomic update attributes (none declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"update","data":{"type":"flags","id":"1","attributes":${v}}}`),
+      (value) => op(`{"op":"update","data":{"type":"flags","id":"1","attributes":${value}}}`),
       "/atomic:operations/0/data/attributes",
     ],
     [
       "atomic add relationships (none declared)",
       "POST",
       "/operations",
-      (v) =>
-        op(`{"op":"add","data":{"type":"notes","attributes":{"body":"b"},"relationships":${v}}}`),
+      (value) =>
+        op(
+          `{"op":"add","data":{"type":"notes","attributes":{"body":"b"},"relationships":${value}}}`,
+        ),
       "/atomic:operations/0/data/relationships",
     ],
     [
       "atomic update relationships (none declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"update","data":{"type":"notes","id":"1","relationships":${v}}}`),
+      (value) => op(`{"op":"update","data":{"type":"notes","id":"1","relationships":${value}}}`),
       "/atomic:operations/0/data/relationships",
     ],
     // Members that declare fields.
@@ -935,64 +949,65 @@ describe("a non-object member answers 400 at the member, whether or not it decla
       "createPayload attributes (declared)",
       "POST",
       "/notes",
-      (v) => `{"data":{"type":"notes","attributes":${v}}}`,
+      (value) => `{"data":{"type":"notes","attributes":${value}}}`,
       "/data/attributes",
     ],
     [
       "updatePayload attributes (declared)",
       "PATCH",
       "/notes/1",
-      (v) => `{"data":{"type":"notes","id":"1","attributes":${v}}}`,
+      (value) => `{"data":{"type":"notes","id":"1","attributes":${value}}}`,
       "/data/attributes",
     ],
     [
       "createPayload relationships (declared)",
       "POST",
       "/flags",
-      (v) => `{"data":{"type":"flags","attributes":{},"relationships":${v}}}`,
+      (value) => `{"data":{"type":"flags","attributes":{},"relationships":${value}}}`,
       "/data/relationships",
     ],
     [
       "updatePayload relationships (declared)",
       "PATCH",
       "/flags/1",
-      (v) => `{"data":{"type":"flags","id":"1","relationships":${v}}}`,
+      (value) => `{"data":{"type":"flags","id":"1","relationships":${value}}}`,
       "/data/relationships",
     ],
     [
       "atomic add attributes (declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"add","data":{"type":"notes","attributes":${v}}}`),
+      (value) => op(`{"op":"add","data":{"type":"notes","attributes":${value}}}`),
       "/atomic:operations/0/data/attributes",
     ],
     [
       "atomic update attributes (declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"update","data":{"type":"notes","id":"1","attributes":${v}}}`),
+      (value) => op(`{"op":"update","data":{"type":"notes","id":"1","attributes":${value}}}`),
       "/atomic:operations/0/data/attributes",
     ],
     [
       "atomic add relationships (declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"add","data":{"type":"flags","attributes":{},"relationships":${v}}}`),
+      (value) =>
+        op(`{"op":"add","data":{"type":"flags","attributes":{},"relationships":${value}}}`),
       "/atomic:operations/0/data/relationships",
     ],
     [
       "atomic update relationships (declared)",
       "POST",
       "/operations",
-      (v) => op(`{"op":"update","data":{"type":"flags","id":"1","relationships":${v}}}`),
+      (value) => op(`{"op":"update","data":{"type":"flags","id":"1","relationships":${value}}}`),
       "/atomic:operations/0/data/relationships",
     ],
   ];
 
   describe.each(sites)("%s", (_, method, path, body, pointer) => {
-    it.each(values)("%s answers 400 Expected object and never calls the handler", async (v) => {
+    it.each(values)("%s answers 400 Expected object and never calls the handler", async (value) => {
       received.length = 0;
-      const response = await send(method, path, body(v));
+      const response = await send(method, path, body(value));
       expect(response.status).toBe(400);
       const errors = errorsOf(response.text);
       const atMember = errors.filter(({ source }) => source?.pointer.startsWith(pointer));
@@ -1152,7 +1167,7 @@ describe("a null member that declares no fields", () => {
     expect(members("FlagUpdatePayload").attributes).toEqual(closed);
     expect(members("NoteCreatePayload").relationships).toEqual(closed);
     // `closedStruct`'s checks are anonymous, so they add no component.
-    expect(R.keys(schemas).filter((name) => /check|filter|members/i.test(name))).toEqual([]);
+    expect(Record.keys(schemas).filter((name) => /check|filter|members/i.test(name))).toEqual([]);
   });
 });
 
@@ -1204,8 +1219,8 @@ describe("the members JSON:API allows around a closed member are still accepted"
       expect(
         received.map(({ attributes = {}, relationships = {}, type }) => [
           type,
-          R.keys(attributes),
-          R.keys(relationships),
+          Record.keys(attributes),
+          Record.keys(relationships),
         ]),
       ).toEqual(members);
     },
@@ -1241,7 +1256,7 @@ describe("an @-member is ignored, wherever it appears", () => {
     const [first] = received;
     assert(first !== undefined);
     const { attributes = {}, relationships = {} } = first;
-    expect([...R.keys(attributes), ...R.keys(relationships)]).not.toContain("@context");
+    expect([...Record.keys(attributes), ...Record.keys(relationships)]).not.toContain("@context");
   });
 
   it("inside a relationship object and a resource identifier", async () => {
@@ -1337,9 +1352,9 @@ describe("encoding a closed member, as a client does, rejects an undeclared memb
 
 describe("a closed member keeps its fields and its OpenAPI properties", () => {
   it("keeps `.fields` on createInput and on each payload member", () => {
-    expect(R.keys(Memo.createInput.fields)).toEqual(["body"]);
-    expect(R.keys(Memo.updateInput.fields)).toEqual(["body", "id"]);
-    expect(R.keys(Note.createPayload.fields.data.fields.attributes.fields)).toEqual(["body"]);
+    expect(Record.keys(Memo.createInput.fields)).toEqual(["body"]);
+    expect(Record.keys(Memo.updateInput.fields)).toEqual(["body", "id"]);
+    expect(Record.keys(Note.createPayload.fields.data.fields.attributes.fields)).toEqual(["body"]);
   });
 
   it("describes a member that declares fields by its properties, closed", () => {

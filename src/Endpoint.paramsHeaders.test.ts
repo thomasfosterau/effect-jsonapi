@@ -103,7 +103,7 @@ describe("Endpoint params and headers", () => {
   it("documents them in OpenAPI", () => {
     const spec = OpenApi.fromApi(Api);
     const get = spec.paths["/tenants/{tenant}/articles/{id}"]?.get;
-    expect(get?.parameters.map((p) => [p.in, p.name])).toEqual(
+    expect(get?.parameters.map((parameter) => [parameter.in, parameter.name])).toEqual(
       expect.arrayContaining([
         ["path", "tenant"],
         ["path", "id"],
@@ -152,7 +152,7 @@ describe("Endpoint params and headers", () => {
     });
     const spec = OpenApi.fromApi(HttpApi.make("r").add(group));
     const names = (op?: { readonly parameters: ReadonlyArray<{ readonly name: string }> }) =>
-      op?.parameters.map((p) => p.name) ?? [];
+      op?.parameters.map((parameter) => parameter.name) ?? [];
     expect(names(spec.paths["/tenants/{tenant}/articles/{id}"]?.get)).toEqual(
       expect.arrayContaining(["tenant", "id", "x-locale"]),
     );

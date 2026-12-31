@@ -6,7 +6,7 @@
  *
  * @since 0.24.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { identity } from "effect/Function";
@@ -17,8 +17,8 @@ import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import type * as Ordering from "effect/Ordering";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Struct from "effect/Struct";
@@ -85,8 +85,8 @@ export interface Definition extends Resource.Any {
 export interface WriteData {
   readonly type: string;
   readonly id?: string;
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, { readonly data: Handlers.LinkageValue }>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, { readonly data: Handlers.LinkageValue }>;
 }
 
 /**
@@ -203,8 +203,8 @@ export interface ReadQuery {
  */
 export interface ListQuery extends ReadQuery {
   readonly sort?: ReadonlyArray<{ readonly field: string; readonly direction: "asc" | "desc" }>;
-  readonly page?: R.ReadonlyRecord<string, string | number>;
-  readonly filter?: R.ReadonlyRecord<string, unknown>;
+  readonly page?: Record.ReadonlyRecord<string, string | number>;
+  readonly filter?: Record.ReadonlyRecord<string, unknown>;
   /**
    * The page the endpoint's `Pagination.Strategy` resolved from `page` and
    * `sort` (a `Pagination.OffsetPage`, `NumberPage`, `CursorPage`, …), when
@@ -301,7 +301,7 @@ export interface Service<Res extends Definition, E = never, R = never> {
   readonly count?: (
     ids: ReadonlyArray<string>,
     relationship: string,
-  ) => Effect.Effect<R.ReadonlyRecord<string, number>, E, R>;
+  ) => Effect.Effect<Record.ReadonlyRecord<string, number>, E, R>;
   /** `PATCH /<type>/:id/relationships/<name>`: replace the linkage. */
   readonly setRelationship?: (
     id: IdOf<Res>,
@@ -431,7 +431,7 @@ export function includeTarget<E, R>(
         Effect.forEach(ids, (id) => Effect.option(service.find(id, {})), {
           concurrency: "unbounded",
         }),
-        Arr.getSomes,
+        Array.getSomes,
       ),
   );
 }
@@ -845,7 +845,7 @@ interface Members<E, R> extends Loaders<E, R> {
   readonly count?: (
     ids: ReadonlyArray<string>,
     relationship: string,
-  ) => Effect.Effect<R.ReadonlyRecord<string, number>, E, R>;
+  ) => Effect.Effect<Record.ReadonlyRecord<string, number>, E, R>;
   readonly setRelationship?: RelationshipWrite<Handlers.LinkageValue, E, R>;
   readonly addToRelationship?: RelationshipWrite<ReadonlyArray<Identifier>, E, R>;
   readonly removeFromRelationship?: RelationshipWrite<ReadonlyArray<Identifier>, E, R>;
@@ -884,7 +884,7 @@ interface ErasedAuthorizeOptions<E, R> {
 
 // A resource value as a service stores it: `attributes` beside `relationships`.
 interface StoredValue extends Value {
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
 }
 
 // One named field's evaluated gates, from a single evaluation per service call.
@@ -903,20 +903,21 @@ const around = <F, G>(member: Option.Option<F>, wrap: (member: F) => G): Option.
 // The field names a decoded `filter` value names: a field map's keys, or
 // every `field` member of a `Filter` grammar tree, at any depth.
 const filterFieldNames = (nodes: ReadonlyArray<unknown>, into: Array<string>): void => {
-  Arr.forEach(nodes, (node) => {
-    if (!P.isObject(node)) return;
-    if (P.hasProperty(node, "field") && P.isString(node.field)) into.push(node.field);
-    filterFieldNames(R.values(node), into);
+  Array.forEach(nodes, (node) => {
+    if (!Predicate.isObject(node)) return;
+    if (Predicate.hasProperty(node, "field") && Predicate.isString(node.field))
+      into.push(node.field);
+    filterFieldNames(Record.values(node), into);
   });
 };
 
 // `record` without the hidden members, as a fresh record (`__proto__` safe).
 const withoutHidden = <V>(
-  record: R.ReadonlyRecord<string, V>,
+  record: Record.ReadonlyRecord<string, V>,
   hidden: MutableHashSet.MutableHashSet<string>,
-): R.ReadonlyRecord<string, V> => {
+): Record.ReadonlyRecord<string, V> => {
   const kept: Record<string, V> = {};
-  Arr.forEach(R.toEntries(record), ([name, member]) => {
+  Array.forEach(Record.toEntries(record), ([name, member]) => {
     if (!MutableHashSet.has(hidden, name)) assign(kept, name, member);
   });
   return kept;
@@ -930,9 +931,9 @@ const withoutHiddenRelationships = (
   resource: Definition,
   relationships: NonNullable<Value["relationships"]>,
   hidden: MutableHashSet.MutableHashSet<string>,
-): R.ReadonlyRecord<string, NonNullable<Value["relationships"]>[string]> => {
+): Record.ReadonlyRecord<string, NonNullable<Value["relationships"]>[string]> => {
   const kept: Record<string, NonNullable<Value["relationships"]>[string]> = {};
-  Arr.forEach(R.toEntries(relationships), ([name, relationship]) => {
+  Array.forEach(Record.toEntries(relationships), ([name, relationship]) => {
     if (!MutableHashSet.has(hidden, name)) {
       assign(kept, name, relationship);
     } else if (resource.relationships[name]?.kind === "many") {
@@ -950,12 +951,12 @@ const authorized = <E, R>(
   const policy = Option.fromUndefinedOr(options.read);
   const fields = options.fields;
   // Each named field's predicates, evaluated at most once per service call.
-  const gates = (): Effect.Effect<R.ReadonlyRecord<string, Gates>, E, R> =>
+  const gates = (): Effect.Effect<Record.ReadonlyRecord<string, Gates>, E, R> =>
     fields === undefined
       ? Effect.succeed({})
       : Effect.map(
           Effect.forEach(
-            R.toEntries(fields),
+            Record.toEntries(fields),
             ([name, gate]) =>
               Effect.map(
                 Effect.all(
@@ -968,18 +969,18 @@ const authorized = <E, R>(
               ),
             { concurrency: "unbounded" },
           ),
-          (entries) => R.fromEntries(entries),
+          (entries) => Record.fromEntries(entries),
         );
   // The names whose `read` predicate denied, from one evaluation.
-  const hiddenOf = (all: R.ReadonlyRecord<string, Gates>): ReadonlyArray<string> =>
-    Arr.filterMap(R.toEntries(all), ([name, gate]) =>
+  const hiddenOf = (all: Record.ReadonlyRecord<string, Gates>): ReadonlyArray<string> =>
+    Array.filterMap(Record.toEntries(all), ([name, gate]) =>
       gate.read ? Result.failVoid : Result.succeed(name),
     );
   // `value` with every read-hidden field left out of it.
   const redact =
     (hidden: ReadonlyArray<string>) =>
     (value: Value): Value => {
-      if (Arr.isReadonlyArrayEmpty(hidden)) return value;
+      if (Array.isReadonlyArrayEmpty(hidden)) return value;
       const names = MutableHashSet.fromIterable(hidden);
       const stored: StoredValue = value;
       const { attributes: _attributes, relationships: _relationships, ...rest } = stored;
@@ -993,7 +994,7 @@ const authorized = <E, R>(
         ...definedMember("attributes", attributes),
         ...definedMember(
           "relationships",
-          relationships !== undefined && R.isEmptyReadonlyRecord(relationships)
+          relationships !== undefined && Record.isEmptyReadonlyRecord(relationships)
             ? undefined
             : relationships,
         ),
@@ -1005,9 +1006,11 @@ const authorized = <E, R>(
     query: ListQuery,
     hidden: ReadonlyArray<string>,
   ): Effect.Effect<void, ApiError.HiddenFieldParameter> => {
-    if (Arr.isReadonlyArrayEmpty(hidden)) return Effect.void;
+    if (Array.isReadonlyArrayEmpty(hidden)) return Effect.void;
     const names = MutableHashSet.fromIterable(hidden);
-    const sorted = Arr.findFirst(query.sort ?? [], (term) => MutableHashSet.has(names, term.field));
+    const sorted = Array.findFirst(query.sort ?? [], (term) =>
+      MutableHashSet.has(names, term.field),
+    );
     if (Option.isSome(sorted)) {
       return Effect.fail(
         new ApiError.HiddenFieldParameter({ field: sorted.value.field, parameter: "sort" }),
@@ -1017,7 +1020,7 @@ const authorized = <E, R>(
       const named: Array<string> = [];
       filterFieldNames([query.filter], named);
       const found = Option.getOrUndefined(
-        Arr.findFirst(named, (name) => MutableHashSet.has(names, name)),
+        Array.findFirst(named, (name) => MutableHashSet.has(names, name)),
       );
       if (found !== undefined) {
         return Effect.fail(
@@ -1031,24 +1034,26 @@ const authorized = <E, R>(
   // read, with `source.pointer` to the member (`/data/…`; an atomic operation
   // rewrites the pointer under its own `/atomic:operations/N`).
   const refuseHiddenWrite = (
-    all: R.ReadonlyRecord<string, Gates>,
+    all: Record.ReadonlyRecord<string, Gates>,
     request: ErasedWriteRequest,
   ): Effect.Effect<void, ApiError.ForbiddenField> => {
     const denied = (name: string): boolean =>
-      Option.exists(R.get(all, name), (gate) => !(gate.read && gate.write));
+      Option.exists(Record.get(all, name), (gate) => !(gate.read && gate.write));
     const fail = (field: string, pointer: string): Effect.Effect<never, ApiError.ForbiddenField> =>
       Effect.fail(new ApiError.ForbiddenField({ field, pointer }));
     if (request.relationship !== undefined) {
       return denied(request.relationship) ? fail(request.relationship, "/data") : Effect.void;
     }
-    const data = P.isObject(request.data) ? request.data : undefined;
+    const data = Predicate.isObject(request.data) ? request.data : undefined;
     const attributeKeys =
-      data !== undefined && P.isObject(data.attributes) ? R.keys(data.attributes) : [];
+      data !== undefined && Predicate.isObject(data.attributes) ? Record.keys(data.attributes) : [];
     const relationshipKeys =
-      data !== undefined && P.isObject(data.relationships) ? R.keys(data.relationships) : [];
-    const attribute = Option.getOrUndefined(Arr.findFirst(attributeKeys, denied));
+      data !== undefined && Predicate.isObject(data.relationships)
+        ? Record.keys(data.relationships)
+        : [];
+    const attribute = Option.getOrUndefined(Array.findFirst(attributeKeys, denied));
     if (attribute !== undefined) return fail(attribute, `/data/attributes/${attribute}`);
-    const relationship = Option.getOrUndefined(Arr.findFirst(relationshipKeys, denied));
+    const relationship = Option.getOrUndefined(Array.findFirst(relationshipKeys, denied));
     if (relationship !== undefined) {
       return fail(relationship, `/data/relationships/${relationship}`);
     }
@@ -1070,7 +1075,7 @@ const authorized = <E, R>(
           ),
       });
   const keepVisible = (values: ReadonlyArray<Value>) =>
-    Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Arr.getSomes);
+    Effect.map(Effect.forEach(values, visible, { concurrency: "unbounded" }), Array.getSomes);
   // A write may touch only a resource the read policy shows. The fields
   // policy is not evaluated again here: one evaluation per service call.
   const seen = (id: string): Effect.Effect<void, E, R> =>
@@ -1078,7 +1083,7 @@ const authorized = <E, R>(
       ? Effect.void
       : Effect.asVoid(Effect.flatMap(service.find(id, {}), shown(id)));
   const guarded = <A>(
-    all: R.ReadonlyRecord<string, Gates>,
+    all: Record.ReadonlyRecord<string, Gates>,
     request: ErasedWriteRequest,
     write: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | ApiError.ForbiddenField, R> =>
@@ -1121,7 +1126,7 @@ const authorized = <E, R>(
       Effect.flatMap(gates(), (all) => {
         const hidden = hiddenOf(all);
         return Effect.map(Effect.flatMap(load(ids), keepVisible), (values) =>
-          Arr.map(values, redact(hidden)),
+          Array.map(values, redact(hidden)),
         );
       }),
     ...member(
@@ -1136,7 +1141,7 @@ const authorized = <E, R>(
                 Effect.flatMap(list(query), (page) =>
                   Effect.map(keepVisible(page.items), (items) => ({ ...page, items })),
                 ),
-                (page) => ({ ...page, items: Arr.map(page.items, redact(hidden)) }),
+                (page) => ({ ...page, items: Array.map(page.items, redact(hidden)) }),
               ),
             );
           }),
@@ -1151,7 +1156,7 @@ const authorized = <E, R>(
             const hidden = hiddenOf(all);
             // A read-hidden relationship answers empty: its members, its
             // counts and the include paths through it are left out.
-            if (Arr.contains(hidden, relationship)) {
+            if (Array.contains(hidden, relationship)) {
               return Effect.map(seen(id), (): Page<Value> => ({ items: [] }));
             }
             // A page of the resource's own type is redacted too; another
@@ -1166,12 +1171,12 @@ const authorized = <E, R>(
                       Effect.forEach(page.items, relatedMember(relationship), {
                         concurrency: "unbounded",
                       }),
-                      (items) => ({ ...page, items: Arr.getSomes(items) }),
+                      (items) => ({ ...page, items: Array.getSomes(items) }),
                     ),
                   ),
                   (page) => ({
                     ...page,
-                    items: own ? Arr.map(page.items, redact(hidden)) : page.items,
+                    items: own ? Array.map(page.items, redact(hidden)) : page.items,
                   }),
                 ),
               ),
@@ -1187,8 +1192,8 @@ const authorized = <E, R>(
         Option.fromUndefinedOr(service.count),
         (count) => (ids: ReadonlyArray<string>, relationship: string) =>
           Effect.flatMap(gates(), (all) =>
-            Arr.contains(hiddenOf(all), relationship)
-              ? Effect.succeed<R.ReadonlyRecord<string, number>>({})
+            Array.contains(hiddenOf(all), relationship)
+              ? Effect.succeed<Record.ReadonlyRecord<string, number>>({})
               : count(ids, relationship),
           ),
       ),
@@ -1271,7 +1276,7 @@ type Identifier = Handlers.ResourceIdentifierValue;
 type Value = Handlers.ResourceValue;
 
 // The service member each operation calls, beyond `find`.
-const requiredMember: R.ReadonlyRecord<Kind["_tag"], Option.Option<keyof ErasedService>> = {
+const requiredMember: Record.ReadonlyRecord<Kind["_tag"], Option.Option<keyof ErasedService>> = {
   get: Option.none(),
   list: Option.some("list"),
   create: Option.some("create"),
@@ -1318,7 +1323,7 @@ type Pointed = readonly [identifier: Identifier, pointer: string];
 
 // The identifiers of the linkage at `pointer`, each with its own pointer.
 const pointedLinkage = (linkage: Handlers.LinkageValue, pointer: string): ReadonlyArray<Pointed> =>
-  P.isNull(linkage)
+  Predicate.isNull(linkage)
     ? []
     : "type" in linkage
       ? [[linkage, pointer]]
@@ -1345,7 +1350,7 @@ const loadIndex = <E, R>(
 ): Effect.Effect<MutableHashMap.MutableHashMap<string, Value>, E, R> =>
   Effect.map(
     Effect.forEach(
-      Arr.dedupe(Arr.map(identifiers, (identifier) => identifier.type)),
+      Array.dedupe(Array.map(identifiers, (identifier) => identifier.type)),
       (type) =>
         Option.match(Option.fromUndefinedOr(targets[type]), {
           onNone: () =>
@@ -1356,8 +1361,8 @@ const loadIndex = <E, R>(
             ),
           onSome: (load) =>
             load(
-              Arr.map(
-                Arr.filter(identifiers, (identifier) => identifier.type === type),
+              Array.map(
+                Array.filter(identifiers, (identifier) => identifier.type === type),
                 (identifier) => identifier.id,
               ),
             ),
@@ -1366,7 +1371,7 @@ const loadIndex = <E, R>(
     ),
     (batches) => {
       const index = MutableHashMap.empty<string, Value>();
-      Arr.forEach(Arr.flatten(batches), (value) => {
+      Array.forEach(Array.flatten(batches), (value) => {
         const key = keyOf(value);
         if (!MutableHashMap.has(index, key)) MutableHashMap.set(index, key, value);
       });
@@ -1381,8 +1386,8 @@ const loadAll = <E, R>(
   targets: Handlers.IncludeTargets<E, R>,
 ): Effect.Effect<ReadonlyArray<Value>, E, R> =>
   Effect.map(loadIndex(identifiers, targets), (index) =>
-    Arr.getSomes(
-      Arr.map(identifiers, (identifier) => MutableHashMap.get(index, keyOf(identifier))),
+    Array.getSomes(
+      Array.map(identifiers, (identifier) => MutableHashMap.get(index, keyOf(identifier))),
     ),
   );
 
@@ -1392,11 +1397,11 @@ const pathFor = (endpoint: HttpApiEndpoint.Top, id: string): string =>
 // The request's canonical query pairs, which every link carries.
 const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery): ReadonlyArray<Pair> => {
   const schema = endpoint.query;
-  if (P.isUndefined(schema)) return [];
+  if (Predicate.isUndefined(schema)) return [];
   const flat = Schema.encodeUnknownSync(serviceFree(schema))(query);
   // Every `Endpoint.*` read declares its query through `Query.schema`, which
   // encodes to a flat record.
-  if (!P.isObject(flat)) {
+  if (!Predicate.isObject(flat)) {
     throw declarationError(`ResourceService: the query of "${endpoint.name}" encodes to no record`);
   }
   return orderPairs(flat, declaredKeys(schema.ast));
@@ -1404,20 +1409,20 @@ const canonicalPairs = (endpoint: HttpApiEndpoint.Top, query: ListQuery): Readon
 
 // A numeric bound of a decoded `page` member, by name.
 const bound = (query: ListQuery, key: string): Option.Option<number> =>
-  Option.filter(Option.fromUndefinedOr(query.page?.[key]), P.isNumber);
+  Option.filter(Option.fromUndefinedOr(query.page?.[key]), Predicate.isNumber);
 
 // The resolved pages of the `Pagination` strategies, recognised by shape:
 // the service is per resource, so `ListQuery.pagination` is untyped.
 const isCursorPage = (page: unknown): page is Pagination.CursorPage =>
-  P.hasProperty(page, "size") &&
-  P.isNumber(page.size) &&
-  P.hasProperty(page, "after") &&
+  Predicate.hasProperty(page, "size") &&
+  Predicate.isNumber(page.size) &&
+  Predicate.hasProperty(page, "after") &&
   Option.isOption(page.after) &&
-  P.hasProperty(page, "before") &&
+  Predicate.hasProperty(page, "before") &&
   Option.isOption(page.before);
 
-const member = (key: string, value: Option.Option<number>): R.ReadonlyRecord<string, number> =>
-  Option.match(value, { onNone: () => ({}), onSome: (n) => ({ [key]: n }) });
+const member = (key: string, value: Option.Option<number>): Record.ReadonlyRecord<string, number> =>
+  Option.match(value, { onNone: () => ({}), onSome: (count) => ({ [key]: count }) });
 
 // The links of a collection document at `path` paged by bare page fields:
 // the pagination links of the style the decoded `page` member names, or
@@ -1434,7 +1439,7 @@ const fieldLinks = (
   const number = bound(query, "number");
   const size = bound(query, "size");
   const self = {
-    self: Arr.isReadonlyArrayNonEmpty(pairs) ? `${path}?${Query.serialise(pairs)}` : path,
+    self: Array.isReadonlyArrayNonEmpty(pairs) ? `${path}?${Query.serialise(pairs)}` : path,
   };
   return Option.match(total, {
     onNone: () => self,
@@ -1515,7 +1520,7 @@ interface Wiring<E, R> {
   readonly options: LayerOptions<Handlers.IncludeTargets<E, R>, E>;
   readonly conditionalRequests: ConditionalRequests;
   // The path of each relationship's related endpoint the group declares.
-  readonly related: R.ReadonlyRecord<string, string>;
+  readonly related: Record.ReadonlyRecord<string, string>;
   // The include walk's options, its depth reaching the endpoint's deepest
   // legal path.
   readonly resolve: Handlers.ResolveIncludedOptions;
@@ -1557,7 +1562,7 @@ const missingChecked = <E, R>(
   Option.match(missingTarget, {
     onNone: () => Effect.void,
     onSome: (missing) =>
-      Arr.isReadonlyArrayNonEmpty(pointed)
+      Array.isReadonlyArrayNonEmpty(pointed)
         ? Effect.flatMap(
             loadIndex(
               pointed.map(([identifier]) => identifier),
@@ -1565,7 +1570,7 @@ const missingChecked = <E, R>(
             ),
             (index) =>
               Option.match(
-                Arr.findFirst(
+                Array.findFirst(
                   pointed,
                   ([identifier]) => !MutableHashMap.has(index, keyOf(identifier)),
                 ),
@@ -1587,7 +1592,7 @@ const checked = <E, R>(
 // The identifiers of a resource object's relationships, `pointer` being the
 // resource object's own.
 const payloadIdentifiers = (data: WriteData, pointer: string): ReadonlyArray<Pointed> =>
-  Arr.flatMap(R.toEntries(data.relationships ?? {}), ([name, relationship]) =>
+  Array.flatMap(Record.toEntries(data.relationships ?? {}), ([name, relationship]) =>
     pointedLinkage(relationship.data, `${pointer}/relationships/${name}/data`),
   );
 
@@ -1622,8 +1627,8 @@ const requestedCounts = (endpoint: HttpApiEndpoint.Top, query: ReadQuery): Reado
     {
       onNone: () => [],
       onSome: ({ name }) => {
-        const names = P.hasProperty(query, name) ? query[name] : [];
-        return Arr.isArray(names) ? Arr.dedupe(Arr.filter(names, P.isString)) : [];
+        const names = Predicate.hasProperty(query, name) ? query[name] : [];
+        return Array.isArray(names) ? Array.dedupe(Array.filter(names, Predicate.isString)) : [];
       },
     },
   );
@@ -1643,7 +1648,7 @@ const withCount = (
     (resource.relationships[name]?.kind === "paginated"
       ? Handlers.paginatedRelationship(value.type, value.id, name)
       : {});
-  const meta = P.isObject(relationship.meta) ? relationship.meta : {};
+  const meta = Predicate.isObject(relationship.meta) ? relationship.meta : {};
   return {
     ...value,
     relationships: {
@@ -1658,7 +1663,7 @@ const withCount = (
 const counted =
   <E, R>({ endpoint, resource, service }: Wiring<E, R>) =>
   (values: ReadonlyArray<Value>, query: ReadQuery): Effect.Effect<ReadonlyArray<Value>, E, R> => {
-    const requested = Arr.filterMap(requestedCounts(endpoint, query), (name) =>
+    const requested = Array.filterMap(requestedCounts(endpoint, query), (name) =>
       Result.fromOption(
         Option.map(
           Option.flatMap(
@@ -1670,10 +1675,10 @@ const counted =
         () => name,
       ),
     );
-    if (Arr.isReadonlyArrayEmpty(requested) || Arr.isReadonlyArrayEmpty(values)) {
+    if (Array.isReadonlyArrayEmpty(requested) || Array.isReadonlyArrayEmpty(values)) {
       return Effect.succeed(values);
     }
-    const ids = Arr.dedupe(Arr.map(values, (value) => value.id));
+    const ids = Array.dedupe(Array.map(values, (value) => value.id));
     return Effect.map(
       Effect.forEach(
         requested,
@@ -1682,14 +1687,14 @@ const counted =
         { concurrency: "unbounded" },
       ),
       (answers) =>
-        Arr.map(values, (value) =>
-          Arr.reduce(answers, value, (stamped, { name, key, counts }) =>
+        Array.map(values, (value) =>
+          Array.reduce(answers, value, (stamped, { name, key, counts }) =>
             withCount(
               resource,
               stamped,
               name,
               key,
-              Option.getOrElse(R.get(counts, value.id), () => 0),
+              Option.getOrElse(Record.get(counts, value.id), () => 0),
             ),
           ),
         ),
@@ -1706,7 +1711,7 @@ const resourceHandler = <E, R>(
   const counts = counted(wiring);
   const version = versionOf(wiring);
   const call = caller(service);
-  const handlers: R.ReadonlyRecord<typeof tag, Handler<E, R>> = {
+  const handlers: Record.ReadonlyRecord<typeof tag, Handler<E, R>> = {
     get: ({ params, query }) =>
       Effect.flatMap(service.find(params.id, query), (value) =>
         Effect.map(
@@ -1789,9 +1794,9 @@ const relationshipHandler = <E, R>(
   // it — the only case a linkage document's `included` needs the members.
   const includeNames = (query: ListQuery): boolean => {
     const paths = query.include;
-    if (P.isUndefined(paths)) return false;
+    if (Predicate.isUndefined(paths)) return false;
     const prefix = `${relationship}.`;
-    return Arr.some(paths, (path) => path === relationship || path.startsWith(prefix));
+    return Array.some(paths, (path) => path === relationship || path.startsWith(prefix));
   };
 
   // The relationship's linkage and members: inline from `find`, or one page
@@ -1807,7 +1812,7 @@ const relationshipHandler = <E, R>(
           const members =
             tag === "related" || includeNames(request)
               ? loadAll(identifiersOf(linkage), targets)
-              : Effect.succeed(Arr.empty<Value>());
+              : Effect.succeed(Array.empty<Value>());
           return Effect.map(members, (items) => ({
             linkage,
             items,
@@ -1817,7 +1822,10 @@ const relationshipHandler = <E, R>(
         })
       : Effect.flatMap(resolvedPage(endpoint, request), (query) =>
           Effect.map(call("related")(id, relationship, query), (page) => ({
-            linkage: Arr.map(page.items, (item): Identifier => ({ type: item.type, id: item.id })),
+            linkage: Array.map(page.items, (item): Identifier => ({
+              type: item.type,
+              id: item.id,
+            })),
             items: page.items,
             served: Option.some<Page<unknown>>(page),
             query,
@@ -1830,8 +1838,8 @@ const relationshipHandler = <E, R>(
       onNone: () => Effect.succeed({}),
       onSome: (paths) => {
         const prefix = `${relationship}.`;
-        const own = Arr.some(paths, (path) => path === relationship || path.startsWith(prefix));
-        const further = Arr.filterMap(paths, (path) =>
+        const own = Array.some(paths, (path) => path === relationship || path.startsWith(prefix));
+        const further = Array.filterMap(paths, (path) =>
           path.startsWith(prefix) ? Result.succeed(path.slice(prefix.length)) : Result.failVoid,
         );
         return Effect.map(
@@ -1843,7 +1851,7 @@ const relationshipHandler = <E, R>(
       },
     });
   const relatedLink = (id: string) =>
-    Option.match(R.get(wiring.related, relationship), {
+    Option.match(Record.get(wiring.related, relationship), {
       onNone: () => ({}),
       onSome: (path) => ({ related: path.replace(":id", encodeURIComponent(id)) }),
     });
@@ -1882,13 +1890,13 @@ const relationshipHandler = <E, R>(
       },
     );
 
-  const handlers: R.ReadonlyRecord<typeof tag, Handler<E, R>> = {
+  const handlers: Record.ReadonlyRecord<typeof tag, Handler<E, R>> = {
     related: ({ params, query }) =>
       Effect.flatMap(page(params.id, query), (members) =>
         Effect.map(included(members.items, query), (compound) => {
           const self = pathFor(endpoint, params.id);
           if (toOne) {
-            return Handlers.data(Option.getOrNull(Arr.head(members.items)), {
+            return Handlers.data(Option.getOrNull(Array.head(members.items)), {
               ...compound,
               ...version,
               self,
@@ -1934,10 +1942,10 @@ const deepestIncludePath = (endpoint: HttpApiEndpoint.Top): Option.Option<number
   Option.flatMap(
     Option.flatMap(Option.fromUndefinedOr(endpoint.query), (query) => includeValues(query.ast)),
     (paths) =>
-      Arr.isReadonlyArrayNonEmpty(paths)
+      Array.isReadonlyArrayNonEmpty(paths)
         ? Option.some(
-            Arr.max(
-              Arr.map(paths, (path) => path.split(".").length),
+            Array.max(
+              Array.map(paths, (path) => path.split(".").length),
               Order.Number,
             ),
           )
@@ -1948,7 +1956,7 @@ const deepestIncludePath = (endpoint: HttpApiEndpoint.Top): Option.Option<number
 const declaresCounts = (endpoint: HttpApiEndpoint.Top): boolean =>
   Option.exists(
     Option.flatMap(Option.fromUndefinedOr(endpoint.query), ({ ast }) => countParameter(ast)),
-    ({ values }) => Arr.isReadonlyArrayNonEmpty(values),
+    ({ values }) => Array.isReadonlyArrayNonEmpty(values),
   );
 
 // One endpoint's handler, after the checks `layer` makes when it is built.
@@ -1975,7 +1983,7 @@ const endpointHandler = <E, R>(
         ...Option.toArray(requiredMember[operation._tag]),
         ...(declaresCounts(endpoint) ? (["count"] as const) : []),
       ];
-      const missing = Arr.findFirst(needed, (key) => P.isUndefined(wiring.service[key]));
+      const missing = Array.findFirst(needed, (key) => Predicate.isUndefined(wiring.service[key]));
       if (Option.isSome(missing)) return defect(`needs the service's \`${missing.value}\``);
       if (operation.type !== wiring.resource.type) {
         return defect(`serves "${operation.type}", not "${wiring.resource.type}"`);
@@ -2111,8 +2119,9 @@ export function layer<E, R, LE, LR, HE, HR>(
     Effect.gen(function* () {
       const resolved = Effect.isEffect(service) ? yield* service : service;
       const config = yield* Effect.service(JsonApiConfig);
-      const found = R.get(api.groups, group);
-      const endpoints = R.values(
+
+      const found = Record.get(api.groups, group);
+      const endpoints = Record.values(
         Option.getOrElse(
           Option.map(found, (group) => group.endpoints),
           () => ({}),
@@ -2122,11 +2131,11 @@ export function layer<E, R, LE, LR, HE, HR>(
         Option.map(found, (group) => group.annotations),
         () => Context.empty(),
       );
-      const related = R.fromEntries(
-        Arr.filterMap(endpoints, (endpoint) =>
+      const related = Record.fromEntries(
+        Array.filterMap(endpoints, (endpoint) =>
           Result.fromOption(
             Option.flatMap(Context.getOption(endpoint.annotations, Operation), (operation) =>
-              P.isTagged(operation, "related") &&
+              Predicate.isTagged(operation, "related") &&
               "relationship" in operation &&
               operation.type === resource.type
                 ? Option.some([operation.relationship, endpoint.path] as const)
@@ -2148,7 +2157,10 @@ export function layer<E, R, LE, LR, HE, HR>(
             if (Effect.isEffect(built)) yield* built;
           }
           const handlers = yield* Effect.forEach(
-            Arr.filter(endpoints, (endpoint) => !MutableHashSet.has(handled, endpoint.identifier)),
+            Array.filter(
+              endpoints,
+              (endpoint) => !MutableHashSet.has(handled, endpoint.identifier),
+            ),
             (endpoint) =>
               endpointHandler(group, endpoint, {
                 resource,
@@ -2161,7 +2173,8 @@ export function layer<E, R, LE, LR, HE, HR>(
               }),
             { concurrency: "unbounded" },
           );
-          const all: Routes<E | WriteFailure, R> = R.fromEntries(handlers);
+
+          const all: Routes<E | WriteFailure, R> = Record.fromEntries(handlers);
           return builder.handleAll(all);
         }),
       );
@@ -2178,7 +2191,7 @@ const recording = (
   handled: MutableHashSet.MutableHashSet<string>,
 ): ErasedHandlers => {
   const note = (identifiers: ReadonlyArray<string | number>) =>
-    Arr.forEach(identifiers, (identifier) => MutableHashSet.add(handled, String(identifier)));
+    Array.forEach(identifiers, (identifier) => MutableHashSet.add(handled, String(identifier)));
   const self: ErasedHandlers = Object.assign(Object.create(builder), {
     handle: (...args: Parameters<ErasedHandlers["handle"]>) => {
       builder.handle(...args);
@@ -2192,7 +2205,7 @@ const recording = (
     },
     handleAll: (handlers: Parameters<ErasedHandlers["handleAll"]>[0]) => {
       builder.handleAll(handlers);
-      note(R.keys(handlers));
+      note(Record.keys(handlers));
       return self;
     },
   });
@@ -2230,21 +2243,21 @@ export interface MemoryOptions<Res extends Definition, E> {
 }
 
 interface Stored extends Value {
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, { readonly data?: Handlers.LinkageValue }>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, { readonly data?: Handlers.LinkageValue }>;
 }
 
 // Orders two values when `is` holds for both.
 const ordered =
-  <In, A extends In>(is: P.Refinement<In, A>, order: Order.Order<A>) =>
+  <In, A extends In>(is: Predicate.Refinement<In, A>, order: Order.Order<A>) =>
   (left: In, right: In): Option.Option<Ordering.Ordering> =>
     is(left) && is(right) ? Option.some(order(left, right)) : Option.none();
 
 const orderings = [
-  ordered(P.isNumber, Order.Number),
-  ordered(P.isString, Order.String),
-  ordered(P.isBoolean, Order.Boolean),
-  ordered(P.isDate, Order.Date),
+  ordered(Predicate.isNumber, Order.Number),
+  ordered(Predicate.isString, Order.String),
+  ordered(Predicate.isBoolean, Order.Boolean),
+  ordered(Predicate.isDate, Order.Date),
 ];
 
 // Orders attribute values as the sort profile defines (S-ORD-1…4): strings
@@ -2252,14 +2265,14 @@ const orderings = [
 // ascending (`Order.flip` on the term gives first descending). Values of
 // different kinds tie.
 const compareValues: Order.Order<unknown> = (left, right) => {
-  const leftNull = P.isNullish(left);
-  const rightNull = P.isNullish(right);
+  const leftNull = Predicate.isNullish(left);
+  const rightNull = Predicate.isNullish(right);
   if (leftNull && rightNull) return 0;
   if (leftNull) return 1;
   if (rightNull) return -1;
-  if (P.isString(left) && P.isString(right)) return compareCodePoints(left, right);
+  if (Predicate.isString(left) && Predicate.isString(right)) return compareCodePoints(left, right);
   return Option.getOrElse(
-    Option.firstSomeOf(Arr.map(orderings, (compare) => compare(left, right))),
+    Option.firstSomeOf(Array.map(orderings, (compare) => compare(left, right))),
     (): Ordering.Ordering => 0,
   );
 };
@@ -2280,7 +2293,10 @@ const defaultRelationship = (
         ? Option.some({ data: null })
         : Option.none();
 
-const isScalar = P.or(P.isString, P.or(P.isNumber, P.isBoolean));
+const isScalar = Predicate.or(
+  Predicate.isString,
+  Predicate.or(Predicate.isNumber, Predicate.isBoolean),
+);
 
 const unsupported = (message: string) =>
   Effect.die(declarationError(`ResourceService.memory ${message}`));
@@ -2298,7 +2314,7 @@ const currentForWrite = <E>(
   notFound: (id: string) => E,
   options?: WriteOptions,
 ): Result.Result<Stored, E | ApiError.PreconditionFailed> => {
-  const current = Arr.findFirst(values, (value) => value.id === id);
+  const current = Array.findFirst(values, (value) => value.id === id);
   if (Option.isNone(current)) return Result.fail(notFound(id));
   return permitted(resource, current.value, options)
     ? Result.succeed(current.value)
@@ -2332,12 +2348,12 @@ export const memory = <Res extends Definition, E>(
     // it and tries again.
     const nextFreshId = (): Effect.Effect<string> =>
       Effect.flatMap(
-        Ref.updateAndGet(counter, (n) => n + 1),
-        (n) =>
+        Ref.updateAndGet(counter, (count) => count + 1),
+        (count) =>
           Effect.flatMap(Ref.get(store), (values) =>
-            Arr.some(values, (value) => value.id === `${n}`)
+            Array.some(values, (value) => value.id === `${count}`)
               ? nextFreshId()
-              : Effect.succeed(`${n}`),
+              : Effect.succeed(`${count}`),
           ),
       );
     const nextId = Option.match(Option.fromUndefinedOr(options.id), {
@@ -2347,15 +2363,15 @@ export const memory = <Res extends Definition, E>(
     const read = (id: string): Effect.Effect<Stored, E> =>
       Effect.flatMap(Ref.get(store), (values) =>
         Effect.fromOption(
-          Arr.findFirst(values, (value) => value.id === id),
+          Array.findFirst(values, (value) => value.id === id),
           () => options.notFound(id),
         ),
       );
     const write = (stored: Stored) =>
       Ref.update(store, (values) =>
-        Arr.some(values, (value) => value.id === stored.id)
-          ? Arr.map(values, (value) => (value.id === stored.id ? stored : value))
-          : Arr.append(values, stored),
+        Array.some(values, (value) => value.id === stored.id)
+          ? Array.map(values, (value) => (value.id === stored.id ? stored : value))
+          : Array.append(values, stored),
       );
     // Whether a stored value's attribute, or to-one relationship's id, is
     // `expected`.
@@ -2363,15 +2379,15 @@ export const memory = <Res extends Definition, E>(
       Option.match(Option.fromUndefinedOr(value.attributes?.[field]), {
         onSome: (actual) => actual === expected,
         onNone: () =>
-          Arr.some(identifiersOf(linkageOf(value, field)), (linked) => linked.id === expected),
+          Array.some(identifiersOf(linkageOf(value, field)), (linked) => linked.id === expected),
       });
     const filtered = (values: ReadonlyArray<Stored>, filter: ListQuery["filter"]) =>
-      P.isUndefined(filter)
+      Predicate.isUndefined(filter)
         ? Effect.succeed(values)
-        : Arr.every(R.values(filter), isScalar)
+        : Array.every(Record.values(filter), isScalar)
           ? Effect.succeed(
-              Arr.filter(values, (value) =>
-                Arr.every(R.toEntries(filter), ([field, expected]) =>
+              Array.filter(values, (value) =>
+                Array.every(Record.toEntries(filter), ([field, expected]) =>
                   isScalar(expected) ? holds(value, field)(expected) : true,
                 ),
               ),
@@ -2379,8 +2395,8 @@ export const memory = <Res extends Definition, E>(
           : unsupported("answers only equality filter maps");
     // The sort profile's order, with `id` as the final tie-break (S-ORD-4).
     const sorted = (values: ReadonlyArray<Stored>, sort: ListQuery["sort"]) =>
-      Arr.sortBy(
-        ...Arr.map(sort ?? [], (term) => {
+      Array.sortBy(
+        ...Array.map(sort ?? [], (term) => {
           const ascending = Order.mapInput(
             compareValues,
             (value: Stored) => value.attributes?.[term.field],
@@ -2402,7 +2418,7 @@ export const memory = <Res extends Definition, E>(
         const before = Option.getOrUndefined(resolved.before);
         const indexOf = (id: string) =>
           Option.getOrElse(
-            Arr.findFirstIndex(values, (value) => value.id === id),
+            Array.findFirstIndex(values, (value) => value.id === id),
             () => -1,
           );
         let start = 0;
@@ -2426,15 +2442,18 @@ export const memory = <Res extends Definition, E>(
         return Effect.succeed({
           items,
           served: {
-            first: Option.map(Arr.head(items), (item) => item.id),
-            last: Option.map(Arr.last(items), (item) => item.id),
+            first: Option.map(Array.head(items), (item) => item.id),
+            last: Option.map(Array.last(items), (item) => item.id),
             hasPrev: Option.some(start > 0),
             hasNext: Option.some(end < values.length),
             total: values.length,
           },
         });
       }
-      if (P.isUndefined(resolved) && Arr.some(R.values(query.page ?? {}), P.isString)) {
+      if (
+        Predicate.isUndefined(resolved) &&
+        Array.some(Record.values(query.page ?? {}), Predicate.isString)
+      ) {
         return unsupported("answers only numeric pages");
       }
       // One shared helper derives the window, so the two backends cannot
@@ -2458,7 +2477,7 @@ export const memory = <Res extends Definition, E>(
       find: read,
       findMany: (ids) =>
         Effect.map(Ref.get(store), (values) =>
-          Arr.filter(values, (value) => Arr.contains(ids, value.id)),
+          Array.filter(values, (value) => Array.contains(ids, value.id)),
         ),
       list: (query) =>
         Effect.flatMap(Ref.get(store), (values) =>
@@ -2481,15 +2500,15 @@ export const memory = <Res extends Definition, E>(
             Effect.flatMap(Ref.get(store), (values) => {
               // A create with an id the store already holds is a conflict,
               // never an overwrite (JSON:API 1.1: 409).
-              if (Arr.some(values, (value) => value.id === id)) {
+              if (Array.some(values, (value) => value.id === id)) {
                 return Effect.fail(options.conflict(id));
               }
               const stored: Stored = {
                 type: resource.type,
                 id,
-                attributes: R.filter(data.attributes ?? {}, P.isNotUndefined),
-                relationships: R.getSomes(
-                  R.map(resource.relationships, (descriptor, name) =>
+                attributes: Record.filter(data.attributes ?? {}, Predicate.isNotUndefined),
+                relationships: Record.getSomes(
+                  Record.map(resource.relationships, (descriptor, name) =>
                     Option.orElse(Option.fromUndefinedOr(data.relationships?.[name]), () =>
                       defaultRelationship(resource.type, id, name, descriptor),
                     ),
@@ -2517,13 +2536,13 @@ export const memory = <Res extends Definition, E>(
                 ...current.success,
                 attributes: {
                   ...current.success.attributes,
-                  ...R.filter(data.attributes ?? {}, P.isNotUndefined),
+                  ...Record.filter(data.attributes ?? {}, Predicate.isNotUndefined),
                 },
                 relationships: { ...current.success.relationships, ...data.relationships },
               };
               return [
                 Result.succeed(updated),
-                Arr.map(values, (value) => (value.id === id ? updated : value)),
+                Array.map(values, (value) => (value.id === id ? updated : value)),
               ] as const;
             },
           ),
@@ -2545,7 +2564,7 @@ export const memory = <Res extends Definition, E>(
               }
               return [
                 Result.succeed(undefined),
-                Arr.filter(values, (value) => value.id !== id),
+                Array.filter(values, (value) => value.id !== id),
               ] as const;
             },
           ),
@@ -2554,9 +2573,9 @@ export const memory = <Res extends Definition, E>(
       related: () => Effect.succeed({ items: [], total: 0 }),
       count: (ids, name) =>
         Effect.map(Ref.get(store), (values) =>
-          R.fromEntries(
-            Arr.map(
-              Arr.filter(values, (value) => Arr.contains(ids, value.id)),
+          Record.fromEntries(
+            Array.map(
+              Array.filter(values, (value) => Array.contains(ids, value.id)),
               (value) => [value.id, identifiersOf(linkageOf(value, name)).length] as const,
             ),
           ),
@@ -2567,7 +2586,7 @@ export const memory = <Res extends Definition, E>(
           setLinkage(
             id,
             name,
-            Arr.unionWith(identifiersOf(linkageOf(value, name)), data, (left, right) =>
+            Array.unionWith(identifiersOf(linkageOf(value, name)), data, (left, right) =>
               sameIdentifier(left)(right),
             ),
           ),
@@ -2577,9 +2596,9 @@ export const memory = <Res extends Definition, E>(
           setLinkage(
             id,
             name,
-            Arr.filter(
+            Array.filter(
               identifiersOf(linkageOf(value, name)),
-              (linked) => !Arr.some(data, sameIdentifier(linked)),
+              (linked) => !Array.some(data, sameIdentifier(linked)),
             ),
           ),
         ),
@@ -2732,9 +2751,9 @@ const unknownLid = (index: number, lid: string) =>
 class DuplicateLid extends ApiError.make<DuplicateLid>()("DuplicateLid", {
   status: 400,
   fields: { index: Schema.Int, lid: Schema.String },
-  detail: (e) =>
-    `Operation ${e.index} creates a resource with lid "${e.lid}", which an earlier operation in the request already created for this type`,
-  source: (e) => ({ pointer: `${Atomic.operationPointer(e.index)}/data/lid` }),
+  detail: (entry) =>
+    `Operation ${entry.index} creates a resource with lid "${entry.lid}", which an earlier operation in the request already created for this type`,
+  source: (entry) => ({ pointer: `${Atomic.operationPointer(entry.index)}/data/lid` }),
 }) {}
 
 // The operations run in the application's transaction, or as they are.
@@ -2751,7 +2770,7 @@ function transactional<TE, TR>(
 }
 
 // The written resources' services, by type.
-type Services<E, R> = R.ReadonlyRecord<string, Partial<ErasedService<E, R>>>;
+type Services<E, R> = Record.ReadonlyRecord<string, Partial<ErasedService<E, R>>>;
 
 // What an operation fails with beyond its service's own failures. A `fields`
 // policy's 403 is among them: the service wrapper builds it with the REST
@@ -2781,10 +2800,10 @@ const operationsHandler = <E, R>(
   targets: Handlers.IncludeTargets<E, R>,
   options: OperationsLayerOptions<Handlers.IncludeTargets<E, R>, E, E, R>,
 ) => {
-  const noContent = Arr.some(Array.from(endpoint.success), (schema) =>
+  const noContent = Array.some(globalThis.Array.from(endpoint.success), (schema) =>
     HttpApiSchema.isNoContent(schema.ast),
   );
-  const onlyNoContent = Arr.every(Array.from(endpoint.success), (schema) =>
+  const onlyNoContent = Array.every(globalThis.Array.from(endpoint.success), (schema) =>
     HttpApiSchema.isNoContent(schema.ast),
   );
   const missing = (index: number, member: string, type: string) =>
@@ -2824,7 +2843,7 @@ const operationsHandler = <E, R>(
       index: number,
       data?: ErasedLinkage,
     ): Effect.Effect<Handlers.LinkageValue, ApiError.BadRequest> =>
-      P.isNullish(data)
+      Predicate.isNullish(data)
         ? Effect.succeed(null)
         : "type" in data
           ? identifierOf(index, data)
@@ -2835,7 +2854,7 @@ const operationsHandler = <E, R>(
         onSome: (relationships) =>
           Effect.map(
             Effect.forEach(
-              R.toEntries(relationships),
+              Record.toEntries(relationships),
               ([key, value]) =>
                 Effect.map(
                   linkageOf(index, value.data),
@@ -2843,14 +2862,16 @@ const operationsHandler = <E, R>(
                 ),
               { concurrency: 1 },
             ),
-            (entries) => ({ relationships: R.fromEntries(entries) }),
+            (entries) => ({ relationships: Record.fromEntries(entries) }),
           ),
       });
     const check = (pointed: ReadonlyArray<Pointed>): Effect.Effect<void, E, R> =>
       missingChecked(targets, Option.fromUndefinedOr(options.missingTarget), pointed);
     const call = <K extends keyof ErasedService<E, R>>(type: string, key: K) =>
       Option.match(
-        Option.flatMap(R.get(services, type), (service) => Option.fromUndefinedOr(service[key])),
+        Option.flatMap(Record.get(services, type), (service) =>
+          Option.fromUndefinedOr(service[key]),
+        ),
         {
           onNone: () => Option.none<NonNullable<ErasedService<E, R>[K]>>(),
           onSome: (member: NonNullable<ErasedService<E, R>[K]>) => Option.some(member),
@@ -2886,6 +2907,7 @@ const operationsHandler = <E, R>(
                   yield* check(pointedLinkage(linkage, `${Atomic.operationPointer(index)}/data`));
                 }
                 yield* run(member, id, linkage);
+
                 return Atomic.emptyResult;
               }),
           });
@@ -2937,6 +2959,7 @@ const operationsHandler = <E, R>(
               const resolved: WriteData = { ...rest, ...(yield* relationshipsOf(index, data)) };
               yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
               const value = yield* create(resolved);
+
               if (lid !== undefined) assignLid(data.type, lid, value.id);
               return { data: value };
             }),
@@ -2949,6 +2972,7 @@ const operationsHandler = <E, R>(
             const id = yield* idOf(index, ref ?? data);
             const resolved: WriteData = { ...rest, id, ...(yield* relationshipsOf(index, data)) };
             yield* check(payloadIdentifiers(resolved, `${Atomic.operationPointer(index)}/data`));
+
             return { data: yield* update(id, resolved) };
           }),
       });
@@ -2968,7 +2992,7 @@ const operationsHandler = <E, R>(
       { concurrency: 1 },
     );
     return Effect.map(transactional(options.transaction)(run), (entries) =>
-      onlyNoContent || (noContent && Arr.every(entries, (entry) => entry.data === undefined))
+      onlyNoContent || (noContent && Array.every(entries, (entry) => entry.data === undefined))
         ? undefined
         : Atomic.results(entries),
     );
@@ -3100,7 +3124,7 @@ export function operationsLayer<E, R, LE>(
         (entry) => Effect.map(entry.service, (service) => [entry.resource.type, service] as const),
         { concurrency: 1 },
       ),
-      (resolved) => servedOperations(api, group, R.fromEntries(resolved), options ?? {}),
+      (resolved) => servedOperations(api, group, Record.fromEntries(resolved), options ?? {}),
     ),
   );
 }
@@ -3113,9 +3137,9 @@ const servedOperations = <E, R>(
   options: OperationsLayerOptions<Handlers.IncludeTargets<E, R>, E, E, R>,
 ) => {
   const targets: Handlers.IncludeTargets<E, R> = {
-    ...R.fromEntries(
-      Arr.filterMap(R.toEntries(services), ([type, service]) =>
-        P.isUndefined(service.find)
+    ...Record.fromEntries(
+      Array.filterMap(Record.toEntries(services), ([type, service]) =>
+        Predicate.isUndefined(service.find)
           ? Result.failVoid
           : Result.succeed([
               type,
@@ -3128,14 +3152,14 @@ const servedOperations = <E, R>(
     ),
     ...options.include,
   };
-  const endpoints = R.values(
+  const endpoints = Record.values(
     Option.getOrElse(
-      Option.map(R.get(api.groups, group), (found) => found.endpoints),
+      Option.map(Record.get(api.groups, group), (found) => found.endpoints),
       () => ({}),
     ),
   );
-  const all: Routes<E | OperationFailure, R> = R.fromEntries(
-    Arr.map(endpoints, (endpoint) => [
+  const all: Routes<E | OperationFailure, R> = Record.fromEntries(
+    Array.map(endpoints, (endpoint) => [
       endpoint.identifier,
       // The router hands the handler the request its endpoint decoded.
       operationsHandler(endpoint, services, targets, options),

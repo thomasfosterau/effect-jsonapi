@@ -7,10 +7,10 @@
  * and `list` through stand-in targets, and the §7.4 related handler.
  */
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -19,7 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
 import type * as Assemble from "./Assemble.js";
@@ -73,7 +73,7 @@ const { listQuery: peopleListQuery } = Group.flat({
 });
 
 const PLACE = "10000000-0000-4000-8000-000000000001";
-const ids = (n: number) => `40000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ids = (count: number) => `40000000-0000-4000-8000-${String(count).padStart(12, "0")}`;
 
 interface PersonLike extends Assemble.ResourceLike {
   readonly type: "people";
@@ -112,7 +112,9 @@ type UpdateInput = typeof UpdateInput.Type;
 
 /** A stub op set over an in-memory store, counting every call. */
 const makeOps = (seed: ReadonlyArray<PersonLike>) => {
-  const store = MutableHashMap.fromIterable(seed.map((p) => [p.id, p] as const));
+  const store = MutableHashMap.fromIterable(
+    seed.map((personLike) => [personLike.id, personLike] as const),
+  );
   const calls = { list: 0, get: 0, create: 0, update: 0, delete: 0 };
   const ops: ResourceHandlers.Ops<
     ListInput,
@@ -127,8 +129,8 @@ const makeOps = (seed: ReadonlyArray<PersonLike>) => {
     list: (input) =>
       Effect.sync(() => {
         calls.list += 1;
-        const all = Arr.fromIterable(MutableHashMap.values(store)).filter(
-          (p) => input.q === undefined || p.attributes.name.toLowerCase().includes(input.q),
+        const all = Array.fromIterable(MutableHashMap.values(store)).filter(
+          (value) => input.q === undefined || value.attributes.name.toLowerCase().includes(input.q),
         );
         const offset = input.offset ?? 0;
         const limit = input.limit ?? all.length;
@@ -145,6 +147,7 @@ const makeOps = (seed: ReadonlyArray<PersonLike>) => {
     create: (input) =>
       Effect.gen(function* () {
         yield* Transaction;
+
         calls.create += 1;
         const created = person(ids(MutableHashMap.size(store) + 1), input.name);
         MutableHashMap.set(store, created.id, created);
@@ -156,6 +159,7 @@ const makeOps = (seed: ReadonlyArray<PersonLike>) => {
         calls.update += 1;
         const current = Option.getOrUndefined(MutableHashMap.get(store, input.id));
         if (current === undefined) return yield* Effect.die("missing");
+
         MutableHashMap.set(store, input.id, {
           ...current,
           attributes: { name: input.name ?? current.attributes.name },
@@ -202,6 +206,7 @@ const makeCache = () => {
           : Option.getOrUndefined(MutableHashMap.get(store, id));
         if (hit !== undefined) return hit;
         const loaded = yield* load;
+
         MutableHashMap.set(store, id, loaded);
         return loaded;
       }),
@@ -249,6 +254,7 @@ const handlersFor = (
 const failure = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const exit = yield* Effect.exit(effect);
+
     if (Exit.isSuccess(exit)) return expect.fail("expected a failure");
     const error = Cause.findErrorOption(exit.cause);
     assert(Option.isSome(error), "expected a typed failure");
@@ -259,6 +265,7 @@ const failure = <A, E>(effect: Effect.Effect<A, E>) =>
 const success = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A> =>
   Effect.gen(function* () {
     const exit = yield* Effect.exit(effect);
+
     if (Exit.isFailure(exit)) return expect.fail(`expected a success: ${Cause.pretty(exit.cause)}`);
     return exit.value;
   });
@@ -835,7 +842,9 @@ describe("get", () => {
       const document = yield* handlers
         .get({ params: { id: ids(1) }, query: { include: ["birthPlace"] } })
         .pipe(as(Option.some(USER)));
-      expect(document.included?.map((r) => `${r.type}:${r.id}`)).toEqual([`places:${PLACE}`]);
+      expect(
+        document.included?.map((wireResource) => `${wireResource.type}:${wireResource.id}`),
+      ).toEqual([`places:${PLACE}`]);
       expect(targetCalls).toEqual([[PLACE]]);
       const error = yield* failure(
         handlers
@@ -865,7 +874,7 @@ describe("list", () => {
         .list({ query: { limit: 1, offset: 1 } })
         .pipe(as(Option.some(ADMIN)));
       expect(document.meta).toEqual({ totalCount: 3 });
-      expect(document.data.map((r) => r.attributes.name)).toEqual(["Beta"]);
+      expect(document.data.map((datum) => datum.attributes.name)).toEqual(["Beta"]);
       expect(document.links).toEqual({
         self: "https://example.test/people?page[offset]=1&page[limit]=1",
         first: "https://example.test/people?page[offset]=0&page[limit]=1",
@@ -892,7 +901,7 @@ describe("list", () => {
         .pipe(as(Option.some(USER)));
       // Three people share one birthplace: one loader call, one id, one member.
       expect(targetCalls).toEqual([[PLACE]]);
-      expect(document.included?.map((r) => r.id)).toEqual([PLACE]);
+      expect(document.included?.map((wireResource) => wireResource.id)).toEqual([PLACE]);
       expect(document.included?.[0]?.meta).toEqual({ canEdit: false, canDelete: false });
       const plain = yield* handlers.list({ query: {} }).pipe(as(Option.some(USER)));
       expect(plain).not.toHaveProperty("included");
@@ -907,7 +916,7 @@ describe("list", () => {
         .list({ query: { include: ["birthPlace"] } })
         .pipe(as(Option.some(ADMIN)));
       expect(document.data[0]?.meta).toEqual({ canEdit: true, canDelete: true });
-      expect(document.included?.map((r) => r.id)).toEqual([PLACE]);
+      expect(document.included?.map((wireResource) => wireResource.id)).toEqual([PLACE]);
       expect(document.included?.[0]).not.toHaveProperty("meta");
     }),
   );
@@ -928,7 +937,7 @@ describe("list", () => {
           LINK_NAMES,
           (name) => {
             const link = document.links[name];
-            return P.isString(link)
+            return Predicate.isString(link)
               ? Effect.succeed(link)
               : Effect.die(`the \`${name}\` link is missing`);
           },
@@ -939,11 +948,11 @@ describe("list", () => {
     it.effect("carries `?include=` and a `filter[…]` member into all five links", () =>
       Effect.gen(function* () {
         const included = yield* linksFor({ limit: 1, offset: 1, include: ["birthPlace"] });
-        Arr.forEach(included, (link) => {
+        Array.forEach(included, (link) => {
           expect(link).toContain("include=birthPlace");
         });
         const filtered = yield* linksFor({ limit: 1, offset: 1, q: "a" });
-        Arr.forEach(filtered, (link) => {
+        Array.forEach(filtered, (link) => {
           expect(link).toContain("filter[q]=a");
         });
       }),
@@ -979,7 +988,7 @@ describe("readOnly", () => {
         listQuery: peopleListQuery,
         linkBase: Effect.succeed("https://example.test"),
       });
-      expect(Arr.sort(R.keys(handlers), Order.String)).toEqual(["get", "list"]);
+      expect(Array.sort(Record.keys(handlers), Order.String)).toEqual(["get", "list"]);
       const document = yield* handlers.get({ params: { id: ids(1) } });
       expect(document.data.id).toBe(ids(1));
       expect(document.data).not.toHaveProperty("meta");

@@ -16,7 +16,7 @@
  * @internal
  */
 import * as Match from "effect/Match";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as Filter from "../../Filter.js";
 import { compareCodePoints } from "../filter.js";
@@ -109,7 +109,10 @@ export class DomainMismatch extends Schema.TaggedError<
 }) {}
 
 /** F-ORD-1: a JSON string, number or boolean. */
-export const isJson: P.Refinement<unknown, Json> = P.or(P.or(P.isString, P.isNumber), P.isBoolean);
+export const isJson: Predicate.Refinement<unknown, Json> = Predicate.or(
+  Predicate.or(Predicate.isString, Predicate.isNumber),
+  Predicate.isBoolean,
+);
 
 /**
  * §6.2 F-ORD-1 / F-ORD-2: the order of a value against a literal, in the
@@ -120,10 +123,12 @@ export const isJson: P.Refinement<unknown, Json> = P.or(P.or(P.isString, P.isNum
  * @internal
  */
 export const compare = (value: Json, literal: Json): number => {
-  if (P.isNumber(value) && P.isNumber(literal))
+  if (Predicate.isNumber(value) && Predicate.isNumber(literal))
     return value < literal ? -1 : value > literal ? 1 : 0;
-  if (P.isBoolean(value) && P.isBoolean(literal)) return Number(value) - Number(literal);
-  if (P.isString(value) && P.isString(literal)) return compareCodePoints(value, literal);
+  if (Predicate.isBoolean(value) && Predicate.isBoolean(literal))
+    return Number(value) - Number(literal);
+  if (Predicate.isString(value) && Predicate.isString(literal))
+    return compareCodePoints(value, literal);
   throw new DomainMismatch({ value, literal });
 };
 
@@ -171,7 +176,7 @@ const MATCHES = {
 const textMatch = (op: Filter.TextOperator, row: Row, field: string, fragment: string): Truth => {
   const value = row[field];
   if (value === undefined || value === NULL) return "UNKNOWN";
-  if (!P.isString(value)) throw new DomainMismatch({ value, literal: fragment });
+  if (!Predicate.isString(value)) throw new DomainMismatch({ value, literal: fragment });
   return truth(MATCHES[op](value, fragment));
 };
 

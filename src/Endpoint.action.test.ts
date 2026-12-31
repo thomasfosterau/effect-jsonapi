@@ -21,7 +21,7 @@ class AlreadyPublished extends ApiError.make<AlreadyPublished>()("AlreadyPublish
   code: "already_published",
   title: "Already published",
   fields: { id: Schema.String },
-  detail: (e) => `Article ${e.id} is already published`,
+  detail: (entry) => `Article ${entry.id} is already published`,
 }) {}
 
 const ImportPayload = Schema.Struct({ urls: Schema.Array(Schema.String) });

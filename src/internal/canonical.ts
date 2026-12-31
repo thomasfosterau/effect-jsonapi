@@ -6,9 +6,9 @@
  *
  * @internal
  */
-import * as R from "effect/Record";
-import * as P from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as SchemaAST from "effect/SchemaAST";
 import { compareCodePoints, isFilterKey, keySegments, orderOf } from "./filter.js";
@@ -34,7 +34,7 @@ const rank = (key: string): 0 | 1 | 2 | 3 | 4 | 5 =>
             ? 4
             : 5;
 
-const byKey = (a: Pair, b: Pair): number => compareCodePoints(a[0], b[0]);
+const byKey = (left: Pair, right: Pair): number => compareCodePoints(left[0], right[0]);
 
 // Whether a `filter[...]` key is in the grammar's group form (three bracket
 // segments): `filter[g0][group][conjunction]`, `filter[c0][condition][path]`.
@@ -66,7 +66,7 @@ export type FlatValue = Option.Option<unknown>;
  *
  * @internal
  */
-export type FlatQuery = R.ReadonlyRecord<string, unknown>;
+export type FlatQuery = Record.ReadonlyRecord<string, unknown>;
 
 // The pairs of one encoded key: a scalar is one pair; an array is one pair
 // per item — the repeated-key spelling `UrlParams.toRecord` decodes back to
@@ -77,9 +77,9 @@ export type FlatQuery = R.ReadonlyRecord<string, unknown>;
 const pairsOf = (key: string, member: FlatValue): ReadonlyArray<Pair> => {
   if (Option.isNone(member) || member.value === null) return [];
   const value = member.value;
-  if (P.isString(value)) return [[key, value]];
-  if (P.isNumber(value) || P.isBoolean(value)) return [[key, String(value)]];
-  if (Array.isArray(value)) {
+  if (Predicate.isString(value)) return [[key, value]];
+  if (Predicate.isNumber(value) || Predicate.isBoolean(value)) return [[key, String(value)]];
+  if (globalThis.Array.isArray(value)) {
     return key === "include"
       ? [[key, value.map(String).join(",")]]
       : value.map((item) => [key, String(item)]);
@@ -120,7 +120,7 @@ export const orderPairs = (
     [],
     [],
   ];
-  Arr.forEach(R.toEntries(flat), ([key, value]) => {
+  Array.forEach(Record.toEntries(flat), ([key, value]) => {
     families[rank(key)].push(...pairsOf(key, Option.fromUndefinedOr(value)));
   });
   const [include, fields, filter, sort, page, other] = families;
@@ -131,14 +131,14 @@ export const orderPairs = (
   };
   return [
     ...include,
-    ...Arr.sort(fields, keyOrder),
-    ...(filter.some(([key]) => isGroupFormKey(key)) ? filter : Arr.sort(filter, keyOrder)),
+    ...Array.sort(fields, keyOrder),
+    ...(filter.some(([key]) => isGroupFormKey(key)) ? filter : Array.sort(filter, keyOrder)),
     ...sort,
-    ...Arr.sort(
+    ...Array.sort(
       page,
-      orderOf<Pair>((a, b) => position(a[0]) - position(b[0]) || byKey(a, b)),
+      orderOf<Pair>((left, right) => position(left[0]) - position(right[0]) || byKey(left, right)),
     ),
-    ...Arr.sort(other, keyOrder),
+    ...Array.sort(other, keyOrder),
   ];
 };
 
@@ -153,7 +153,10 @@ const encodeKey = (key: string): string =>
  * `&`.
  */
 export const serialise = (pairs: Iterable<Pair>): string =>
-  Array.from(pairs, ([key, value]) => `${encodeKey(key)}=${encodeURIComponent(value)}`).join("&");
+  globalThis.Array.from(
+    pairs,
+    ([key, value]) => `${encodeKey(key)}=${encodeURIComponent(value)}`,
+  ).join("&");
 
 /**
  * Slots a page cursor's pairs into an already canonically ordered pair list:
@@ -166,10 +169,10 @@ export const withPagePairs = (
 ): ReadonlyArray<Pair> => {
   const before: Array<Pair> = [];
   const after: Array<Pair> = [];
-  Arr.forEach(query, (pair) => {
-    const r = rank(pair[0]);
-    if (r < 4) before.push(pair);
-    else if (r > 4) after.push(pair);
+  Array.forEach(query, (pair) => {
+    const rankValue = rank(pair[0]);
+    if (rankValue < 4) before.push(pair);
+    else if (rankValue > 4) after.push(pair);
   });
   return [...before, ...page, ...after];
 };

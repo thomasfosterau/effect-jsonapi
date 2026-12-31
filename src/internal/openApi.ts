@@ -5,11 +5,11 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
-import * as Eq from "effect/Equal";
+import * as Array from "effect/Array";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type * as SchemaAST from "effect/SchemaAST";
 import { OpenApi } from "effect/http-api";
 import type { HttpApiEndpoint } from "effect/http-api";
@@ -44,7 +44,7 @@ const listOf = (
 });
 
 // What each operator of the filter grammar asks of a field.
-const OPERATORS: R.ReadonlyRecord<string, string> = {
+const OPERATORS: Record.ReadonlyRecord<string, string> = {
   eq: "equals the value",
   ne: "doesn't equal the value",
   lt: "is less than the value",
@@ -60,7 +60,7 @@ const OPERATORS: R.ReadonlyRecord<string, string> = {
 };
 
 const condition = (field: string, operator: string): string =>
-  Option.match(R.get(OPERATORS, operator), {
+  Option.match(Record.get(OPERATORS, operator), {
     onNone: () => `Applies the \`${operator}\` operator to \`${field}\`.`,
     onSome: (test) => `Matches where \`${field}\` ${test}.`,
   });
@@ -81,9 +81,9 @@ const GROUP_FORM =
 // The filter grammar's parameters: `filter[field]` and `filter[field][op]`
 // for each condition a field admits, then the open-ended group form.
 const filterParameters = (
-  operators: R.ReadonlyRecord<string, ReadonlyArray<string>>,
+  operators: Record.ReadonlyRecord<string, ReadonlyArray<string>>,
 ): ReadonlyArray<Parameter> => [
-  ...Arr.flatMap(R.toEntries(operators), ([field, names]) => [
+  ...Array.flatMap(Record.toEntries(operators), ([field, names]) => [
     ...(names.includes("eq") || names.includes("in")
       ? [
           filterParameter(
@@ -149,7 +149,7 @@ const describedParameter = (
     return listed(
       Option.map(
         sortValues(query),
-        Arr.flatMap((field) => [field, `-${field}`]),
+        Array.flatMap((field) => [field, `-${field}`]),
       ),
       "The fields to sort by, most significant first. A `-` prefix sorts that field descending.",
     );
@@ -175,14 +175,14 @@ const describedParameter = (
 // for each of them.
 const distinctSchemas = <M extends OpenApi.OpenApiSpecMediaType>(media: M): M => {
   const { anyOf } = media.schema;
-  if (!Arr.isArray(anyOf)) return media;
-  const distinct = Arr.dedupeWith(anyOf, Eq.equals);
+  if (!Array.isArray(anyOf)) return media;
+  const distinct = Array.dedupeWith(anyOf, Equal.equals);
   return distinct.length === anyOf.length
     ? media
     : {
         ...media,
         schema:
-          distinct.length === 1 && P.isObject(distinct[0])
+          distinct.length === 1 && Predicate.isObject(distinct[0])
             ? { ...distinct[0] }
             : { ...media.schema, anyOf: distinct },
       };
@@ -198,12 +198,12 @@ function describeOperation(query: Option.Option<SchemaAST.AST>): (operation: nev
     parameters: Option.match(query, {
       onNone: () => operation.parameters,
       onSome: (ast) =>
-        Arr.flatMap(operation.parameters, (parameter) => describedParameter(parameter, ast)),
+        Array.flatMap(operation.parameters, (parameter) => describedParameter(parameter, ast)),
     }),
-    responses: R.map(operation.responses, (response) =>
+    responses: Record.map(operation.responses, (response) =>
       response.content === undefined
         ? response
-        : { ...response, content: R.map(response.content, distinctSchemas) },
+        : { ...response, content: Record.map(response.content, distinctSchemas) },
     ),
   });
 }

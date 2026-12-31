@@ -58,9 +58,9 @@
  */
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Schema from "effect/Schema";
 import {
   AnyMeta,
@@ -848,7 +848,7 @@ const countedMembers = (
             `${constructor}: a \`countable\` relationship's \`meta\` must be a \`Schema.Struct\`, which the count is added to`,
           );
         }
-        return R.has(declared.fields, countable)
+        return Record.has(declared.fields, countable)
           ? declared
           : Schema.Struct({ ...declared.fields, ...count });
       },
@@ -857,7 +857,7 @@ const countedMembers = (
 };
 
 const isStruct = (schema: Schema.Top): schema is Schema.Struct<Schema.Struct.Fields> =>
-  P.hasProperty(schema, "fields") && P.isObject(schema.fields);
+  Predicate.hasProperty(schema, "fields") && Predicate.isObject(schema.fields);
 
 // An empty key names no field: refused when the relationship is declared.
 // The checks that need the whole resource (an attribute or another to-one
@@ -1129,13 +1129,13 @@ export function paginated(
 ): BuiltDescriptor {
   const order = options?.order;
   if (order !== undefined) {
-    if (Arr.isReadonlyArrayEmpty(order)) {
+    if (Array.isReadonlyArrayEmpty(order)) {
       throw declarationError(
         "Relationship.paginated: `order` declares no terms; name at least one, or omit the option",
       );
     }
     const seen = MutableHashSet.empty<string>();
-    Arr.forEach(order, (term) => {
+    Array.forEach(order, (term) => {
       if (MutableHashSet.has(seen, term.field)) {
         throw declarationError(
           `Relationship.paginated: \`order\` names "${term.field}" more than once; each term must order by a distinct field`,
@@ -1500,7 +1500,9 @@ export const isToMany = (descriptor: Descriptor): descriptor is ToMany<Any> =>
  * @category accessors
  */
 export const countKey = (descriptor: Descriptor): Option.Option<string> =>
-  isToMany(descriptor) ? Option.liftPredicate(descriptor.countable, P.isString) : Option.none();
+  isToMany(descriptor)
+    ? Option.liftPredicate(descriptor.countable, Predicate.isString)
+    : Option.none();
 
 // ---------------------------------------------------------------------------
 // Wire schemas (derived from descriptors)
@@ -1782,8 +1784,10 @@ export function makeRelationshipSchemas<Rels extends Relationships>(
   rels: Rels,
 ): RelationshipSchemas<Rels>;
 // Erased over the relationship keys, which the overload maps.
-export function makeRelationshipSchemas(rels: Relationships): R.ReadonlyRecord<string, Schema.Top> {
-  return R.map(rels, (descriptor) => schemaFor(descriptor));
+export function makeRelationshipSchemas(
+  rels: Relationships,
+): Record.ReadonlyRecord<string, Schema.Top> {
+  return Record.map(rels, (descriptor) => schemaFor(descriptor));
 }
 
 /**
@@ -1819,7 +1823,9 @@ export function makeRelationshipFields<Rels extends Relationships>(
   rels: Rels,
 ): RelationshipFields<Rels>;
 // Erased over the relationship keys, which the overload maps.
-export function makeRelationshipFields(rels: Relationships): R.ReadonlyRecord<string, Schema.Top> {
+export function makeRelationshipFields(
+  rels: Relationships,
+): Record.ReadonlyRecord<string, Schema.Top> {
   return extendedFields(rels, {});
 }
 
@@ -1828,7 +1834,7 @@ const withMembers = (
   schema: Schema.Struct<Schema.Struct.Fields>,
   members: Schema.Struct.Fields,
 ): Schema.Top =>
-  R.isEmptyReadonlyRecord(members)
+  Record.isEmptyReadonlyRecord(members)
     ? schema
     : schema.mapFields((fields) => ({ ...fields, ...members }));
 
@@ -1841,8 +1847,8 @@ const withMembers = (
 export const extendedFields = (
   rels: Relationships,
   members: Schema.Struct.Fields,
-): R.ReadonlyRecord<string, Schema.Top> =>
-  R.map(rels, (descriptor) => {
+): Record.ReadonlyRecord<string, Schema.Top> =>
+  Record.map(rels, (descriptor) => {
     const schema = withMembers(relationshipObject(descriptor), members);
     return descriptor.linkage === "always" || descriptor.linkage === "never"
       ? schema

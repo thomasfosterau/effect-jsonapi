@@ -1,8 +1,8 @@
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -11,8 +11,8 @@ import * as Relationship from "./Relationship.js";
 import { attribute, filterable, make as Resource } from "./Resource.js";
 
 // `Filter.able` stamps a `Filter.Annotation` under `Filter.AnnotationId`.
-const isAnnotation = (u: unknown): u is Filter.Annotation =>
-  P.hasProperty(u, "operators") && Arr.isArray(u.operators);
+const isAnnotation = (input: unknown): input is Filter.Annotation =>
+  Predicate.hasProperty(input, "operators") && Array.isArray(input.operators);
 
 const at = (input: string | number): Date => DateTime.toDateUtc(DateTime.makeUnsafe(input));
 const now = (): Date => DateTime.toDateUtc(DateTime.nowUnsafe());
@@ -48,7 +48,7 @@ describe("Filter", () => {
   });
 
   it("guards operator names", () => {
-    Arr.forEach(Filter.operators, (operator) => {
+    Array.forEach(Filter.operators, (operator) => {
       expect(Filter.isOperator(operator)).toBe(true);
     });
     expect(Filter.isOperator("like")).toBe(false);
@@ -60,8 +60,8 @@ describe("Filter", () => {
   });
 
   it("spells the operators as typed constants", () => {
-    expect(R.keys(Filter.Op)).toEqual([...Filter.operators]);
-    Arr.forEach(Filter.operators, (operator) => {
+    expect(Record.keys(Filter.Op)).toEqual([...Filter.operators]);
+    Array.forEach(Filter.operators, (operator) => {
       expect(Filter.Op[operator]).toBe(operator);
     });
     expect(Object.isFrozen(Filter.Op)).toBe(true);
@@ -74,7 +74,7 @@ describe("Filter", () => {
   it("narrows to the relationship subset, itself a schema", () => {
     expect(Relationship.filterOperators).toEqual(["eq", "ne", "in", "nin", "isnull"]);
     expect(Relationship.FilterOperator.literals).toBe(Relationship.filterOperators);
-    Arr.forEach(Relationship.filterOperators, (operator) => {
+    Array.forEach(Relationship.filterOperators, (operator) => {
       expect(Filter.isOperator(operator)).toBe(true);
     });
     expect(Schema.is(Relationship.FilterOperator)("lt")).toBe(false);
@@ -105,10 +105,16 @@ describe("Filter", () => {
 
     it("declares the whole core with no argument or `true`", () => {
       expect(
-        Option.map(annotationOf(Schema.String.pipe(Filter.able())), (a) => a.operators),
+        Option.map(
+          annotationOf(Schema.String.pipe(Filter.able())),
+          (annotation) => annotation.operators,
+        ),
       ).toEqual(Option.some(Filter.coreOperators));
       expect(
-        Option.map(annotationOf(Schema.String.pipe(Filter.able(true))), (a) => a.operators),
+        Option.map(
+          annotationOf(Schema.String.pipe(Filter.able(true))),
+          (annotation) => annotation.operators,
+        ),
       ).toEqual(Option.some(Filter.coreOperators));
     });
 
@@ -142,15 +148,17 @@ describe("Filter", () => {
       const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
-          decode: SchemaGetter.transform((s: string) => {
-            const parts = s.split(":").map(Number);
+          decode: SchemaGetter.transform((text: string) => {
+            const parts = text.split(":").map(Number);
             return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
-          encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
+          encode: SchemaGetter.transform((part: typeof Point.Type) => `${part.x}:${part.y}`),
         }),
       );
       const point = Point.pipe(Filter.able(["eq"], { literal: PointFromString }));
-      expect(Option.exists(annotationOf(point), (a) => a.literal === PointFromString)).toBe(true);
+      expect(
+        Option.exists(annotationOf(point), (annotation) => annotation.literal === PointFromString),
+      ).toBe(true);
       expectTypeOf<(typeof point)[Filter.MarkerKey]>().toEqualTypeOf<
         Filter.Marker<"eq", { readonly x: number; readonly y: number }>
       >();
@@ -267,11 +275,11 @@ describe("Filter AST", () => {
         ),
       ).toEqual(Filter.and(Filter.isIn("age", [1, 3]), Filter.eq("status", "open")));
       // dates sort by their ISO encoding
-      const a = at("2026-01-01T00:00:00.000Z");
-      const b = at("2025-01-01T00:00:00.000Z");
-      expect(Filter.normalise(Filter.isIn("when", [a, b, a]), fields)).toEqual(
-        Filter.isIn("when", [b, a]),
-      );
+      const firstDate = at("2026-01-01T00:00:00.000Z");
+      const secondDate = at("2025-01-01T00:00:00.000Z");
+      expect(
+        Filter.normalise(Filter.isIn("when", [firstDate, secondDate, firstDate]), fields),
+      ).toEqual(Filter.isIn("when", [secondDate, firstDate]));
     });
 
     it("keeps the type of the tree", () => {

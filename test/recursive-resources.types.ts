@@ -307,6 +307,7 @@ const program = Effect.fn("program")(function* () {
     },
     included: [{ type: "comments", id: "9", attributes: { body: "nice" } }],
   });
+
   assertType<string>(decoded.data.attributes.title);
   const first = decoded.included?.[0];
   if (first !== undefined && first.type === "comments") {

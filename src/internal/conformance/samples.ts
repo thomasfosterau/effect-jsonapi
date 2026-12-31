@@ -10,11 +10,11 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type { Context, Discovered, ResolvedOptions } from "./core.js";
 import { jsonApiAccept } from "./core.js";
@@ -49,14 +49,14 @@ export const targets = (
   endpoints: ReadonlyArray<Discovered>,
   options: ResolvedOptions,
 ): ReadonlyArray<Omit<SampleRecord, "status">> =>
-  Arr.dedupeWith(
-    Arr.filterMap(endpoints, (endpoint) => {
+  Array.dedupeWith(
+    Array.filterMap(endpoints, (endpoint) => {
       const overridden = options.paths[`${endpoint.group}.${endpoint.name}`] !== undefined;
       if (endpoint.role !== "resource" || endpoint.params.length !== 1 || overridden)
         return Result.failVoid;
       return Result.fromOption(
         Option.flatMap(endpoint.segment, (type) =>
-          Option.map(R.get(options.ids, type), (id) => ({
+          Option.map(Record.get(options.ids, type), (id) => ({
             type,
             id,
             url: endpoint.path.replace(`:${endpoint.params[0]}`, encodeURIComponent(id)),
@@ -73,7 +73,8 @@ const plainRead = (probe: Parameters<Context["request"]>[0]): boolean =>
   (probe.method ?? "GET") === "GET" &&
   probe.body === undefined &&
   (probe.headers === undefined ||
-    (R.keys(probe.headers).length === 1 && probe.headers["accept"] === jsonApiAccept["accept"]));
+    (Record.keys(probe.headers).length === 1 &&
+      probe.headers["accept"] === jsonApiAccept["accept"]));
 
 /**
  * The run's sample ledger: the status the first plain read of each sample URL
@@ -125,7 +126,7 @@ export const recording =
  * @internal
  */
 export const snapshot = (ledger: Ledger): ReadonlyArray<SampleRecord> =>
-  Arr.filterMap(ledger.targets, (sample) =>
+  Array.filterMap(ledger.targets, (sample) =>
     Option.match(MutableHashMap.get(ledger.answered, sample.url), {
       onNone: () => Result.failVoid,
       onSome: (status) => Result.succeed({ ...sample, status }),

@@ -11,7 +11,7 @@
  * @since 0.15.0
  */
 import { dual } from "effect/Function";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiSchema } from "effect/http-api";
 import { reference } from "./internal/components.js";
@@ -72,7 +72,7 @@ export const asJsonApi: {
 } = dual(
   (args) => Schema.isSchema(args[0]),
   <S extends Schema.Top>(schema: S, status?: number | AsJsonApiOptions) => {
-    const code = P.isNumber(status) ? status : status?.status;
+    const code = Predicate.isNumber(status) ? status : status?.status;
     const body = reference(schema).pipe(HttpApiSchema.asJson({ contentType: MEDIA_TYPE }));
     return code === undefined ? body : body.pipe(HttpApiSchema.status(code));
   },

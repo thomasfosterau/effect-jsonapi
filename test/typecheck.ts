@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
 
@@ -30,15 +30,15 @@ const ERROR = /^(.+?)\((\d+),\d+\): error (TS\d+: .*)$/;
 
 // Each error with the lines that continue its message.
 const diagnostics = (output: string): ReadonlyArray<Diagnostic> =>
-  Arr.reduce(output.split("\n"), Arr.empty<Diagnostic>(), (found, line) =>
+  Array.reduce(output.split("\n"), Array.empty<Diagnostic>(), (found, line) =>
     Option.match(Option.fromNullOr(ERROR.exec(line)), {
       onSome: ([, file = "", at = "0", text = ""]) =>
-        Arr.append(found, { at: location(file, Number(at)), text: `${file}(${at}): ${text}` }),
+        Array.append(found, { at: location(file, Number(at)), text: `${file}(${at}): ${text}` }),
       onNone: () =>
-        Option.match(Arr.last(found), {
+        Option.match(Array.last(found), {
           onSome: (last) =>
             line.startsWith(" ")
-              ? Arr.append(Arr.dropRight(found, 1), { ...last, text: `${last.text}\n${line}` })
+              ? Array.append(Array.dropRight(found, 1), { ...last, text: `${last.text}\n${line}` })
               : found,
           onNone: () => found,
         }),
@@ -51,10 +51,10 @@ const isCode = (line: string) => line.trim() !== "" && !line.trim().startsWith("
 // The line each marker of `file` names: the first code line after it.
 const targets = (file: string): ReadonlyArray<string> => {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  return Arr.getSomes(
-    Arr.map(lines, (line, index) =>
+  return Array.getSomes(
+    Array.map(lines, (line, index) =>
       MARKER.test(line)
-        ? Option.map(Arr.findFirstIndex(Arr.drop(lines, index + 1), isCode), (offset) =>
+        ? Option.map(Array.findFirstIndex(Array.drop(lines, index + 1), isCode), (offset) =>
             location(file, index + offset + 2),
           )
         : Option.none(),
@@ -63,28 +63,28 @@ const targets = (file: string): ReadonlyArray<string> => {
 };
 
 const listed = tsc("--listFilesOnly");
-const files = Arr.filter(
+const files = Array.filter(
   listed.stdout.split("\n"),
   (file) => file.endsWith(".types.ts") && !file.includes("node_modules"),
 );
-const expected = HashSet.fromIterable(Arr.flatMap(files, targets));
+const expected = HashSet.fromIterable(Array.flatMap(files, targets));
 
 const run = tsc("--noEmit");
 const errors = diagnostics(`${run.stdout}${run.stderr}`);
-const failed = HashSet.fromIterable(Arr.map(errors, (error) => error.at));
+const failed = HashSet.fromIterable(Array.map(errors, (error) => error.at));
 
-const unexpected = Arr.filter(errors, (error) => !HashSet.has(expected, error.at));
-const accepted = Arr.filter(Arr.fromIterable(expected), (at) => !HashSet.has(failed, at));
+const unexpected = Array.filter(errors, (error) => !HashSet.has(expected, error.at));
+const accepted = Array.filter(Array.fromIterable(expected), (at) => !HashSet.has(failed, at));
 
 const report = (line: string) => process.stderr.write(`${line}\n`);
 
-Arr.forEach(unexpected, (error) => report(error.text));
-Arr.forEach(accepted, (at) => report(`${at}: a \`// rejects\` line compiled`));
+Array.forEach(unexpected, (error) => report(error.text));
+Array.forEach(accepted, (at) => report(`${at}: a \`// rejects\` line compiled`));
 
-if (run.status !== 0 && Arr.isReadonlyArrayEmpty(errors)) {
+if (run.status !== 0 && Array.isReadonlyArrayEmpty(errors)) {
   report(`${run.stdout}${run.stderr}`);
   process.exitCode = 1;
-} else if (Arr.isReadonlyArrayNonEmpty(unexpected) || Arr.isReadonlyArrayNonEmpty(accepted)) {
+} else if (Array.isReadonlyArrayNonEmpty(unexpected) || Array.isReadonlyArrayNonEmpty(accepted)) {
   process.exitCode = 1;
 } else {
   process.stdout.write(

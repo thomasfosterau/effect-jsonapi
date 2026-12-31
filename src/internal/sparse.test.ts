@@ -10,8 +10,8 @@
  * whose type it does not name stays strict, alone or as a family's member.
  */
 import { describe, expect, it } from "vite-plus/test";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpApi, OpenApi } from "effect/http-api";
 import * as Endpoint from "../Endpoint.js";
@@ -28,10 +28,10 @@ const Article = Resource.make("articles", {
 
 // Whether attribute `key` of a resource object struct is the schema `expected`.
 const attributeIs = (schema: Schema.Top, key: string, expected: Schema.Top): boolean =>
-  P.hasProperty(schema, "fields") &&
-  P.hasProperty(schema.fields, "attributes") &&
-  P.hasProperty(schema.fields.attributes, "fields") &&
-  P.hasProperty(schema.fields.attributes.fields, key) &&
+  Predicate.hasProperty(schema, "fields") &&
+  Predicate.hasProperty(schema.fields, "attributes") &&
+  Predicate.hasProperty(schema.fields.attributes, "fields") &&
+  Predicate.hasProperty(schema.fields.attributes.fields, key) &&
   schema.fields.attributes.fields[key] === expected;
 
 // The OpenAPI document of an api serving `Article` strict (`list`) and
@@ -63,7 +63,7 @@ describe("sparseResource", () => {
   it("is a component of its own, beside the strict one", () => {
     const { schemas } = openApi().components;
     expect(
-      R.keys(schemas)
+      Record.keys(schemas)
         .filter((name) => name.includes("Article"))
         .toSorted(),
     ).toEqual(["Article", "ArticleCollectionDocument", "SparseArticle", "SparseArticleDocument"]);

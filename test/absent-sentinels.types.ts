@@ -56,7 +56,7 @@ type PagedSearched = {
   readonly page?: { readonly offset?: number; readonly limit?: number };
   readonly filter?: { readonly q?: string };
 };
-const q = Schema.optionalKey(Schema.String);
+const optionalKeyResult = Schema.optionalKey(Schema.String);
 
 // ---------------------------------------------------------------------------
 // Endpoint.list — `page` / `filter`
@@ -65,7 +65,10 @@ const q = Schema.optionalKey(Schema.String);
 const bareList = Endpoint.list(Article);
 export const bareListQuery: Types.Equals<QueryKeys<typeof bareList>, never> = true;
 
-const pagedList = Endpoint.list(Article, { page: Query.Page.Offset, filter: { q } });
+const pagedList = Endpoint.list(Article, {
+  page: Query.Page.Offset,
+  filter: { q: optionalKeyResult },
+});
 export const pagedListQuery: Types.Equals<QueryOf<typeof pagedList>, PagedSearched> = true;
 
 // `filter: true` is the grammar, and `never` is not mistaken for it.
@@ -87,7 +90,7 @@ const pagedCollection = Endpoint.collection([Article, Comment], {
   name: "feed",
   path: "/feed",
   page: Query.Page.Offset,
-  filter: { q },
+  filter: { q: optionalKeyResult },
 });
 export const pagedCollectionQuery: Types.Equals<
   QueryOf<typeof pagedCollection>,
@@ -98,7 +101,7 @@ const bareRelated = Endpoint.related(Article, "comments");
 export const bareRelatedQuery: Types.Equals<QueryKeys<typeof bareRelated>, never> = true;
 const pagedRelated = Endpoint.related(Article, "comments", {
   page: Query.Page.Offset,
-  filter: { q },
+  filter: { q: optionalKeyResult },
 });
 export const pagedRelatedQuery: Types.Equals<QueryOf<typeof pagedRelated>, PagedSearched> = true;
 
@@ -130,7 +133,10 @@ export const generatedLinkageQuery: Types.Equals<
   never
 > = true;
 
-const pagedArticles = Group.resource(Article, { page: Query.Page.Offset, filter: { q } });
+const pagedArticles = Group.resource(Article, {
+  page: Query.Page.Offset,
+  filter: { q: optionalKeyResult },
+});
 type PagedGenerated = (typeof pagedArticles)["endpoints"];
 export const pagedGeneratedList: Types.Equals<
   QueryKeys<PagedGenerated["list"]>,
@@ -212,7 +218,7 @@ export type UndefinedPage = Endpoint.ResourceEndpoints<
 // Group.flat / flatReadOnly — `include`
 // ---------------------------------------------------------------------------
 
-const ListArticles = FlatQuery.listInput({ maxLimit: 10 }, { q });
+const ListArticles = FlatQuery.listInput({ maxLimit: 10 }, { q: optionalKeyResult });
 type IncludedOf<E> = HttpApiEndpoint.Success<E>["Type"] extends {
   readonly included?: ReadonlyArray<infer M>;
 }

@@ -9,13 +9,13 @@ import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpApiTest, OpenApi } from "effect/http-api";
 import { Client, Filter, Query, Registry } from "@thomasfosterau/effect-jsonapi";
@@ -116,6 +116,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               query: {},
             });
             const list = yield* client.repositories.list({ query: {} });
+
             return { list, one };
           }),
         );
@@ -137,6 +138,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               query: { include: [] },
             });
             const list = yield* client.repositories.list({ query: { include: [] } });
+
             return { list, one };
           }),
         );
@@ -157,7 +159,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
 
-        const types = Arr.sort(
+        const types = Array.sort(
           document.included?.map((resource) => resource.type) ?? [],
           Order.String,
         );
@@ -284,7 +286,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
 
-        const names = Arr.sort(
+        const names = Array.sort(
           document.data.map((repository) => repository.attributes.name),
           Order.String,
         );
@@ -312,7 +314,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           bugIssue.attributes.title,
         ]);
         // the closed attribute set decodes to its literal type
-        Arr.forEach(document.data, (issue) => {
+        Array.forEach(document.data, (issue) => {
           expectTypeOf(issue.attributes.state).toEqualTypeOf<"open" | "closed">();
           expect(issue.attributes.state).toBe("open");
         });
@@ -328,6 +330,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               Effect.gen(function* () {
                 const client = yield* buildClient;
                 const document = yield* client.issues.list({ query: { filter } });
+
                 return document.data.map((issue) => issue.id);
               }),
             );
@@ -388,7 +391,7 @@ layer(Provided, { buildPerTest: true })((it) => {
   describe("github example: pagination links carry the request's query", () => {
     // A link's query string as the flat record the endpoint's query schema decodes.
     const searchOf = (link: string): Record<string, string> =>
-      R.fromEntries(new URL(link, "https://example.test").searchParams);
+      Record.fromEntries(new URL(link, "https://example.test").searchParams);
 
     it.effect(
       "`next` on GET /issues keeps `sort`, `filter` and `include`, and continues the order",
@@ -406,9 +409,10 @@ layer(Provided, { buildPerTest: true })((it) => {
                 },
               });
               const next = first.links?.next;
-              assert(P.isString(next));
+              assert(Predicate.isString(next));
               const query = yield* Schema.decodeEffect(IssuesQuery)(searchOf(next));
               const second = yield* client.issues.list({ query });
+
               return [first, second] as const;
             }),
           );
@@ -453,7 +457,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           "/search?include=owner&fields[repositories]=name&filter[q]=o&page[offset]=1&page[limit]=1",
         );
         const next = document.links?.next;
-        assert(P.isString(next));
+        assert(Predicate.isString(next));
         expect(yield* Schema.decodeEffect(SearchQuery)(searchOf(next))).toEqual({
           include: ["owner"],
           fields: { repositories: ["name"] },
@@ -639,6 +643,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               }),
             );
             const after = (yield* list).meta?.total;
+
             return { before, exit, after };
           }),
         );
@@ -670,6 +675,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               }),
             );
             const after = yield* client.issues.get({ params: { id: bugIssue.id }, query: {} });
+
             return {
               exit,
               labels: after.data?.relationships?.labels?.data,
@@ -796,11 +802,11 @@ layer(Provided, { buildPerTest: true })((it) => {
 
         // Three comments by two distinct users → two deduplicated includes
         expect(document.data).toHaveLength(3);
-        const authors = Arr.sort(
+        const authors = Array.sort(
           document.included?.map((resource) => resource.id) ?? [],
           Order.String,
         );
-        expect(authors).toEqual(Arr.sort([octocat.id, defunkt.id], Order.String));
+        expect(authors).toEqual(Array.sort([octocat.id, defunkt.id], Order.String));
       }),
     );
 
@@ -852,6 +858,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             });
             // The issue reflects the assignment
             const issue = yield* client.issues.get({ params: { id: bugIssue.id }, query: {} });
+
             expect(issue.data?.relationships?.assignee?.data?.id).toBe(hubot.id);
             return linkage;
           }),
@@ -973,11 +980,11 @@ layer(Provided, { buildPerTest: true })((it) => {
             payload: { data: [Label.ref(enhancementLabel.id)] },
           });
           expect(
-            Arr.sort(
+            Array.sort(
               added.data.map((identifier) => identifier.id),
               Order.String,
             ),
-          ).toEqual(Arr.sort([bugLabel.id, enhancementLabel.id], Order.String));
+          ).toEqual(Array.sort([bugLabel.id, enhancementLabel.id], Order.String));
 
           // Adding an already-present label is a no-op (spec: MUST NOT add it again)
           const addedTwice = yield* client.issues.addLabelsRelationship({
@@ -1044,15 +1051,15 @@ layer(Provided, { buildPerTest: true })((it) => {
             }),
           );
 
-          const types = Arr.sort(
-            Arr.dedupe(document.data.map((result) => result.type)),
+          const types = Array.sort(
+            Array.dedupe(document.data.map((result) => result.type)),
             Order.String,
           );
           expect(types).toEqual(["issues", "repositories", "users"]);
 
           // the union is discriminated by the `type` tag; the endpoint declares
           // `fields`, so a client reads each attribute as optional
-          Arr.forEach(document.data, (result) => {
+          Array.forEach(document.data, (result) => {
             if (result.type === "repositories") {
               expectTypeOf<Pick<typeof result.attributes, "stargazerCount">>().toEqualTypeOf<{
                 readonly stargazerCount?: number;

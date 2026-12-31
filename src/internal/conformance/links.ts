@@ -28,14 +28,14 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import {
@@ -216,7 +216,7 @@ interface Found {
 const NO_IDENTITY = "a string `type` and `id`";
 
 const memberOf = (resource: JsonObject): Option.Option<Member> =>
-  P.isString(resource["type"]) && P.isString(resource["id"])
+  Predicate.isString(resource["type"]) && Predicate.isString(resource["id"])
     ? Option.map(identity(resource), (key) => ({
         key,
         label: quote(resourceLabel(resource)),
@@ -225,7 +225,7 @@ const memberOf = (resource: JsonObject): Option.Option<Member> =>
 
 /** The identity of each item of a JSON array, or how many items lack one. */
 const membersOf = (items: Schema.JsonArray): Result.Result<ReadonlyArray<Member>, number> => {
-  const members = Arr.filterMap(items, (item) =>
+  const members = Array.filterMap(items, (item) =>
     isJsonObject(item)
       ? Result.fromOption(memberOf(item), () => undefined)
       : Result.fail(undefined),
@@ -262,7 +262,7 @@ const claimOf = (relationship: JsonObject): Claim => {
 
 /** A document's resource objects, each named and with where it sits. */
 const carriersIn = (body: Body) =>
-  Arr.map(resourcesOf(body), ({ pointer, resource }) => ({
+  Array.map(resourcesOf(body), ({ pointer, resource }) => ({
     pointer,
     resource,
     label: quote(resourceLabel(resource)),
@@ -270,7 +270,7 @@ const carriersIn = (body: Body) =>
 
 /** Every resource object's `self` link in a document. */
 const selfLinks = (from: Target, body: Body): ReadonlyArray<Found> =>
-  Arr.map(carriersIn(body), ({ pointer, resource, label }) => ({
+  Array.map(carriersIn(body), ({ pointer, resource, label }) => ({
     where: `the \`self\` link of ${label} (in ${from.url}, at ${pointer})`,
     of: label,
     name: "self" as const,
@@ -296,9 +296,9 @@ const relationshipLinks =
     claim: (relationship: JsonObject, from: Target, ctx: Context) => Option.Option<Claim>,
   ) =>
   (from: Target, body: Body, ctx: Context): ReadonlyArray<Found> =>
-    Arr.flatMap(carriersIn(body), ({ pointer, resource, label }) => {
+    Array.flatMap(carriersIn(body), ({ pointer, resource, label }) => {
       const relationships = objectIn(resource["relationships"]);
-      return Arr.filterMap(R.keys(relationships), (key) => {
+      return Array.filterMap(Record.keys(relationships), (key) => {
         const relationship = relationships[key];
         if (!isJsonObject(relationship)) return Result.fail(undefined);
         const of = `${label}'s \`${quote(key)}\``;
@@ -456,7 +456,7 @@ const documentClaim = (document: JsonObject): Claim => {
 const topLevelSelfLinks =
   (matching: boolean) =>
   (from: Target, body: Body): ReadonlyArray<Found> =>
-    Arr.map(Option.toArray(documentOf(body)), (document) => ({
+    Array.map(Option.toArray(documentOf(body)), (document) => ({
       where: `the top-level \`self\` link of ${from.url}`,
       of: from.url,
       name: "self",
@@ -507,7 +507,7 @@ const dataOf = (observation: Observation): Option.Option<Schema.Json> =>
  * left to the rules that compare identities.
  */
 const isResourceObject = (value: Schema.Json): boolean =>
-  isJsonObject(value) && P.isString(value["type"]);
+  isJsonObject(value) && Predicate.isString(value["type"]);
 
 /** `true` when an answer's primary data is resource data: a resource object, an array of them, or `null`. */
 const isResourceData = (observation: Observation): boolean =>
@@ -547,14 +547,14 @@ const ignoredMember = (key: string): boolean => key.startsWith("@") || EXTENSION
  */
 const notAnIdentifier = (value: Schema.Json): Option.Option<string> => {
   if (!isJsonObject(value)) return Option.some(`is ${quote(value)}, not an object`);
-  if (!P.isString(value["type"])) return Option.some("has no string `type`");
-  if (!P.isString(value["id"])) {
+  if (!Predicate.isString(value["type"])) return Option.some("has no string `type`");
+  if (!Predicate.isString(value["id"])) {
     return Option.some(
-      P.isString(value["lid"]) ? "has a `lid` but no string `id`" : "has no string `id`",
+      Predicate.isString(value["lid"]) ? "has a `lid` but no string `id`" : "has no string `id`",
     );
   }
-  return Arr.match(
-    R.keys(objectIn(value)).filter(
+  return Array.match(
+    Record.keys(objectIn(value)).filter(
       (key) => !HashSet.has(IDENTIFIER_MEMBERS, key) && !ignoredMember(key),
     ),
     {
@@ -578,7 +578,7 @@ const answeredCardinality = (observation: Observation): Result.Result<"one" | "m
   const data = primary.value;
   if (data === null) return Result.succeed("one");
   if (isJsonArray(data)) {
-    const first = Arr.findFirst(data, (item, index) =>
+    const first = Array.findFirst(data, (item, index) =>
       Option.map(notAnIdentifier(item), (why) => `/data/${index} ${why}`),
     );
     return Option.match(first, {
@@ -614,7 +614,7 @@ const pagedAnswer = (observation: Observation): boolean =>
 
 /** The labels of `members` whose identity `keys` lacks. */
 const outside = (members: ReadonlyArray<Member>, keys: HashSet.HashSet<string>) =>
-  Arr.dedupe(members.filter(({ key }) => !HashSet.has(keys, key)).map(({ label }) => label));
+  Array.dedupe(members.filter(({ key }) => !HashSet.has(keys, key)).map(({ label }) => label));
 
 const keysOf = (members: ReadonlyArray<Member>): HashSet.HashSet<string> =>
   HashSet.fromIterable(members.map(({ key }) => key));
@@ -677,7 +677,7 @@ const DOCUMENT: Side = {
 
 /** What a set comparison expects: the claimed resources, by name. */
 const expectedMembers = (side: Side, members: ReadonlyArray<Member>): string =>
-  `the resources ${side.names}, ${Arr.match(members, {
+  `the resources ${side.names}, ${Array.match(members, {
     onEmpty: () => "none",
     onNonEmpty: (named) => listed(named.map(({ label }) => label)),
   })}`;
@@ -701,7 +701,7 @@ const compareMembers = (
   const { side, claimed, answered } = args;
   const expected = expectedMembers(side, claimed);
   const missing = args.missing ? outside(claimed, keysOf(answered)) : [];
-  if (Arr.isReadonlyArrayNonEmpty(missing)) {
+  if (Array.isReadonlyArrayNonEmpty(missing)) {
     return broken(rule, found, Option.some(observation), {
       detail: `answers without ${counted(missing.length, "resource")} ${side.names}`,
       expected,
@@ -709,7 +709,7 @@ const compareMembers = (
     });
   }
   const extra = args.extra ? outside(answered, keysOf(claimed)) : [];
-  return Arr.isReadonlyArrayNonEmpty(extra)
+  return Array.isReadonlyArrayNonEmpty(extra)
     ? broken(rule, found, Option.some(observation), {
         detail: `answers ${counted(extra.length, "resource")} ${side.doesNotName}`,
         expected,
@@ -933,7 +933,7 @@ const judgeAnswer = (judging: Judging, found: Found, observation: Observation): 
     ToOne: ({ member }) =>
       one(member, "answers a different resource from the one its linkage names"),
     Empty: () =>
-      Option.exists(data, P.isNull)
+      Option.exists(data, Predicate.isNull)
         ? Verdict.Held()
         : broken(rule, found, Option.some(observation), {
             detail:
@@ -1218,7 +1218,7 @@ const outcomeOf = (
   none: string,
   unresolved: ReadonlyArray<string>,
 ): Outcome => {
-  if (Arr.isReadonlyArrayNonEmpty(result.findings)) {
+  if (Array.isReadonlyArrayNonEmpty(result.findings)) {
     return settle(rule, probes, listedFindings(rule, result));
   }
   const left = fetched.filter(unsearched).length;
@@ -1239,7 +1239,7 @@ const outcomeOf = (
     return skip(rule, `no link could be followed to a verdict (${reasons(result.undecided)})`);
   }
   const notes = [
-    ...(Arr.isReadonlyArrayEmpty(result.undecided)
+    ...(Array.isReadonlyArrayEmpty(result.undecided)
       ? []
       : [`${counted(result.undecided.length, "link")} not decided: ${reasons(result.undecided)}`]),
     ...Option.toArray(coverageNote(unresolved)),
@@ -1266,7 +1266,7 @@ const dereferencing = (
         resolved.map(({ path }) => path),
       );
       const found = distinct(
-        Arr.flatMap(fetched, ({ observation, target }) =>
+        Array.flatMap(fetched, ({ observation, target }) =>
           Option.match(Option.all([observation, target]), {
             onNone: () => [],
             onSome: ([answer, from]) =>
@@ -1276,10 +1276,11 @@ const dereferencing = (
           }),
         ),
       );
-      const none = Arr.isReadonlyArrayEmpty(fetched)
+      const none = Array.isReadonlyArrayEmpty(fetched)
         ? noProbeReason(searched.named, unresolved)
         : `no ${what} (searched ${fetched.map(searchedAs).join(", ")})`;
       const result = yield* crawl(judging, io, ctx.options.baseUrl, found);
+
       return outcomeOf(rule, result, fetched, io.spent(), none, unresolved);
     })(),
 });

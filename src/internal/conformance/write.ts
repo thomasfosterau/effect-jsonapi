@@ -26,19 +26,19 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Formatter from "effect/Formatter";
 import { flow } from "effect/Function";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { HEADER as IDEMPOTENCY_HEADER } from "../../Idempotency.js";
@@ -131,7 +131,7 @@ export const refusedOnKeyGrounds = (
     const source = error["source"];
     return (
       isJsonObject(source) &&
-      P.isString(source["header"]) &&
+      Predicate.isString(source["header"]) &&
       source["header"].toLowerCase() === IDEMPOTENCY_HEADER
     );
   });
@@ -249,7 +249,7 @@ const fixtureFor = (ctx: Context, role: WriteRole, key: string): Result.Result<U
   });
 
 const createEndpointFor = (ctx: Context, key: string): Option.Option<Discovered> =>
-  Arr.findFirst(
+  Array.findFirst(
     ctx.endpoints,
     (endpoint) => endpoint.role === "create" && Option.contains(endpoint.segment, key),
   );
@@ -273,7 +273,8 @@ const usable = (
         `${endpoint.path} has ${endpoint.params.length} path parameters — the kit can substitute only the id it created`,
       );
     const resolution = resolvePath(create, ctx.options);
-    if (P.isTagged(resolution, "Unresolved")) return yield* Result.fail(resolution.reason);
+    if (Predicate.isTagged(resolution, "Unresolved")) return yield* Result.fail(resolution.reason);
+
     return { key, ...fixture, createPath: resolution.path, createEndpoint: create, endpoint };
   });
 
@@ -294,11 +295,11 @@ export const targets = (
   role: WriteRole,
   admits: (endpoint: Discovered) => boolean = () => true,
 ): Targets => {
-  const candidates = Arr.filter(
+  const candidates = Array.filter(
     ctx.endpoints,
     (endpoint) => endpoint.role === role && admits(endpoint),
   );
-  const [found, missing] = Arr.partition(candidates, (endpoint) => usable(ctx, role, endpoint));
+  const [found, missing] = Array.partition(candidates, (endpoint) => usable(ctx, role, endpoint));
   return { targets: found, missing, candidates: candidates.length };
 };
 
@@ -311,7 +312,7 @@ export const targets = (
  * @internal
  */
 export const atomicTargets = (ctx: Context, operations: Discovered): Targets => {
-  const found = Arr.filterMap(Arr.fromRecord(ctx.options.writes), ([key, fixture]) =>
+  const found = Array.filterMap(Array.fromRecord(ctx.options.writes), ([key, fixture]) =>
     usableFixture(key, fixture).pipe(
       Result.map((fields): WriteTarget => ({
         key,
@@ -324,7 +325,7 @@ export const atomicTargets = (ctx: Context, operations: Discovered): Targets => 
   );
   return {
     targets: found,
-    missing: Arr.match(found, {
+    missing: Array.match(found, {
       onEmpty: () => [noAtomicFixture(ctx, operations)],
       onNonEmpty: () => [],
     }),
@@ -334,7 +335,7 @@ export const atomicTargets = (ctx: Context, operations: Discovered): Targets => 
 
 /** The skip reason when no type has a `create` fixture, naming the keys the api suggests. */
 const noAtomicFixture = (ctx: Context, operations: Discovered): string => {
-  const keys = Arr.filterMap(ctx.endpoints, (endpoint) =>
+  const keys = Array.filterMap(ctx.endpoints, (endpoint) =>
     endpoint.role === "create"
       ? Result.fromOption(
           Option.map(endpoint.segment, (segment) => `writes["${segment}"].create`),
@@ -342,7 +343,7 @@ const noAtomicFixture = (ctx: Context, operations: Discovered): string => {
         )
       : Result.failVoid,
   );
-  const suggestion = Arr.match(keys, {
+  const suggestion = Array.match(keys, {
     onEmpty: () => `writes["<type>"].create for a type it accepts`,
     onNonEmpty: (named) => named.join(" or "),
   });
@@ -392,7 +393,7 @@ export const primaryIdentity = (observation: Observation): Option.Option<Identit
  */
 export const atomicIdentity = (observation: Observation): Option.Option<Identity> =>
   Option.flatMap(observation.body, decodeAtomicResults).pipe(
-    Option.flatMap((body) => Arr.head(body["atomic:results"])),
+    Option.flatMap((body) => Array.head(body["atomic:results"])),
     Option.flatMap(decodePrimary),
     Option.map(({ data }) => data),
   );
@@ -526,7 +527,7 @@ const vet = (
       "which is not a URL path segment of its own (a request to it would reach another URL)",
     );
   const samples = [ctx.options.ids[target.key], ctx.options.ids[named.type]];
-  if (Arr.contains(samples, named.id))
+  if (Array.contains(samples, named.id))
     return refuse("which the kit did not create (it is the `ids` sample)");
   // A read-back of what the kit created shows its id too, but `observing`
   // leaves out an id the ledger held live when the read came back — so what
@@ -534,11 +535,11 @@ const vet = (
   // `found` was shown by the read that found it, which is the point.
   if (found === undefined && MutableHashSet.has(ctx.observed, idKey(named.type, named.id)))
     return refuse("which the kit did not create (a read earlier in this run returned it)");
-  const mine = Arr.filter(
+  const mine = Array.filter(
     ctx.writes,
     (entry) => entry.type === named.type && entry.id === named.id,
   );
-  if (Arr.some(mine, isLive))
+  if (Array.some(mine, isLive))
     return refuse(
       "which this create did not make (an earlier create in this run holds that id and has not been removed)",
     );
@@ -700,7 +701,7 @@ export interface Planned {
 export interface Batch {
   readonly observation: Observation;
   /** None when the request was not answered with a 2xx. */
-  readonly entries: Option.Option<Arr.NonEmptyReadonlyArray<Entry>>;
+  readonly entries: Option.Option<Array.NonEmptyReadonlyArray<Entry>>;
 }
 
 /**
@@ -726,7 +727,7 @@ export const atomicIdentities = (
   Option.match(Option.flatMap(observation.body, decodeAtomicResults), {
     onNone: () => [],
     onSome: (body) =>
-      Arr.map(body["atomic:results"], (result) =>
+      Array.map(body["atomic:results"], (result) =>
         decodePrimary(result).pipe(Option.map(({ data }) => data)),
       ),
   });
@@ -745,7 +746,7 @@ export const atomicIdentities = (
 export const withBatch = <A>(
   ctx: Context,
   rule: Rule,
-  planned: Arr.NonEmptyReadonlyArray<Planned>,
+  planned: Array.NonEmptyReadonlyArray<Planned>,
   send: Effect.Effect<Observation>,
   use: (batch: Batch, adopt: Adopt) => Effect.Effect<A>,
 ): Effect.Effect<A> => {
@@ -761,8 +762,11 @@ export const withBatch = <A>(
       return {
         observation,
         entries: Option.some(
-          Arr.map(planned, ({ target, payload }, index) =>
-            hold(target, record(ctx, rule, target, payload, Option.flatten(Arr.get(named, index)))),
+          Array.map(planned, ({ target, payload }, index) =>
+            hold(
+              target,
+              record(ctx, rule, target, payload, Option.flatten(Array.get(named, index))),
+            ),
           ),
         ),
       };
@@ -798,7 +802,7 @@ export const withBatch = <A>(
     acquire,
     (batch) => use(batch, adopt),
     () =>
-      Effect.forEach(Arr.reverse(held), ([target, entry]) => disposeEntry(target, entry), {
+      Effect.forEach(Array.reverse(held), ([target, entry]) => disposeEntry(target, entry), {
         concurrency: 1,
         discard: true,
       }),
@@ -970,7 +974,7 @@ export const readEndpointFor = (
   target: WriteTarget,
 ): Result.Result<Discovered, string> =>
   Result.fromOption(
-    Arr.findFirst(
+    Array.findFirst(
       ctx.endpoints,
       (endpoint) =>
         endpoint.role === "resource" &&
@@ -1024,7 +1028,7 @@ const linkageValue = (relationship: JsonObject): Option.Option<Schema.Json> => {
   const data = relationship["data"];
   const key = (item: Schema.Json): string =>
     isJsonObject(item) ? Option.getOrElse(identity(item), () => rendered(item)) : rendered(item);
-  if (isJsonArray(data)) return Option.some(Arr.sort(Arr.map(data, key), Order.String));
+  if (isJsonArray(data)) return Option.some(Array.sort(Array.map(data, key), Order.String));
   return Option.some(data === null ? null : key(data));
 };
 
@@ -1042,26 +1046,26 @@ export const readBackDifferences = (
 ): ReadonlyArray<string> => {
   const storedAttributes = membersOf(stored, "attributes");
   const storedRelationships = membersOf(stored, "relationships");
-  const attributes = Arr.filterMap(
-    Arr.fromRecord(membersOf(expected, "attributes")),
+  const attributes = Array.filterMap(
+    Array.fromRecord(membersOf(expected, "attributes")),
     ([name, value]) =>
-      Eq.equals(value, storedAttributes[name])
+      Equal.equals(value, storedAttributes[name])
         ? Result.failVoid
         : Result.succeed(
-            `attributes.${name}: ${rendered(value)} · read back ${shown(R.get(storedAttributes, name))}`,
+            `attributes.${name}: ${rendered(value)} · read back ${shown(Record.get(storedAttributes, name))}`,
           ),
   );
-  const relationships = Arr.filterMap(
-    Arr.fromRecord(membersOf(expected, "relationships")),
+  const relationships = Array.filterMap(
+    Array.fromRecord(membersOf(expected, "relationships")),
     ([name, relationship]) =>
       Option.match(Option.flatMap(Option.liftPredicate(relationship, isJsonObject), linkageValue), {
         onNone: () => Result.failVoid,
         onSome: (linkage) => {
           const read = Option.flatMap(
-            Option.filter(R.get(storedRelationships, name), isJsonObject),
+            Option.filter(Record.get(storedRelationships, name), isJsonObject),
             linkageValue,
           );
-          return Option.exists(read, (other) => Eq.equals(linkage, other))
+          return Option.exists(read, (other) => Equal.equals(linkage, other))
             ? Result.failVoid
             : Result.succeed(
                 `relationships.${name}.data: ${rendered(linkage)} · read back ${Option.match(read, {
@@ -1128,7 +1132,7 @@ export const readBack = (
           onNone: () =>
             broken(`reading ${type}:${id} back through ${get.path} did not answer that resource`),
           onSome: (stored) =>
-            Arr.match(readBackDifferences(expected, stored), {
+            Array.match(readBackDifferences(expected, stored), {
               onEmpty: () => decided(requests + 1, []),
               onNonEmpty: (differences) =>
                 broken(
@@ -1277,7 +1281,7 @@ export const overTargets = (
   what: string,
   probe: (target: WriteTarget) => Effect.Effect<Verdict>,
 ): Effect.Effect<Outcome> =>
-  overTargetsAll(ctx, rule, found, what, (target) => Effect.map(probe(target), Arr.of));
+  overTargetsAll(ctx, rule, found, what, (target) => Effect.map(probe(target), Array.of));
 
 /**
  * {@link overTargets}, for a probe that reaches more than one verdict per
@@ -1297,20 +1301,21 @@ export const overTargetsAll = (
     if (found.candidates === 0) return skip(rule, `no ${what} in this api`);
     // One target at a time: each creates and disposes of server state, and a
     // concurrent create could trip a uniqueness rule the fixture relies on.
-    const verdicts = Arr.flatten(yield* Effect.forEach(found.targets, probe, { concurrency: 1 }));
-    const [settled, undecidedFor] = Arr.partition(verdicts, decision);
+    const verdicts = Array.flatten(yield* Effect.forEach(found.targets, probe, { concurrency: 1 }));
+
+    const [settled, undecidedFor] = Array.partition(verdicts, decision);
     const reasons = [...found.missing, ...undecidedFor];
-    const note = Arr.match(reasons, {
+    const note = Array.match(reasons, {
       onEmpty: () => Option.none<string>(),
       onNonEmpty: (named) => Option.some(`not decided for: ${named.join("; ")}`),
     });
-    return Arr.match(settled, {
+    return Array.match(settled, {
       onEmpty: () => skip(rule, reasons.join("; ")),
       onNonEmpty: (verdicts) =>
         settle(
           rule,
-          Arr.reduce(verdicts, 0, (total, verdict) => total + verdict.requests),
-          Arr.flatMap(verdicts, (verdict) => verdict.findings),
+          Array.reduce(verdicts, 0, (total, verdict) => total + verdict.requests),
+          Array.flatMap(verdicts, (verdict) => verdict.findings),
           note,
         ),
     });

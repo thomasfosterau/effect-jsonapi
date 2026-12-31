@@ -48,12 +48,12 @@
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as HashSet from "effect/HashSet";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import * as SchemaAST from "effect/SchemaAST";
@@ -276,7 +276,7 @@ export const Ref = <Res extends Any>(resource: Res | (() => Res)): Ref<Res> => {
   // lazy thunk. `type` is a resource-only own property (never present on a
   // plain `() => Res` thunk), so check for that instead.
   const thunk: () => Res =
-    P.isFunction(resource) && !("type" in resource) ? resource : () => resource;
+    Predicate.isFunction(resource) && !("type" in resource) ? resource : () => resource;
   return Schema.Union([
     Schema.suspend((): Res["identifier"] => thunk().identifier),
     Schema.suspend((): LocalIdentifier<Res["type"]> => LocalIdentifier(thunk().type)),
@@ -471,7 +471,7 @@ type Declare<
 // sugar would stamp again (`never` makes the `schema` argument unassignable).
 type NotAlready<S, Key extends string, Given> = [Given] extends [false]
   ? unknown
-  : S extends R.ReadonlyRecord<Key, unknown>
+  : S extends Record.ReadonlyRecord<Key, unknown>
     ? never
     : unknown;
 
@@ -772,7 +772,7 @@ const isNullableAst = (ast: SchemaAST.AST): ast is SchemaAST.Union =>
 // anything else.
 const nullableBaseAst = (ast: SchemaAST.AST): Option.Option<SchemaAST.AST> =>
   isNullableAst(ast)
-    ? Arr.findFirst(ast.types, (member) => !SchemaAST.isNull(member))
+    ? Array.findFirst(ast.types, (member) => !SchemaAST.isNull(member))
     : Option.none();
 
 // Whether a schema is a two-member `Schema.NullOr(...)` union, at runtime.
@@ -785,11 +785,11 @@ const nonNullableBase = (schema: Schema.Top): Schema.Top =>
     onNone: () => schema,
     onSome: (baseAst) => {
       const members =
-        P.hasProperty(schema, "members") && Arr.isArray(schema.members)
-          ? Arr.filter(schema.members, Schema.isSchema)
+        Predicate.hasProperty(schema, "members") && Array.isArray(schema.members)
+          ? Array.filter(schema.members, Schema.isSchema)
           : [];
       return Option.getOrElse(
-        Arr.findFirst(members, (member) => member.ast === baseAst),
+        Array.findFirst(members, (member) => member.ast === baseAst),
         () => schema,
       );
     },
@@ -828,7 +828,7 @@ const isInputOnly = (field: Schema.Top): boolean =>
 const schemaEntries = (
   fields: Schema.Struct.Fields,
 ): ReadonlyArray<readonly [string, Schema.Top]> =>
-  Arr.flatMap(R.toEntries(fields), ([key, field]) =>
+  Array.flatMap(Record.toEntries(fields), ([key, field]) =>
     Schema.isSchema(field) ? [[key, field] as const] : [],
   );
 
@@ -840,7 +840,7 @@ const schemaEntries = (
 function resourceAttributeFields<A extends Schema.Struct.Fields>(fields: A): ResourceAttributes<A>;
 function resourceAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     if (isInputOnly(field)) return;
     result[key] = field;
   });
@@ -854,7 +854,7 @@ function resourceAttributeFields(fields: Schema.Struct.Fields) {
 const strictOptionalInner = (field: Schema.Top): Option.Option<Schema.Top> => {
   if (field.ast.context?.isOptional !== true) return Option.none();
   return Option.filter(
-    P.hasProperty(field, "schema") && Schema.isSchema(field.schema)
+    Predicate.hasProperty(field, "schema") && Schema.isSchema(field.schema)
       ? Option.some(field.schema)
       : Option.none(),
     ({ ast }) =>
@@ -880,7 +880,7 @@ export function createAttributeFields<A extends Schema.Struct.Fields>(
 ): CreateAttributes<A>;
 export function createAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     const found = descriptorOf(field);
     if (Option.isNone(found)) {
       result[key] = Option.match(strictOptionalInner(field), {
@@ -912,7 +912,7 @@ export function updateAttributeFields<A extends Schema.Struct.Fields>(
 ): UpdateAttributes<A>;
 export function updateAttributeFields(fields: Schema.Struct.Fields) {
   const result: Record<string, Schema.Top> = {};
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     const attribute = field;
     const found = descriptorOf(attribute);
     if (Option.isNone(found)) {
@@ -2280,7 +2280,7 @@ export type IncludedFor<Res extends Any, Paths extends ReadonlyArray<string>> = 
  */
 export function attributeKeys<Res extends Any>(resource: Res): ReadonlyArray<AttributeKeys<Res>>;
 export function attributeKeys(resource: Any): ReadonlyArray<string> {
-  return R.keys(resource.fields.attributes.fields);
+  return Record.keys(resource.fields.attributes.fields);
 }
 
 /**
@@ -2292,10 +2292,10 @@ export function attributeKeys(resource: Any): ReadonlyArray<string> {
 export function countableKeys<Res extends Any>(resource: Res): ReadonlyArray<CountableKeys<Res>>;
 // Erased: `CountableKeys` selects the same relationships by their type.
 export function countableKeys(resource: Any): ReadonlyArray<string> {
-  return R.keys(
-    R.filter(
+  return Record.keys(
+    Record.filter(
       resource.relationships,
-      (descriptor) => "countable" in descriptor && P.isString(descriptor.countable),
+      (descriptor) => "countable" in descriptor && Predicate.isString(descriptor.countable),
     ),
   );
 }
@@ -2325,7 +2325,7 @@ export function relationshipKeys<Res extends Any>(
 ): ReadonlyArray<RelationshipKeys<Res>>;
 // The keys of the descriptor record `RelationshipKeys` reads.
 export function relationshipKeys(resource: Any): ReadonlyArray<string> {
-  return R.keys(resource.relationships);
+  return Record.keys(resource.relationships);
 }
 
 /**
@@ -2350,7 +2350,7 @@ export function relationshipKeys(resource: Any): ReadonlyArray<string> {
  * @category accessors
  */
 export const fieldKeys = <Res extends Any>(resource: Res): ReadonlyArray<FieldKeys<Res>> =>
-  Arr.dedupe([...attributeKeys(resource), ...relationshipKeys(resource)]);
+  Array.dedupe([...attributeKeys(resource), ...relationshipKeys(resource)]);
 
 /**
  * The attribute field map of a resource definition's **resource object** — the
@@ -2451,10 +2451,10 @@ export function attributeAnnotations<Res extends Any>(resource: Res): AttributeA
 // Erased over the attribute keys, which the overload names.
 export function attributeAnnotations(
   resource: Any,
-): R.ReadonlyRecord<string, Schema.Annotations.Annotations> {
-  return R.fromEntries(
-    Arr.flatMap(schemaEntries(resource.fields.attributes.fields), ([key, field]) =>
-      Arr.fromOption(
+): Record.ReadonlyRecord<string, Schema.Annotations.Annotations> {
+  return Record.fromEntries(
+    Array.flatMap(schemaEntries(resource.fields.attributes.fields), ([key, field]) =>
+      Array.fromOption(
         Option.map(
           Option.fromUndefinedOr(Schema.resolveAnnotations(field)),
           (annotations) => [key, annotations] as const,
@@ -2496,7 +2496,8 @@ export const relationships = <Res extends Any>(resource: Res): RelationshipsOf<R
 
 // Resource definitions are deduplicated by identity: `Arr.dedupe` compares
 // structurally, which would hash whole schema graphs.
-const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> => Arr.dedupeWith(values, Object.is);
+const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> =>
+  Array.dedupeWith(values, Object.is);
 
 /**
  * Resource definitions referenced by `resource`'s non-`paginated`
@@ -2508,7 +2509,7 @@ const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> => Arr.dedupeWith
  */
 export const directTargets = (resource: Any): ReadonlyArray<Any> =>
   dedupe(
-    R.values(resource.relationships)
+    Record.values(resource.relationships)
       .filter(Relationship.isIncludable)
       .map((descriptor) => descriptor.ref()),
   );
@@ -2522,7 +2523,7 @@ export const directTargets = (resource: Any): ReadonlyArray<Any> =>
  * @category accessors
  */
 export const allTargets = (resource: Any): ReadonlyArray<Any> =>
-  dedupe(R.values(resource.relationships).map((descriptor) => descriptor.ref()));
+  dedupe(Record.values(resource.relationships).map((descriptor) => descriptor.ref()));
 
 /**
  * The legal `include` query parameter paths for a resource: every
@@ -2556,7 +2557,7 @@ export const includePaths = (resource: Any, maxDepth: number = 3): ReadonlyArray
   const paths: Array<string> = [];
   const visit = (current: Any, prefix: string, depth: number): void => {
     if (depth > maxDepth) return;
-    Arr.forEach(R.toEntries(current.relationships), ([key, descriptor]) => {
+    Array.forEach(Record.toEntries(current.relationships), ([key, descriptor]) => {
       if (!descriptor.includable) return;
       const path = prefix === "" ? key : `${prefix}.${key}`;
       paths.push(path);
@@ -2911,9 +2912,9 @@ const scalarKindOf = (ast: SchemaAST.AST): Option.Option<ScalarKind> => {
       Match.tag("Null", () => true),
       Match.tag("Literal", (node) => {
         const literal = node.literal;
-        if (P.isString(literal)) MutableHashSet.add(kinds, "string");
-        else if (P.isNumber(literal)) MutableHashSet.add(kinds, "number");
-        else if (P.isBoolean(literal)) MutableHashSet.add(kinds, "boolean");
+        if (Predicate.isString(literal)) MutableHashSet.add(kinds, "string");
+        else if (Predicate.isNumber(literal)) MutableHashSet.add(kinds, "number");
+        else if (Predicate.isBoolean(literal)) MutableHashSet.add(kinds, "boolean");
         else return false;
         return true;
       }),
@@ -2927,7 +2928,7 @@ const scalarKindOf = (ast: SchemaAST.AST): Option.Option<ScalarKind> => {
       Match.orElse(() => false),
     );
   if (!visit(ast) || MutableHashSet.size(kinds) !== 1) return Option.none();
-  return Arr.head(Arr.fromIterable(kinds));
+  return Array.head(Array.fromIterable(kinds));
 };
 
 // A strict decimal: an optional sign, digits with an optional fraction (or a
@@ -3036,7 +3037,7 @@ const ownAnnotationAt = <A>(
   is: (found: unknown) => found is A,
 ): Declared<A> => {
   const candidates = [
-    ...Arr.reverse((ast.checks ?? []).map((check) => check.annotations?.[id])),
+    ...Array.reverse((ast.checks ?? []).map((check) => check.annotations?.[id])),
     ast.annotations?.[id],
   ];
   const found = candidates.find((candidate) => candidate !== undefined);
@@ -3086,7 +3087,7 @@ const declarationOf = <A>(
 const attributeSchemaOf = (field: Schema.Top): Schema.Top => {
   const descriptor = descriptorOf(field);
   if (Option.isSome(descriptor)) return descriptor.value.schema;
-  return P.hasProperty(field, "schema") &&
+  return Predicate.hasProperty(field, "schema") &&
     Schema.isSchema(field.schema) &&
     field.ast.context?.isOptional === true
     ? field.schema
@@ -3096,13 +3097,13 @@ const attributeSchemaOf = (field: Schema.Top): Schema.Top => {
 // Whether a value read from under `Filter.AnnotationId` is a well-formed
 // declaration: a non-empty list of operators, each from the vocabulary or
 // one of its custom operators, and a literal that is absent or a schema.
-const isFilterAnnotation = (u: unknown): u is Filter.Annotation => {
-  if (!P.isObject(u)) return false;
-  const { operators, literal, custom = [] } = u;
+const isFilterAnnotation = (input: unknown): input is Filter.Annotation => {
+  if (!Predicate.isObject(input)) return false;
+  const { operators, literal, custom = [] } = input;
   return (
-    Array.isArray(operators) &&
-    Arr.isReadonlyArrayNonEmpty(operators) &&
-    Array.isArray(custom) &&
+    globalThis.Array.isArray(operators) &&
+    Array.isReadonlyArrayNonEmpty(operators) &&
+    globalThis.Array.isArray(custom) &&
     custom.every(Filter.isCustomOperator) &&
     operators.every(
       (operator) => Filter.isOperator(operator) || custom.some((entry) => entry.name === operator),
@@ -3113,14 +3114,14 @@ const isFilterAnnotation = (u: unknown): u is Filter.Annotation => {
 
 // Whether a value read from under `Sort.AnnotationId` is a well-formed
 // declaration: `Sort.able` stamps `true`.
-const isSortAnnotation = (u: unknown): u is true => u === true;
+const isSortAnnotation = (input: unknown): input is true => input === true;
 
 // The sortable keys of a resource's attribute fields, in declaration order. A
 // present-but-malformed sort annotation (anything but `true`) is a definition
 // error naming the attribute, as a malformed filter annotation is.
 const sortableKeys = (type: string, fields: Schema.Struct.Fields): ReadonlyArray<string> => {
   const keys: Array<string> = [];
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     const declared = declarationOf(field, Sort.AnnotationId, isSortAnnotation);
     if (declared.kind === "absent") return;
     if (declared.kind === "malformed") {
@@ -3155,10 +3156,12 @@ const checkCustomOperators = (
   declaration: Filter.Annotation,
   kind: Option.Option<ScalarKind>,
 ): void => {
-  Arr.forEach(declaration.custom ?? [], (custom) => {
+  Array.forEach(declaration.custom ?? [], (custom) => {
     if (Option.isNone(custom.appliesTo)) return;
     if (
-      Option.exists(kind, (k) => custom.appliesTo.pipe(Option.exists((kinds) => kinds.includes(k))))
+      Option.exists(kind, (scalarKind) =>
+        custom.appliesTo.pipe(Option.exists((kinds) => kinds.includes(scalarKind))),
+      )
     )
       return;
     throw declarationError(
@@ -3172,7 +3175,7 @@ const checkCustomOperators = (
 const customMember = (
   declaration: Filter.Annotation,
 ): { readonly custom?: ReadonlyArray<Filter.AnyCustomOperator> } =>
-  declaration.custom === undefined || Arr.isReadonlyArrayEmpty(declaration.custom)
+  declaration.custom === undefined || Array.isReadonlyArrayEmpty(declaration.custom)
     ? {}
     : { custom: declaration.custom };
 
@@ -3218,7 +3221,7 @@ const filterableFields = (
       ...customMember(idDeclaration.value),
     };
   }
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     const declared = filterDeclarationOf(type, `attribute "${key}"`, field);
     if (Option.isNone(declared)) return;
     const declaration = declared.value;
@@ -3226,7 +3229,7 @@ const filterableFields = (
     const text = declaration.operators.filter(isTextOperator);
     const kind = scalarKindOf(SchemaAST.toEncoded(nonNullableBase(schema).ast));
     checkCustomOperators(type, key, declaration, kind);
-    if (Arr.isArrayNonEmpty(text) && !Option.contains(kind, "string")) {
+    if (Array.isArrayNonEmpty(text) && !Option.contains(kind, "string")) {
       throw declarationError(
         `Resource.make("${type}"): attribute "${key}" declares filter operator ${text.join(", ")}, ` +
           "but its encoded form is not a string; the text operators apply to string attributes only",
@@ -3238,7 +3241,7 @@ const filterableFields = (
       ...customMember(declaration),
     };
   });
-  Arr.forEach(R.toEntries(relationships), ([key, descriptor]) => {
+  Array.forEach(Record.toEntries(relationships), ([key, descriptor]) => {
     if (!Relationship.isToOne(descriptor) || !descriptor.filter) return;
     result[key] = {
       operators: resolveOperators(
@@ -3349,13 +3352,13 @@ const nameOnlyFamilyAttributes = new WeakSet<object>();
  */
 export function filterable<Res extends Any>(resource: Res): Filterable<Res>;
 // Erased over the filterable keys, which the overload names.
-export function filterable(resource: Any): R.ReadonlyRecord<string, RuntimeFilterable> {
+export function filterable(resource: Any): Record.ReadonlyRecord<string, RuntimeFilterable> {
   if (nameOnlyFamilyAttributes.has(resource.fields.attributes)) return {};
   return { ...ownFilterable(resource), ...withPaths(resource, ownFilterable) };
 }
 
 // The entries a resource declares filterable itself, without paths.
-const ownFilterable = (resource: Any): R.ReadonlyRecord<string, RuntimeFilterable> => {
+const ownFilterable = (resource: Any): Record.ReadonlyRecord<string, RuntimeFilterable> => {
   const attributes = resource.fields.attributes;
   if (nameOnlyFamilyAttributes.has(attributes)) return {};
   let result = filterableCache.get(attributes);
@@ -3377,12 +3380,12 @@ const ownFilterable = (resource: Any): R.ReadonlyRecord<string, RuntimeFilterabl
 // `make`: definitions can be mutually recursive and out of order.
 const withPaths = <A>(
   resource: Any,
-  own: (target: Any) => R.ReadonlyRecord<string, A>,
-): R.ReadonlyRecord<string, A> =>
-  R.fromEntries(
-    R.toEntries(resource.relationships).flatMap(([name, descriptor]) =>
+  own: (target: Any) => Record.ReadonlyRecord<string, A>,
+): Record.ReadonlyRecord<string, A> =>
+  Record.fromEntries(
+    Record.toEntries(resource.relationships).flatMap(([name, descriptor]) =>
       Relationship.isToOne(descriptor) && descriptor.traverse
-        ? R.toEntries(own(descriptor.ref())).map(
+        ? Record.toEntries(own(descriptor.ref())).map(
             ([key, entry]) => [`${name}.${key}`, entry] as const,
           )
         : [],
@@ -3440,8 +3443,8 @@ const withPaths = <A>(
 export function sortable<Res extends Any>(resource: Res): ReadonlyArray<SortableKeys<Res>>;
 export function sortable(resource: Any): ReadonlyArray<string> {
   if (nameOnlyFamilyAttributes.has(resource.fields.attributes)) return [];
-  const ownKeys = (target: Any) => R.fromEntries(ownSortable(target).map((key) => [key, key]));
-  return [...ownSortable(resource), ...R.keys(withPaths(resource, ownKeys))];
+  const ownKeys = (target: Any) => Record.fromEntries(ownSortable(target).map((key) => [key, key]));
+  return [...ownSortable(resource), ...Record.keys(withPaths(resource, ownKeys))];
 }
 
 // The attributes a resource declares sortable itself, without paths.
@@ -3462,7 +3465,7 @@ const ownSortable = (resource: Any): ReadonlyArray<string> => {
 // `sort`: an attribute absent from the resource object cannot be filtered or
 // sorted on.
 const validateDescriptors = (type: string, fields: Schema.Struct.Fields): void => {
-  Arr.forEach(schemaEntries(fields), ([key, field]) => {
+  Array.forEach(schemaEntries(fields), ([key, field]) => {
     const found = descriptorOf(field);
     if (Option.isNone(found) || found.value.resource !== false) return;
     const descriptor = found.value;
@@ -3531,22 +3534,22 @@ const reservedInAttributes = ["links", "relationships"] as const;
 // structs, arrays and unions; a suspended (recursive) schema is not entered.
 const reservedMemberIn = (ast: SchemaAST.AST): Option.Option<string> => {
   if (SchemaAST.isObjects(ast)) {
-    const own = Arr.findFirst(ast.propertySignatures, (property) =>
-      Arr.contains(reservedInAttributes, property.name),
+    const own = Array.findFirst(ast.propertySignatures, (property) =>
+      Array.contains(reservedInAttributes, property.name),
     );
     return Option.isSome(own)
       ? Option.some(String(own.value.name))
-      : Arr.findFirst(ast.propertySignatures, (property) => reservedMemberIn(property.type));
+      : Array.findFirst(ast.propertySignatures, (property) => reservedMemberIn(property.type));
   }
   if (SchemaAST.isArrays(ast)) {
-    return Arr.findFirst([...ast.elements, ...ast.rest], reservedMemberIn);
+    return Array.findFirst([...ast.elements, ...ast.rest], reservedMemberIn);
   }
-  if (SchemaAST.isUnion(ast)) return Arr.findFirst(ast.types, reservedMemberIn);
+  if (SchemaAST.isUnion(ast)) return Array.findFirst(ast.types, reservedMemberIn);
   return Option.none();
 };
 
 const validateAttributeValues = (context: string, attributes: Schema.Struct.Fields): void => {
-  Arr.forEach(R.toEntries(attributes), ([key, schema]) => {
+  Array.forEach(Record.toEntries(attributes), ([key, schema]) => {
     const reserved = reservedMemberIn(SchemaAST.toEncoded(schema.ast));
     if (Option.isSome(reserved)) {
       throw declarationError(
@@ -3563,10 +3566,12 @@ const validateFieldNames = (
   attributes: Schema.Struct.Fields,
   relationships: Relationships,
 ): void => {
-  Arr.forEach(R.keys(attributes), (key) => validateMemberName(context, "attribute", key));
-  Arr.forEach(R.keys(relationships), (key) => validateMemberName(context, "relationship", key));
+  Array.forEach(Record.keys(attributes), (key) => validateMemberName(context, "attribute", key));
+  Array.forEach(Record.keys(relationships), (key) =>
+    validateMemberName(context, "relationship", key),
+  );
   validateAttributeValues(context, attributes);
-  Arr.forEach(R.keys(attributes), (key) => {
+  Array.forEach(Record.keys(attributes), (key) => {
     if (HashSet.has(reservedFieldNames, key)) {
       throw declarationError(
         `${context}: attribute "${key}" uses a name JSON:API reserves; ` +
@@ -3574,7 +3579,7 @@ const validateFieldNames = (
       );
     }
   });
-  Arr.forEach(R.keys(relationships), (key) => {
+  Array.forEach(Record.keys(relationships), (key) => {
     if (HashSet.has(reservedFieldNames, key)) {
       throw declarationError(
         `${context}: relationship "${key}" uses a name JSON:API reserves; ` +
@@ -3601,7 +3606,7 @@ const validateStorageKeys = (
   relationships: Relationships,
 ): void => {
   const claimed = MutableHashMap.empty<string, string>();
-  Arr.forEach(R.toEntries(relationships), ([name, descriptor]) => {
+  Array.forEach(Record.toEntries(relationships), ([name, descriptor]) => {
     if (!Relationship.isToOne(descriptor) || Option.isNone(descriptor.key)) return;
     const key = descriptor.key.value;
     if (Object.hasOwn(attributes, key)) {
@@ -3638,7 +3643,7 @@ interface Definition {
   readonly openApi: Option.Option<ComponentOption>;
   readonly maxUndeclaredMemberErrors: number;
   readonly clientId: false | ClientIdPresence;
-  readonly memberNames: R.ReadonlyRecord<string, string>;
+  readonly memberNames: Record.ReadonlyRecord<string, string>;
   readonly extensions: ReadonlyArray<Extension.Any>;
 }
 
@@ -3679,15 +3684,15 @@ const membersAt = (
   extensions: ReadonlyArray<Extension.Any>,
   level: Extension.Level,
 ): Schema.Struct.Fields =>
-  Arr.reduce(extensions, {}, (fields: Schema.Struct.Fields, extension) => ({
+  Array.reduce(extensions, {}, (fields: Schema.Struct.Fields, extension) => ({
     ...fields,
     ...extension.members[level],
   }));
 
 // One resource can't tell two extensions apart by a namespace they share.
 const checkExtensions = (where: string, extensions: ReadonlyArray<Extension.Any>): void => {
-  const clash = Arr.findFirst(extensions, (extension, index) =>
-    Arr.some(
+  const clash = Array.findFirst(extensions, (extension, index) =>
+    Array.some(
       extensions.slice(0, index),
       (other) => other !== extension && other.namespace === extension.namespace,
     ),
@@ -3699,7 +3704,7 @@ const checkExtensions = (where: string, extensions: ReadonlyArray<Extension.Any>
   }
 };
 
-const wireNamesCache = new WeakMap<object, R.ReadonlyRecord<string, string>>();
+const wireNamesCache = new WeakMap<object, Record.ReadonlyRecord<string, string>>();
 
 /**
  * The wire names of a resource's renamed members, from each key to the name
@@ -3725,7 +3730,7 @@ const wireNamesCache = new WeakMap<object, R.ReadonlyRecord<string, string>>();
  * @since 0.24.0
  * @category accessors
  */
-export const memberNames = (resource: Schema.Top): R.ReadonlyRecord<string, string> =>
+export const memberNames = (resource: Schema.Top): Record.ReadonlyRecord<string, string> =>
   wireNamesCache.get(resource) ?? {};
 
 /**
@@ -4140,7 +4145,7 @@ const resourceComponent = (
   openApi === false
     ? Option.none()
     : Option.fromUndefinedOr(openApi.name ?? annotations.identifier).pipe(
-        Option.filter(P.isString),
+        Option.filter(Predicate.isString),
         Option.orElse(() => componentName(type)),
       );
 
@@ -4194,10 +4199,10 @@ function makeNamed(
   // Attribute and relationship wire names are checked together, so no two
   // members of either kind share one.
   const wire = resolveWireNames(`Resource.make("${type}")`, memberNames, [
-    ...R.keys(options.attributes),
-    ...R.keys(relationships),
+    ...Record.keys(options.attributes),
+    ...Record.keys(relationships),
   ]);
-  const extensions = Arr.dedupe(options.extensions ?? []);
+  const extensions = Array.dedupe(options.extensions ?? []);
   checkExtensions(`Resource.make("${type}")`, extensions);
   const resourceMembers = membersAt(extensions, "resource");
   const relationshipMembers = membersAt(extensions, "relationship");
@@ -4205,7 +4210,7 @@ function makeNamed(
   const id = options.id ?? Id(type);
   const annotations: Schema.Annotations.Annotations = {
     ...options.annotations,
-    ...R.getSomes({ description: Option.fromUndefinedOr(options.description) }),
+    ...Record.getSomes({ description: Option.fromUndefinedOr(options.description) }),
   };
   const component = resourceComponent(type, annotations, options.openApi);
   const identifier = named(Identifier(type, id), suffixed(component, "Identifier"));
@@ -4220,7 +4225,9 @@ function makeNamed(
     relationshipSchemas,
     wire,
     undefined,
-    R.isEmptyReadonlyRecord(relationships) ? Option.none() : suffixed(component, "Relationships"),
+    Record.isEmptyReadonlyRecord(relationships)
+      ? Option.none()
+      : suffixed(component, "Relationships"),
   );
 
   // Per-attribute projections: each attribute may carry a descriptor (from
@@ -4270,19 +4277,19 @@ function makeNamed(
   const struct = Schema.Struct(fields).annotate({
     ...componentAnnotations(component),
     ...annotations,
-    ...R.getSomes({ identifier: component }),
+    ...Record.getSomes({ identifier: component }),
   });
 
   // Create payload relationships: `one` required, `optional`/`many` optional,
   // `paginated` excluded. The member itself is required iff a `one` exists.
   const createRelationshipFields: Record<string, Schema.Top> = {};
-  const relationshipEntries = R.toEntries(relationships);
-  Arr.forEach(relationshipEntries, ([key, descriptor]) => {
+  const relationshipEntries = Record.toEntries(relationships);
+  Array.forEach(relationshipEntries, ([key, descriptor]) => {
     if (!descriptor.writable) return;
     const schema = Relationship.extendedWriteSchema(descriptor, relationshipMembers);
     createRelationshipFields[key] = descriptor.kind === "one" ? schema : Schema.optionalKey(schema);
   });
-  const hasRequiredRelationship = Arr.some(
+  const hasRequiredRelationship = Array.some(
     relationshipEntries,
     ([, descriptor]) => descriptor.kind === "one" && descriptor.writable,
   );
@@ -4318,7 +4325,7 @@ function makeNamed(
 
   // Update payload relationships: every non-`paginated` relationship, optional.
   const updateRelationshipFields: Record<string, Schema.Top> = {};
-  Arr.forEach(R.toEntries(relationships), ([key, descriptor]) => {
+  Array.forEach(Record.toEntries(relationships), ([key, descriptor]) => {
     if (!descriptor.writable) return;
     updateRelationshipFields[key] = Schema.optionalKey(
       Relationship.extendedWriteSchema(descriptor, relationshipMembers),
@@ -4364,7 +4371,7 @@ function makeNamed(
   const includedUnion = () =>
     Schema.Union(
       dedupe(
-        R.values(relationships)
+        Record.values(relationships)
           .filter(Relationship.isIncludable)
           .map((descriptor) => descriptor.ref()),
       ),
@@ -4692,7 +4699,7 @@ const extendedDocumentation = (
   const { identifier: _identifier, ...inherited } = annotations(base);
   return {
     annotations: { ...inherited, ...options?.annotations },
-    ...R.getSomes({ description: Option.fromUndefinedOr(options?.description) }),
+    ...Record.getSomes({ description: Option.fromUndefinedOr(options?.description) }),
     ...openApiMember(Option.fromUndefinedOr(options?.openApi)),
   };
 };
@@ -4953,10 +4960,13 @@ export function extend(
   };
   // The base's wire names for the members this call doesn't redeclare, then
   // this call's for those it does; `makeNamed` checks them all together.
-  const extra = [...R.keys(options?.attributes ?? {}), ...R.keys(options?.relationships ?? {})];
+  const extra = [
+    ...Record.keys(options?.attributes ?? {}),
+    ...Record.keys(options?.relationships ?? {}),
+  ];
   const names = {
-    ...R.filter(memberNames(base), (_, key) => !extra.includes(key)),
-    ...R.fromEntries(
+    ...Record.filter(memberNames(base), (_, key) => !extra.includes(key)),
+    ...Record.fromEntries(
       extra.map(
         (key) => [key, wireName(Option.fromUndefinedOr(options?.memberNames), key)] as const,
       ),
@@ -5184,7 +5194,7 @@ const intersectRelationships = (members: ReadonlyArray<Any>): Relationships => {
   const [first, ...rest] = members;
   if (first === undefined) return {};
   const result: Record<string, Relationship.Descriptor> = {};
-  Arr.forEach(R.toEntries(first.relationships), ([key, descriptor]) => {
+  Array.forEach(Record.toEntries(first.relationships), ([key, descriptor]) => {
     const shared = rest.every((member) => {
       const other = member.relationships[key];
       return (
@@ -5203,7 +5213,7 @@ const intersectAttributes = (members: ReadonlyArray<Any>): Schema.Struct.Fields 
   const [first, ...rest] = members;
   if (first === undefined) return {};
   const result: Record<string, Schema.Struct.Fields[string]> = {};
-  Arr.forEach(R.toEntries(first.fields.attributes.fields), ([key, schema]) => {
+  Array.forEach(Record.toEntries(first.fields.attributes.fields), ([key, schema]) => {
     if (rest.every((member) => key in member.fields.attributes.fields)) result[key] = schema;
   });
   return result;
@@ -5224,11 +5234,11 @@ const wireTypes = (member: Any): ReadonlyArray<string> =>
  * @since 0.4.0
  * @category guards
  */
-export const isFamily = (u: unknown): u is AnyFamily =>
-  P.hasProperty(u, "members") &&
-  Arr.isArray(u.members) &&
-  "relationships" in u &&
-  "identifier" in u;
+export const isFamily = (input: unknown): input is AnyFamily =>
+  Predicate.hasProperty(input, "members") &&
+  Array.isArray(input.members) &&
+  "relationships" in input &&
+  "identifier" in input;
 
 const asFamily = Option.liftPredicate(isFamily);
 
@@ -5289,11 +5299,11 @@ export function family<
   members: Members,
 ): Family<BaseType, Members, Resource<BaseType, BaseAttributes, BaseRels, BaseMeta, BaseId>>;
 export function family(nameOrBase: string | Any, members: ReadonlyArray<Any>): AnyFamily {
-  if (Arr.isReadonlyArrayEmpty(members)) {
+  if (Array.isReadonlyArrayEmpty(members)) {
     throw declarationError("Resource.family requires at least one member");
   }
-  const base = P.isString(nameOrBase) ? undefined : nameOrBase;
-  const name = P.isString(nameOrBase) ? nameOrBase : nameOrBase.type;
+  const base = Predicate.isString(nameOrBase) ? undefined : nameOrBase;
+  const name = Predicate.isString(nameOrBase) ? nameOrBase : nameOrBase.type;
   validateMemberName("Resource.family", "name", name);
 
   // Members opted out of naming keep the family inline too.

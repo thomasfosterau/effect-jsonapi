@@ -33,7 +33,7 @@ catalog:
   "@effect/sql-sqlite-node": 4.2.1
   # Peers `effect` at its own version.
   "@effect/vitest": 4.2.1
-  "@enfect/oxlint": 0.10.0
+  "@enfect/oxlint": 0.15.0
   # Validates the examples' OpenAPI documents (test/openapi.test.ts).
   "@seriousme/openapi-schema-validator": ^2.12.0
   # Only its Schema subpaths are imported; none of its types reach our

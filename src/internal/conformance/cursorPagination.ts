@@ -6,7 +6,7 @@
  * @since 0.23.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -79,7 +79,7 @@ const prevNext: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/cursor-pagination/prev-next")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
-      if (Arr.isReadonlyArrayEmpty(targets)) return skip(prevNext.rule, NO_CURSORS);
+      if (Array.isReadonlyArrayEmpty(targets)) return skip(prevNext.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
       yield* Effect.forEach(
         targets,
@@ -89,7 +89,7 @@ const prevNext: RuleImpl = {
             if (observation.status !== 200) return;
             const links = linksOf(observation.body);
             const missing = ["prev", "next"].filter((name) => !(name in links));
-            if (!Arr.isReadonlyArrayEmpty(missing)) {
+            if (!Array.isReadonlyArrayEmpty(missing)) {
               findings.push(
                 finding(prevNext.rule, {
                   detail: `${path} answered a page without ${missing.map((name) => `\`links.${name}\``).join(" or ")}`,
@@ -111,6 +111,7 @@ const prevNext: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(prevNext.rule, targets.length, findings, coverageNote(unresolved));
     })(),
 };
@@ -125,7 +126,7 @@ const pageSize: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/cursor-pagination/page-size")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
-      if (Arr.isReadonlyArrayEmpty(targets)) return skip(pageSize.rule, NO_CURSORS);
+      if (Array.isReadonlyArrayEmpty(targets)) return skip(pageSize.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
       let probes = 0;
       yield* Effect.forEach(
@@ -152,6 +153,7 @@ const pageSize: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (probes === 0) return skip(pageSize.rule, "no cursor-paginated collection had an item");
       return settle(pageSize.rule, probes, findings, coverageNote(unresolved));
     })(),
@@ -167,9 +169,9 @@ const invalidSize: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/cursor-pagination/invalid-size")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
-      if (Arr.isReadonlyArrayEmpty(targets)) return skip(invalidSize.rule, NO_CURSORS);
+      if (Array.isReadonlyArrayEmpty(targets)) return skip(invalidSize.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
-      const probes = Arr.flatMap(targets, ({ path }) =>
+      const probes = Array.flatMap(targets, ({ path }) =>
         ["0", "1e1"].map((size) => ({ path, size })),
       );
       yield* Effect.forEach(
@@ -196,6 +198,7 @@ const invalidSize: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(invalidSize.rule, probes.length, findings, coverageNote(unresolved));
     })(),
 };
@@ -216,7 +219,7 @@ const maxSizeExceeded: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/cursor-pagination/max-size-exceeded")(function* () {
       const { targets, unresolved } = cursorTargets(ctx);
-      if (Arr.isReadonlyArrayEmpty(targets)) return skip(maxSizeExceeded.rule, NO_CURSORS);
+      if (Array.isReadonlyArrayEmpty(targets)) return skip(maxSizeExceeded.rule, NO_CURSORS);
       const findings: Array<Finding> = [];
       yield* Effect.forEach(
         targets,
@@ -243,6 +246,7 @@ const maxSizeExceeded: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(maxSizeExceeded.rule, targets.length, findings, coverageNote(unresolved));
     })(),
 };

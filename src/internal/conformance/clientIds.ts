@@ -21,10 +21,10 @@
  * @since 0.18.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { operationsEndpoint, sendOperations } from "./atomic.js";
@@ -364,9 +364,9 @@ const conflictIdRule = (channel: Channel, impl: Rule, see: string): RuleImpl => 
 
 /** The `source.pointer` of every error object a refusal carries that has one. */
 const errorPointers = (observation: Observation): ReadonlyArray<string> =>
-  Arr.filterMap(errorObjectsOf(observation.body), (error) => {
+  Array.filterMap(errorObjectsOf(observation.body), (error) => {
     const source = error["source"];
-    return isJsonObject(source) && P.isString(source["pointer"])
+    return isJsonObject(source) && Predicate.isString(source["pointer"])
       ? Result.succeed(source["pointer"])
       : Result.failVoid;
   });
@@ -385,10 +385,10 @@ const judgePointers = (
 ): Verdict => {
   const wanted = channel.idPointer;
   const pointers = errorPointers(observation);
-  if (Arr.contains(pointers, wanted)) return decided(1, []);
+  if (Array.contains(pointers, wanted)) return decided(1, []);
   return decided(1, [
     finding(impl, {
-      detail: `the 403 to ${detail} ${Arr.match(pointers, {
+      detail: `the 403 to ${detail} ${Array.match(pointers, {
         onEmpty: () => "names no `source.pointer`",
         onNonEmpty: (named) =>
           `names \`source.pointer\` ${named.map((pointer) => `"${pointer}"`).join(", ")}, not ${channel.idNames}`,
@@ -425,13 +425,13 @@ const judgeUnsupported = (
     Option.isSome(channel.operation) &&
     observation.status !== 403 &&
     !succeeded(observation) &&
-    Arr.contains(errorPointers(observation), `${channel.operation.value}/data/type`)
+    Array.contains(errorPointers(observation), `${channel.operation.value}/data/type`)
   )
     return undecided(
       `${channel.under(target, id)} was refused over its \`type\` (${describe(observation)}), which says nothing of its id`,
     );
   const verdict = judgeStatus(impl, target, observation, 403, detail, made);
-  return observation.status === 403 && P.isTagged(verdict, "Decided")
+  return observation.status === 403 && Predicate.isTagged(verdict, "Decided")
     ? judgePointers(channel, impl, observation, channel.under(target, id))
     : verdict;
 };

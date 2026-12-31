@@ -106,7 +106,9 @@ class UndeclaredTx extends ApiError.make<UndeclaredTx>()("UndeclaredTx", {
 declare const bad: <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | UndeclaredTx, R>;
-const a = txApi;
+const currentTxApi = txApi;
 const ws = txWrites;
-// rejects: a transaction failure the operations endpoint does not declare
-export const badTx = ResourceService.operationsLayer(a, "operations", ws, { transaction: bad });
+export const badTx = ResourceService.operationsLayer(currentTxApi, "operations", ws, {
+  // rejects: a transaction failure the operations endpoint does not declare
+  transaction: bad,
+});

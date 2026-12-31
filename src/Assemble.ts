@@ -45,12 +45,12 @@
  *
  * @since 0.16.0
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import type * as ApiError from "./ApiError.js";
 import type * as Document from "./Document.js";
@@ -96,7 +96,7 @@ export type LinkLike = string | URL | { readonly href: string | URL };
 export interface RelationshipObject {
   readonly data?: Schema.NullOr<Schema.Schema<Ref | ReadonlyArray<Ref>>>["Type"];
   readonly links?: { readonly related?: LinkLike; readonly self?: LinkLike };
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
 }
 
 /**
@@ -113,10 +113,10 @@ export interface RelationshipObject {
 export interface ResourceLike {
   readonly type: string;
   readonly id: string;
-  readonly attributes: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, unknown>;
+  readonly attributes: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, unknown>;
   readonly links?: { readonly self?: LinkLike };
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
 }
 
 /**
@@ -170,10 +170,10 @@ export const JSONAPI_MEMBER = { version: "1.1" } as const;
  * @category models
  */
 export interface ResourceDocument<Res extends ResourceLike, I extends ResourceLike = ResourceLike> {
-  readonly data: WireResource<Res> & { readonly meta?: R.ReadonlyRecord<string, unknown> };
+  readonly data: WireResource<Res> & { readonly meta?: Record.ReadonlyRecord<string, unknown> };
   readonly included?: ReadonlyArray<WireResource<I>>;
   readonly links?: { readonly self?: string };
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
   readonly jsonapi: typeof JSONAPI_MEMBER;
 }
 
@@ -191,11 +191,11 @@ export interface CollectionDocument<
   Total extends string = "totalCount",
 > {
   readonly data: ReadonlyArray<
-    WireResource<Res> & { readonly meta?: R.ReadonlyRecord<string, unknown> }
+    WireResource<Res> & { readonly meta?: Record.ReadonlyRecord<string, unknown> }
   >;
   readonly included?: ReadonlyArray<WireResource<I>>;
   readonly links: Handlers.LinksValue;
-  readonly meta: { readonly [K in Total]: number } & R.ReadonlyRecord<string, unknown>;
+  readonly meta: { readonly [K in Total]: number } & Record.ReadonlyRecord<string, unknown>;
   readonly jsonapi: typeof JSONAPI_MEMBER;
 }
 
@@ -263,7 +263,7 @@ export interface RelationshipDocument<Res extends ResourceLike, I extends Resour
 export type CapabilitiesHook<V = unknown> = (
   resource: ResourceLike,
   viewer: V,
-) => R.ReadonlyRecord<string, unknown>;
+) => Record.ReadonlyRecord<string, unknown>;
 
 /**
  * The `meta` member names a capability rule writes. Each defaults to its key
@@ -281,7 +281,7 @@ export interface CapabilityNames {
 const capabilityMeta = (
   write: boolean,
   names: CapabilityNames = {},
-): R.ReadonlyRecord<string, boolean> => ({
+): Record.ReadonlyRecord<string, boolean> => ({
   [names.canEdit ?? "canEdit"]: write,
   [names.canDelete ?? "canDelete"]: write,
 });
@@ -594,28 +594,32 @@ export interface Pagination<Total extends string = "totalCount"> {
 // ---------------------------------------------------------------------------
 
 /** A resource identifier: string `type` and `id`. */
-const isRef = <A>(u: A): u is A & Ref =>
-  P.hasProperty(u, "type") && P.hasProperty(u, "id") && P.isString(u.type) && P.isString(u.id);
+const isRef = <A>(input: A): input is A & Ref =>
+  Predicate.hasProperty(input, "type") &&
+  Predicate.hasProperty(input, "id") &&
+  Predicate.isString(input.type) &&
+  Predicate.isString(input.id);
 
 /** Resource linkage: `null`, one identifier or an identifier array. */
-const isLinkage = <A>(u: A): u is A & Exclude<RelationshipObject["data"], undefined> =>
-  u === null || isRef(u) || (Array.isArray(u) && u.every(isRef));
+const isLinkage = <A>(input: A): input is A & Exclude<RelationshipObject["data"], undefined> =>
+  input === null || isRef(input) || (globalThis.Array.isArray(input) && input.every(isRef));
 
 /** A value {@link toLinkString} accepts. */
-const isLinkLike = <A>(u: A): u is A & LinkLike =>
-  P.isString(u) ||
-  u instanceof URL ||
-  (P.hasProperty(u, "href") && (P.isString(u.href) || u.href instanceof URL));
+const isLinkLike = <A>(input: A): input is A & LinkLike =>
+  Predicate.isString(input) ||
+  input instanceof URL ||
+  (Predicate.hasProperty(input, "href") &&
+    (Predicate.isString(input.href) || input.href instanceof URL));
 
 /** A relationship value whose `links` members are wire strings. */
 interface LinkedRelationship {
-  readonly links: R.ReadonlyRecord<string, unknown>;
+  readonly links: Record.ReadonlyRecord<string, unknown>;
 }
 
 const toLinkString = (value: LinkLike): string => {
-  if (P.isString(value)) return value;
+  if (Predicate.isString(value)) return value;
   if (value instanceof URL) return value.href;
-  return P.isString(value.href) ? value.href : value.href.href;
+  return Predicate.isString(value.href) ? value.href : value.href.href;
 };
 
 /**
@@ -627,14 +631,16 @@ const readRelationship = (
   key: string,
 ): Option.Option<RelationshipObject> => {
   const value = resource.relationships?.[key];
-  if (!P.isObjectKeyword(value) || P.isFunction(value)) return Option.none();
-  if (Array.isArray(value)) return Option.some({ data: Arr.filter(value, isRef) });
-  if (P.hasProperty(value, "data")) {
+  if (!Predicate.isObjectKeyword(value) || Predicate.isFunction(value)) return Option.none();
+  if (globalThis.Array.isArray(value)) return Option.some({ data: Array.filter(value, isRef) });
+  if (Predicate.hasProperty(value, "data")) {
     // Only the members the assembler reads are kept: valid linkage, and a
     // `related` link it can stringify.
-    const links = P.hasProperty(value, "links") ? value.links : undefined;
+    const links = Predicate.hasProperty(value, "links") ? value.links : undefined;
     const related =
-      P.hasProperty(links, "related") && isLinkLike(links.related) ? links.related : undefined;
+      Predicate.hasProperty(links, "related") && isLinkLike(links.related)
+        ? links.related
+        : undefined;
     return Option.some({
       ...definedMember("data", isLinkage(value.data) ? value.data : undefined),
       ...definedMember("links", related === undefined ? undefined : { related }),
@@ -674,14 +680,14 @@ export const relationshipRefs = (resource: ResourceLike, key: string): ReadonlyA
     Option.flatMapNullishOr(readRelationship(resource, key), ({ data }) => data),
     {
       onNone: () => [],
-      onSome: (data) => Arr.ensure(data),
+      onSome: (data) => Array.ensure(data),
     },
   );
 };
 
 /** A relationship object's link block with every member a wire string. */
 const wireRelationshipLinks = <A>(value: A): A | LinkedRelationship => {
-  if (!P.hasProperty(value, "links") || !P.isObject(value.links)) return value;
+  if (!Predicate.hasProperty(value, "links") || !Predicate.isObject(value.links)) return value;
   const links = value.links;
   return {
     ...value,
@@ -689,13 +695,13 @@ const wireRelationshipLinks = <A>(value: A): A | LinkedRelationship => {
       ...links,
       ...definedMember(
         "related",
-        P.hasProperty(links, "related") && isLinkLike(links.related)
+        Predicate.hasProperty(links, "related") && isLinkLike(links.related)
           ? toLinkString(links.related)
           : undefined,
       ),
       ...definedMember(
         "self",
-        P.hasProperty(links, "self") && isLinkLike(links.self)
+        Predicate.hasProperty(links, "self") && isLinkLike(links.self)
           ? toLinkString(links.self)
           : undefined,
       ),
@@ -742,8 +748,8 @@ export function stringifyLinks(resource: ResourceLike): ResourceLike {
       "relationships",
       relationships === undefined
         ? undefined
-        : R.fromEntries(
-            R.toEntries(relationships).map(([key, value]) => [
+        : Record.fromEntries(
+            Record.toEntries(relationships).map(([key, value]) => [
               key,
               // A value without a `links` object (a bare identifier, an
               // identifier array) comes back as it was.
@@ -772,25 +778,25 @@ type WireValue =
 const isWireLeaf = <A>(value: A): value is A & WireValue =>
   value === null ||
   value === undefined ||
-  P.isString(value) ||
-  P.isNumber(value) ||
-  P.isBoolean(value) ||
-  P.isBigInt(value) ||
-  P.isSymbol(value) ||
-  P.isFunction(value);
+  Predicate.isString(value) ||
+  Predicate.isNumber(value) ||
+  Predicate.isBoolean(value) ||
+  Predicate.isBigInt(value) ||
+  Predicate.isSymbol(value) ||
+  Predicate.isFunction(value);
 
 // Any member of a structurally-open resource: the walk decodes nothing.
 const toWireValue = (value: ResourceLike["attributes"][string]): WireValue => {
   if (value instanceof Date) return value.toISOString();
   if (value instanceof URL) return value.href;
-  if (Array.isArray(value)) {
+  if (globalThis.Array.isArray(value)) {
     return value.map((entry) => (entry === undefined ? null : toWireValue(entry)));
   }
-  if (P.isObject(value)) {
-    const toJson = P.hasProperty(value, "toJSON") ? value.toJSON : undefined;
-    if (P.isFunction(toJson)) return toWireValue(toJson.call(value));
+  if (Predicate.isObject(value)) {
+    const toJson = Predicate.hasProperty(value, "toJSON") ? value.toJSON : undefined;
+    if (Predicate.isFunction(toJson)) return toWireValue(toJson.call(value));
     const out: { [key: string]: WireValue } = {};
-    Arr.forEach(R.toEntries(value), ([key, entry]) => {
+    Array.forEach(Record.toEntries(value), ([key, entry]) => {
       // An own `__proto__` member (as `JSON.parse` gives) stays a member.
       if (entry !== undefined) assign(out, key, toWireValue(entry));
     });
@@ -852,8 +858,8 @@ const resourceLike = (resource: Handlers.ResourceIdentifierValue): ResourceLike 
 
 const hasAttributes = <A>(
   resource: A,
-): resource is A & { readonly attributes: R.ReadonlyRecord<string, unknown> } =>
-  P.hasProperty(resource, "attributes") && P.isReadonlyObject(resource.attributes);
+): resource is A & { readonly attributes: Record.ReadonlyRecord<string, unknown> } =>
+  Predicate.hasProperty(resource, "attributes") && Predicate.isReadonlyObject(resource.attributes);
 
 /** The resource-level transform every emitted resource goes through. */
 const onResourceFor = (
@@ -868,7 +874,7 @@ const onResourceFor = (
   // a resource that is both is shaped once, for the primary slot.
   const primaryKeys =
     options.capabilitiesOnIncluded === false
-      ? HashSet.fromIterable(primary.map((r) => `${r.type}\0${r.id}`))
+      ? HashSet.fromIterable(primary.map((result) => `${result.type}\0${result.id}`))
       : undefined;
   // `Handlers.withMeta`'s stamp, called directly: its `Option`-returning
   // compute would allocate a `Some` per stamped resource.
@@ -893,11 +899,11 @@ const isResourceValue = <A extends ResourceLike>(
   resource: A,
 ): resource is A & Handlers.ResourceValue =>
   resource.relationships === undefined ||
-  Arr.every(
-    R.values(resource.relationships),
+  Array.every(
+    Record.values(resource.relationships),
     (value) =>
-      P.isObjectOrArray(value) &&
-      (!P.hasProperty(value, "data") || value.data === undefined || isLinkage(value.data)),
+      Predicate.isObjectOrArray(value) &&
+      (!Predicate.hasProperty(value, "data") || value.data === undefined || isLinkage(value.data)),
   );
 
 const asValue = (resource: ResourceLike): Handlers.ResourceValue => {
@@ -1032,7 +1038,9 @@ export function resource<E, R>(
         // An empty walk keeps the key: the request carried `include`.
         ...someMember(
           "included",
-          Option.map(included, (resources) => resources.map((r) => asValue(stringifyLinks(r)))),
+          Option.map(included, (resources) =>
+            resources.map((result) => asValue(stringifyLinks(result))),
+          ),
         ),
         onResource: onResourceFor(options, [wired]),
       });
@@ -1048,7 +1056,7 @@ export function resource<E, R>(
 const withoutEmptyIncluded = <T extends { readonly included?: ReadonlyArray<unknown> }>(
   document: T,
 ): Omit<T, "included"> | T => {
-  if (document.included === undefined || Arr.isReadonlyArrayNonEmpty(document.included))
+  if (document.included === undefined || Array.isReadonlyArrayNonEmpty(document.included))
     return document;
   const { included: _included, ...rest } = document;
   return rest;
@@ -1094,7 +1102,7 @@ function assembleCollection<E, R>(
       const included = [...(options.included ?? []), ...Option.getOrElse(resolved, () => [])];
       const built = Handlers.collection(wired.map(asValue), {
         ...top,
-        included: included.map((r) => asValue(stringifyLinks(r))),
+        included: included.map((result) => asValue(stringifyLinks(result))),
         onResource: onResourceFor(options, wired),
       });
       // The value is the caller's `D` by construction: the wired, stamped
@@ -1425,7 +1433,7 @@ export function relationship(
   // sparse-fieldset exemption the projection carries.
   const included = Handlers.buildIncluded(
     relationshipRefs(input.parent, input.key),
-    (input.included ?? []).map((r) => asValue(stringifyLinks(r))),
+    (input.included ?? []).map((result) => asValue(stringifyLinks(result))),
     { onResource: onResourceFor(input, []) },
   );
   const rel = readRelationship(input.parent, input.key);

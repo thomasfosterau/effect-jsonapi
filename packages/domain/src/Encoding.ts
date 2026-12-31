@@ -6,10 +6,10 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -41,13 +41,13 @@ export interface Encoded {
   /** The resource or family itself. */
   readonly resource: Resource.Any;
   /** The type's relationships the resource carries as linkage, by field name. */
-  readonly relationships: R.ReadonlyRecord<string, DomainRelationship.Relationship>;
+  readonly relationships: Record.ReadonlyRecord<string, DomainRelationship.Relationship>;
   /** The inverses the resource carries as related links, by name. */
-  readonly inverses: R.ReadonlyRecord<string, DomainRelationship.Inverse>;
+  readonly inverses: Record.ReadonlyRecord<string, DomainRelationship.Inverse>;
   /** The attribute open statements are served under, when the resource opted in. */
   readonly statements: Option.Option<string>;
   /** A family's members, by their domain type's name; empty for a single resource. */
-  readonly members: R.ReadonlyRecord<string, Resource.Any>;
+  readonly members: Record.ReadonlyRecord<string, Resource.Any>;
 }
 
 const registry = new WeakMap<object, Encoded>();
@@ -375,7 +375,7 @@ const asSchema = (field: Schema.Constraint): Schema.Top =>
 const isOptional = (schema: Schema.Top): boolean => schema.ast.context?.isOptional === true;
 
 const innerOf = (schema: Schema.Top): Schema.Top =>
-  isOptional(schema) && P.hasProperty(schema, "schema") && Schema.isSchema(schema.schema)
+  isOptional(schema) && Predicate.hasProperty(schema, "schema") && Schema.isSchema(schema.schema)
     ? schema.schema
     : schema;
 
@@ -385,17 +385,17 @@ const isScalarAst = (ast: SchemaAST.AST): boolean =>
   SchemaAST.isNumber(ast) ||
   SchemaAST.isBoolean(ast) ||
   SchemaAST.isNull(ast) ||
-  (SchemaAST.isLiteral(ast) && !P.isBigInt(ast.literal)) ||
+  (SchemaAST.isLiteral(ast) && !Predicate.isBigInt(ast.literal)) ||
   SchemaAST.isTemplateLiteral(ast) ||
-  (SchemaAST.isUnion(ast) && Arr.every(ast.types, isScalarAst));
+  (SchemaAST.isUnion(ast) && Array.every(ast.types, isScalarAst));
 
 const isStringAst = (ast: SchemaAST.AST): boolean =>
   SchemaAST.isString(ast) ||
   SchemaAST.isTemplateLiteral(ast) ||
-  (SchemaAST.isLiteral(ast) && P.isString(ast.literal)) ||
+  (SchemaAST.isLiteral(ast) && Predicate.isString(ast.literal)) ||
   (SchemaAST.isUnion(ast) &&
-    Arr.every(ast.types, (member) => SchemaAST.isNull(member) || isStringAst(member)) &&
-    Arr.some(ast.types, (member) => !SchemaAST.isNull(member)));
+    Array.every(ast.types, (member) => SchemaAST.isNull(member) || isStringAst(member)) &&
+    Array.some(ast.types, (member) => !SchemaAST.isNull(member)));
 
 /** `schema` declared filterable and sortable when its encoded form is a scalar. */
 const queryable = (schema: Schema.Top): Schema.Top => {
@@ -422,11 +422,11 @@ const attributeOf = (field: Schema.Top): Schema.Top =>
 const unknownKeys = (
   type: string,
   what: string,
-  given: R.ReadonlyRecord<string, unknown>,
+  given: Record.ReadonlyRecord<string, unknown>,
   known: ReadonlyArray<string>,
 ): void =>
   Option.match(
-    Arr.findFirst(R.keys(given), (key) => !Arr.contains(known, key)),
+    Array.findFirst(Record.keys(given), (key) => !Array.contains(known, key)),
     {
       onNone: () => undefined,
       onSome: (key) => fail(type, `${type} has no ${what} named ${key}`),
@@ -436,11 +436,11 @@ const unknownKeys = (
 const missingKeys = (
   type: string,
   what: string,
-  given: R.ReadonlyRecord<string, unknown>,
+  given: Record.ReadonlyRecord<string, unknown>,
   known: ReadonlyArray<string>,
 ): void =>
   Option.match(
-    Arr.findFirst(known, (key) => !R.has(given, key)),
+    Array.findFirst(known, (key) => !Record.has(given, key)),
     {
       onNone: () => undefined,
       onSome: (key) =>
@@ -547,9 +547,9 @@ export function resource(
   type: Type.Any,
   options: {
     readonly type: string;
-    readonly relationships?: R.ReadonlyRecord<string, Target>;
-    readonly inverses?: R.ReadonlyRecord<string, Target>;
-    readonly attributes?: R.ReadonlyRecord<string, AttributeOverride>;
+    readonly relationships?: Record.ReadonlyRecord<string, Target>;
+    readonly inverses?: Record.ReadonlyRecord<string, Target>;
+    readonly attributes?: Record.ReadonlyRecord<string, AttributeOverride>;
     readonly statements?: boolean;
   },
 ): Resource.Any {
@@ -562,34 +562,34 @@ export function resource(
   const givenRels = options.relationships ?? {};
   const givenInverses = options.inverses ?? {};
   const overrides = options.attributes ?? {};
-  const relationshipNames = Arr.map(relationships, (relationship) => relationship.name);
+  const relationshipNames = Array.map(relationships, (relationship) => relationship.name);
   unknownKeys(name, "relationship", givenRels, relationshipNames);
   missingKeys(name, "relationship", givenRels, relationshipNames);
-  const inverseNames = Arr.map(inverses, (inverse) => inverse.name);
+  const inverseNames = Array.map(inverses, (inverse) => inverse.name);
   unknownKeys(name, "inverse", givenInverses, inverseNames);
   missingKeys(name, "inverse", givenInverses, inverseNames);
-  const fields = R.map(type.fields, asSchema);
-  const plain = R.filter(
+  const fields = Record.map(type.fields, asSchema);
+  const plain = Record.filter(
     fields,
-    (field, key) => !Arr.contains(relationshipNames, key) && !FieldRole.has(field, "sensitive"),
+    (field, key) => !Array.contains(relationshipNames, key) && !FieldRole.has(field, "sensitive"),
   );
-  unknownKeys(name, "attribute", overrides, R.keys(plain));
+  unknownKeys(name, "attribute", overrides, Record.keys(plain));
   const statements = options.statements === true ? Option.some("statements") : Option.none();
-  if (Option.isSome(statements) && R.has(type.fields, statements.value)) {
+  if (Option.isSome(statements) && Record.has(type.fields, statements.value)) {
     fail(
       name,
       `${name} declares a field named statements, which its open statements would replace`,
     );
   }
   const attributes: Schema.Struct.Fields = {
-    ...R.filterMap(plain, (field, key) => {
-      const override = R.get(overrides, key);
+    ...Record.filterMap(plain, (field, key) => {
+      const override = Record.get(overrides, key);
       return Option.match(override, {
         onNone: () => Result.succeed(attributeOf(field)),
         onSome: (given) => (given === false ? Result.failVoid : Result.succeed(given)),
       });
     }),
-    ...R.fromEntries(
+    ...Record.fromEntries(
       Option.toArray(
         Option.map(
           statements,
@@ -598,13 +598,13 @@ export function resource(
       ),
     ),
   };
-  const linked = Arr.filterMap(relationships, (relationship) => {
+  const linked = Array.filterMap(relationships, (relationship) => {
     const target = givenRels[relationship.name];
     return target === undefined || target === false
       ? Result.failVoid
       : Result.succeed([relationship, target] as const);
   });
-  const related = Arr.filterMap(inverses, (inverse) => {
+  const related = Array.filterMap(inverses, (inverse) => {
     const target = givenInverses[inverse.name];
     return target === undefined || target === false
       ? Result.failVoid
@@ -614,8 +614,8 @@ export function resource(
     id: Id,
     attributes,
     relationships: {
-      ...R.fromEntries(
-        Arr.map(
+      ...Record.fromEntries(
+        Array.map(
           linked,
           ([relationship, target]) =>
             [
@@ -624,8 +624,8 @@ export function resource(
             ] as const,
         ),
       ),
-      ...R.fromEntries(
-        Arr.map(
+      ...Record.fromEntries(
+        Array.map(
           related,
           ([inverse, target]) => [inverse.name, Relationship.paginated(target)] as const,
         ),
@@ -636,10 +636,12 @@ export function resource(
     ontology,
     domainType: type,
     resource: derived,
-    relationships: R.fromEntries(
-      Arr.map(linked, ([relationship]) => [relationship.name, relationship] as const),
+    relationships: Record.fromEntries(
+      Array.map(linked, ([relationship]) => [relationship.name, relationship] as const),
     ),
-    inverses: R.fromEntries(Arr.map(related, ([inverse]) => [inverse.name, inverse] as const)),
+    inverses: Record.fromEntries(
+      Array.map(related, ([inverse]) => [inverse.name, inverse] as const),
+    ),
     statements,
     members: {},
   });
@@ -673,19 +675,19 @@ export function family(
   type: Type.Any,
   members: ReadonlyArray<Resource.Any>,
 ): Resource.Any {
-  const encodings = Arr.map(members, encodingOrThrow);
-  const byType = R.fromEntries(
-    Arr.map(encodings, (encoding) => [encoding.domainType.name, encoding] as const),
+  const encodings = Array.map(members, encodingOrThrow);
+  const byType = Record.fromEntries(
+    Array.map(encodings, (encoding) => [encoding.domainType.name, encoding] as const),
   );
-  if (R.size(byType) !== encodings.length) {
+  if (Record.size(byType) !== encodings.length) {
     fail(type.name, `two members of ${type.name}'s family encode the same type`);
   }
-  const extent = Arr.map(ontology.extent(type), (member) => member.name);
-  const stray = Arr.findFirst(R.keys(byType), (name) => !Arr.contains(extent, name));
+  const extent = Array.map(ontology.extent(type), (member) => member.name);
+  const stray = Array.findFirst(Record.keys(byType), (name) => !Array.contains(extent, name));
   if (Option.isSome(stray)) {
     fail(type.name, `${stray.value} is not in ${type.name}'s extent`);
   }
-  const absent = Arr.findFirst(extent, (name) => !R.has(byType, name));
+  const absent = Array.findFirst(extent, (name) => !Record.has(byType, name));
   if (Option.isSome(absent)) {
     fail(type.name, `${type.name}'s family has no member for ${absent.value}`);
   }
@@ -703,7 +705,7 @@ export function family(
   registry.set(derived, {
     ...base,
     resource: derived,
-    members: R.map(byType, (encoding) => encoding.resource),
+    members: Record.map(byType, (encoding) => encoding.resource),
   });
   return derived;
 }

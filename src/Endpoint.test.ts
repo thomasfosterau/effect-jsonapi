@@ -1,8 +1,8 @@
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import { it, layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import type * as Scope from "effect/Scope";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf, onTestFinished } from "vite-plus/test";
@@ -66,9 +66,9 @@ function definedAttributes<A extends Record<string, unknown>>(
 ): { readonly [K in keyof A]: Exclude<A[K], undefined> };
 // Erased: the overload names the members the filter keeps.
 function definedAttributes<V>(
-  attributes: R.ReadonlyRecord<string, V>,
-): R.ReadonlyRecord<string, Exclude<V, undefined>> {
-  return R.filter(attributes, P.isNotUndefined);
+  attributes: Record.ReadonlyRecord<string, V>,
+): Record.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return Record.filter(attributes, Predicate.isNotUndefined);
 }
 
 /**
@@ -123,7 +123,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
   code: "not_found",
   title: "Resource not found",
   fields: { id: Schema.String },
-  detail: (e) => `Article ${e.id} not found`,
+  detail: (entry) => `Article ${entry.id} not found`,
 }) {}
 
 // ---------------------------------------------------------------------------
@@ -393,10 +393,10 @@ describe("endpoint conventions", () => {
   });
 
   it("attaches the JSON:API protocol middlewares to every endpoint", () => {
-    Arr.forEach(
+    Array.forEach(
       [fetchArticle, listArticles, createArticle, updateArticle, deleteArticle],
       (endpoint) => {
-        const middlewareIds = [...endpoint.middlewares].map((m) => m.key);
+        const middlewareIds = [...endpoint.middlewares].map((key) => key.key);
         expect(middlewareIds).toContain("effect-jsonapi/ContentNegotiation");
         expect(middlewareIds).toContain("effect-jsonapi/SchemaErrors");
       },
@@ -405,7 +405,7 @@ describe("endpoint conventions", () => {
 
   it("groups take the resource type as their identifier", () => {
     expect(articles.identifier).toBe("articles");
-    expect(R.keys(articles.endpoints)).toEqual([
+    expect(Record.keys(articles.endpoints)).toEqual([
       "get",
       "list",
       "create",
@@ -426,7 +426,7 @@ describe("endpoint conventions", () => {
       Endpoint.collection([Article, Person], { name: "search", path: "/search" }),
     );
     expect(group.identifier).toBe("search");
-    expect(R.keys(group.endpoints)).toEqual(["search"]);
+    expect(Record.keys(group.endpoints)).toEqual(["search"]);
   });
 });
 
@@ -458,7 +458,7 @@ describe("Endpoint.collection", () => {
   });
 
   it("attaches the JSON:API protocol middlewares", () => {
-    const middlewareIds = [...searchEndpoint.middlewares].map((m) => m.key);
+    const middlewareIds = [...searchEndpoint.middlewares].map((key) => key.key);
     expect(middlewareIds).toContain("effect-jsonapi/ContentNegotiation");
     expect(middlewareIds).toContain("effect-jsonapi/SchemaErrors");
   });
@@ -555,7 +555,7 @@ describe("relationship endpoint conventions", () => {
   });
 
   it("attaches the JSON:API protocol middlewares", () => {
-    Arr.forEach(
+    Array.forEach(
       [
         relatedAuthor,
         relatedComments,
@@ -565,7 +565,7 @@ describe("relationship endpoint conventions", () => {
         removeCommentsRelationship,
       ],
       (endpoint) => {
-        const middlewareIds = [...endpoint.middlewares].map((m) => m.key);
+        const middlewareIds = [...endpoint.middlewares].map((key) => key.key);
         expect(middlewareIds).toContain("effect-jsonapi/ContentNegotiation");
         expect(middlewareIds).toContain("effect-jsonapi/SchemaErrors");
       },
@@ -687,7 +687,7 @@ describe("Endpoint.operations", () => {
   });
 
   it("attaches the JSON:API protocol middlewares", () => {
-    const middlewareIds = [...operationsEndpoint.middlewares].map((m) => m.key);
+    const middlewareIds = [...operationsEndpoint.middlewares].map((key) => key.key);
     expect(middlewareIds).toContain("effect-jsonapi/ContentNegotiation");
     expect(middlewareIds).toContain("effect-jsonapi/SchemaErrors");
   });
@@ -1136,7 +1136,7 @@ describe("Endpoint.resource / Group.resource", () => {
   it("Group.resource builds a group named after the resource with that endpoint set", () => {
     const group = Group.resource(Article, { error: [ArticleNotFound] });
     expect(group.identifier).toBe("articles");
-    expect(R.keys(group.endpoints)).toEqual(fullEndpointNames);
+    expect(Record.keys(group.endpoints)).toEqual(fullEndpointNames);
   });
 
   it("derives query parameters: list & to-many related carry a query schema; create/update/delete don't", () => {
@@ -1144,7 +1144,7 @@ describe("Endpoint.resource / Group.resource", () => {
       page: Query.Page.Offset,
       filter: { author: Schema.optionalKey(Schema.String) },
     });
-    const byName = R.fromEntries(endpoints.map((endpoint) => [endpoint.identifier, endpoint]));
+    const byName = Record.fromEntries(endpoints.map((endpoint) => [endpoint.identifier, endpoint]));
     expect(named(byName, "list").query).toBeDefined();
     expect(named(byName, "comments").query).toBeDefined(); // paginated related collection
     expect(named(byName, "author").query).toBeDefined(); // include/fields on the to-one related URL
@@ -1154,7 +1154,7 @@ describe("Endpoint.resource / Group.resource", () => {
   });
 
   it("conventional methods and paths", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article).map((endpoint) => [endpoint.identifier, endpoint]),
     );
     expect([named(byName, "delete").method, named(byName, "delete").path]).toEqual([
@@ -1176,16 +1176,16 @@ describe("Endpoint.resource / Group.resource", () => {
       endpoints: { create: false, update: false, delete: false },
       relationships: false,
     });
-    expect(R.keys(group.endpoints)).toEqual(["get", "list"]);
+    expect(Record.keys(group.endpoints)).toEqual(["get", "list"]);
   });
 
   it("`relationships: false` keeps CRUD but drops relationship endpoints", () => {
     const group = Group.resource(Article, { relationships: false });
-    expect(R.keys(group.endpoints)).toEqual(["get", "list", "create", "update", "delete"]);
+    expect(Record.keys(group.endpoints)).toEqual(["get", "list", "create", "update", "delete"]);
   });
 
   it("`endpoints` object can rename/repath and re-error individual endpoints", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         endpoints: {
           get: { name: "show", path: "/articles/:id/full" },
@@ -1201,7 +1201,7 @@ describe("Endpoint.resource / Group.resource", () => {
 
   it("`relationships` object excludes named relationships (others stay)", () => {
     const group = Group.resource(Article, { relationships: { comments: false } });
-    const keys = R.keys(group.endpoints);
+    const keys = Record.keys(group.endpoints);
     // author relationship endpoints remain; comments' are gone
     expect(keys).toContain("author");
     expect(keys).not.toContain("comments");
@@ -1209,7 +1209,7 @@ describe("Endpoint.resource / Group.resource", () => {
   });
 
   it("per-endpoint `include: false` removes `?include=` for just that endpoint", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         include: true,
         endpoints: { get: { include: false } },
@@ -1231,7 +1231,7 @@ describe("Endpoint.resource / Group.resource", () => {
       attributes: { name: Schema.NonEmptyString },
       meta: Schema.Struct({ revision: Schema.Int }),
     });
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Widget, {
         relationships: false,
         meta: (base) => Schema.Struct({ ...base.fields, total: Schema.Int }),
@@ -1251,7 +1251,7 @@ describe("Endpoint.resource / Group.resource", () => {
     class Stats extends Schema.Class<Stats, { readonly brand: unique symbol }>("Stats")({
       total: Schema.Int,
     }) {}
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false, meta: Stats }).map((endpoint) => [
         endpoint.identifier,
         endpoint,
@@ -1334,6 +1334,7 @@ describe("Endpoint.resource / Group.resource", () => {
               const deleted = yield* client.comments.delete({
                 params: { id: Comment.Id.make("5") },
               });
+
               return { fetched, author, deleted };
             }),
           );
@@ -1414,8 +1415,8 @@ describe("Endpoint.create / Endpoint.update payload override", () => {
       enveloped.method,
       enveloped.path,
     ]);
-    expect([...flat.middlewares].map((m) => m.key)).toEqual(
-      [...enveloped.middlewares].map((m) => m.key),
+    expect([...flat.middlewares].map((key) => key.key)).toEqual(
+      [...enveloped.middlewares].map((key) => key.key),
     );
   });
 
@@ -1432,7 +1433,7 @@ describe("Endpoint.create / Endpoint.update payload override", () => {
   });
 
   it("threads through Endpoint.resource's per-endpoint create/update config", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         relationships: false,
         endpoints: {
@@ -1452,7 +1453,7 @@ describe("Endpoint.create / Endpoint.update payload override", () => {
   });
 
   it("leaves Endpoint.resource's write payloads enveloped when no override is given (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false }).map((endpoint) => [
         endpoint.identifier,
         endpoint,
@@ -1661,13 +1662,13 @@ describe("Endpoint.delete success override", () => {
       deleteArticle.method,
       deleteArticle.path,
     ]);
-    expect([...tombstone.middlewares].map((m) => m.key)).toEqual(
-      [...deleteArticle.middlewares].map((m) => m.key),
+    expect([...tombstone.middlewares].map((key) => key.key)).toEqual(
+      [...deleteArticle.middlewares].map((key) => key.key),
     );
   });
 
   it("threads through Endpoint.resource's per-endpoint delete config", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         relationships: false,
         endpoints: { delete: { success: Tombstone } },
@@ -1677,7 +1678,7 @@ describe("Endpoint.delete success override", () => {
   });
 
   it("leaves Endpoint.resource's delete at 204 when no override is given (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false }).map((endpoint) => [
         endpoint.identifier,
         endpoint,
@@ -1793,8 +1794,8 @@ describe("Endpoint.list query override", () => {
       composed.method,
       composed.path,
     ]);
-    expect([...flat.middlewares].map((m) => m.key)).toEqual(
-      [...composed.middlewares].map((m) => m.key),
+    expect([...flat.middlewares].map((key) => key.key)).toEqual(
+      [...composed.middlewares].map((key) => key.key),
     );
   });
 
@@ -1811,7 +1812,7 @@ describe("Endpoint.list query override", () => {
   });
 
   it("threads through Endpoint.resource's per-endpoint list config", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         relationships: false,
         endpoints: { list: { query: FlatListQuery } },
@@ -1826,7 +1827,7 @@ describe("Endpoint.list query override", () => {
   });
 
   it("leaves Endpoint.resource's list query package-composed when no override is given (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false, page: Query.Page.Offset }).map(
         (endpoint) => [endpoint.identifier, endpoint],
       ),
@@ -1944,7 +1945,7 @@ describe("Endpoint include path constraints", () => {
   });
 
   it("threads through Endpoint.resource, per endpoint and top level", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         include: { depth: 1 },
         endpoints: { get: { include: { paths: ["author"] } } },
@@ -1970,7 +1971,7 @@ describe("Endpoint include path constraints", () => {
   });
 
   it("leaves Endpoint.resource advertising the full depth-2 graph by default (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false }).map((endpoint) => [
         endpoint.identifier,
         endpoint,
@@ -2099,13 +2100,13 @@ describe("primary-data success override", () => {
       standard.method,
       standard.path,
     ]);
-    expect([...wire.middlewares].map((m) => m.key)).toEqual(
-      [...standard.middlewares].map((m) => m.key),
+    expect([...wire.middlewares].map((key) => key.key)).toEqual(
+      [...standard.middlewares].map((key) => key.key),
     );
   });
 
   it("threads through Endpoint.resource's per-endpoint get/list/create/update config", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         relationships: false,
         endpoints: {
@@ -2117,7 +2118,7 @@ describe("primary-data success override", () => {
       }).map((endpoint) => [endpoint.identifier, endpoint]),
     );
 
-    Arr.forEach(["get", "create", "update"], (name) => {
+    Array.forEach(["get", "create", "update"], (name) => {
       const decoded = Schema.decodeSync(successSchemaOf(named(byName, name)))({
         data: wireArticle,
       });
@@ -2136,14 +2137,14 @@ describe("primary-data success override", () => {
   });
 
   it("leaves Endpoint.resource's documents at the resource's own when no override is given (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false }).map((endpoint) => [
         endpoint.identifier,
         endpoint,
       ]),
     );
 
-    Arr.forEach(["get", "create", "update"], (name) => {
+    Array.forEach(["get", "create", "update"], (name) => {
       const decoded = Schema.decodeSync(successSchemaOf(named(byName, name)))({
         data: wireArticle,
       });
@@ -2203,7 +2204,7 @@ describe("HTTP round-trip with a wire success document", () => {
   const WireLive = HttpApiBuilder.group(WireApi, "articles", (handlers) =>
     handlers
       .handle("get", ({ params }) =>
-        loadArticle(params.id).pipe(Effect.map((a) => ({ data: assemble(a) }))),
+        loadArticle(params.id).pipe(Effect.map((value) => ({ data: assemble(value) }))),
       )
       .handle("list", ({ query }) =>
         Effect.succeed({
@@ -2402,8 +2403,8 @@ describe("Endpoint.create / Endpoint.update status override", () => {
       createArticle.method,
       createArticle.path,
     ]);
-    expect([...ok.middlewares].map((m) => m.key)).toEqual(
-      [...createArticle.middlewares].map((m) => m.key),
+    expect([...ok.middlewares].map((key) => key.key)).toEqual(
+      [...createArticle.middlewares].map((key) => key.key),
     );
     expectTypeOf<HttpApiEndpoint.Payload<typeof ok>["Type"]>().toEqualTypeOf<
       typeof Article.createPayload.Type
@@ -2537,8 +2538,8 @@ describe("Endpoint.create / Endpoint.update payload media type", () => {
       createArticle.method,
       createArticle.path,
     ]);
-    expect([...plain.middlewares].map((m) => m.key)).toEqual(
-      [...createArticle.middlewares].map((m) => m.key),
+    expect([...plain.middlewares].map((key) => key.key)).toEqual(
+      [...createArticle.middlewares].map((key) => key.key),
     );
   });
 
@@ -2647,8 +2648,8 @@ describe("Endpoint.get query override", () => {
       composed.method,
       composed.path,
     ]);
-    expect([...flat.middlewares].map((m) => m.key)).toEqual(
-      [...composed.middlewares].map((m) => m.key),
+    expect([...flat.middlewares].map((key) => key.key)).toEqual(
+      [...composed.middlewares].map((key) => key.key),
     );
     expectTypeOf<HttpApiEndpoint.Success<typeof flat>["Type"]>().toEqualTypeOf<
       HttpApiEndpoint.Success<typeof composed>["Type"]
@@ -2668,7 +2669,7 @@ describe("Endpoint.get query override", () => {
   });
 
   it("threads through Endpoint.resource's per-endpoint get config", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, {
         relationships: false,
         endpoints: { get: { query: FlatGetQuery } },
@@ -2680,7 +2681,7 @@ describe("Endpoint.get query override", () => {
   });
 
   it("leaves Endpoint.resource's get query package-composed when no override is given (regression)", () => {
-    const byName = R.fromEntries(
+    const byName = Record.fromEntries(
       Endpoint.resource(Article, { relationships: false }).map((endpoint) => [
         endpoint.identifier,
         endpoint,

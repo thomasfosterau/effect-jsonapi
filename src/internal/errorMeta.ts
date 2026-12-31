@@ -19,17 +19,17 @@
  * repeated-key list (`include[1]`) still reaches the annotation on the list's
  * element schema.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import type * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import type * as SchemaIssue from "effect/SchemaIssue";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { type Vocabulary, vocabularyOf } from "./vocabulary.js";
 
 /** The `meta` a vocabulary renders as: members merged into the error object's `meta`. */
-type ErrorMeta = R.ReadonlyRecord<string, unknown>;
+type ErrorMeta = Record.ReadonlyRecord<string, unknown>;
 
 // The `meta` member each family's vocabulary renders under. A family not
 // listed here publishes its vocabulary to the support check only.
@@ -76,7 +76,7 @@ const collect = (
     Match.tag("Pointer", (issue) => collect(issue.issue, [...path, ...issue.path], found)),
     Match.tag("Filter", "Encoding", (issue) => collect(issue.issue, path, found)),
     Match.tag("Composite", "AnyOf", (issue) => {
-      Arr.forEach(issue.issues, (child) => {
+      Array.forEach(issue.issues, (child) => {
         collect(child, path, found);
       });
     }),
@@ -100,7 +100,7 @@ export const indexErrorMeta = (
   collect(issue, [], found);
   return (path) =>
     Option.map(
-      Arr.reduce(found, Option.none<Found>(), (current, candidate) =>
+      Array.reduce(found, Option.none<Found>(), (current, candidate) =>
         isPrefix(candidate.path, path) &&
         Option.match(current, {
           onNone: () => true,

@@ -7,12 +7,12 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type * as Schema from "effect/Schema";
 import {
   coverageNote,
@@ -69,19 +69,19 @@ const rule = (
 
 const READ_ROLES: ReadonlyArray<Role> = ["collection", "resource", "related", "relationship"];
 
-const keysOf = (object: R.ReadonlyRecord<string, Schema.Json>): ReadonlyArray<string> =>
-  R.keys(object);
+const keysOf = (object: Record.ReadonlyRecord<string, Schema.Json>): ReadonlyArray<string> =>
+  Record.keys(object);
 
 /** A document's primary data as the resource objects in it. */
 const primaryObjects = (document: Schema.JsonObject): ReadonlyArray<Schema.JsonObject> => {
   const data = document["data"];
   if (data === undefined) return [];
-  return Arr.filter(isJsonArray(data) ? data : [data], isJsonObject);
+  return Array.filter(isJsonArray(data) ? data : [data], isJsonObject);
 };
 
 /** The identities resource linkage holds: one, `null`'s none, or an array's each. */
 const linkageIdentities = (data: Schema.Json): ReadonlyArray<string> =>
-  Arr.flatMap(isJsonArray(data) ? data : [data], (identifier) =>
+  Array.flatMap(isJsonArray(data) ? data : [data], (identifier) =>
     isJsonObject(identifier) ? Option.toArray(identity(identifier)) : [],
   );
 
@@ -111,10 +111,10 @@ const noUnrequestedIncluded: RuleImpl = {
     Effect.fn("spec/document/no-unrequested-included")(function* () {
       const impl = noUnrequestedIncluded.rule;
       const { resolved, unresolved } = probeable(ctx, READ_ROLES);
-      const including = Arr.filter(resolved, ({ endpoint }) =>
+      const including = Array.filter(resolved, ({ endpoint }) =>
         endpoint.queryKeys.includes("include"),
       );
-      if (Arr.isReadonlyArrayEmpty(including))
+      if (Array.isReadonlyArrayEmpty(including))
         return skip(impl, noProbeReason("read endpoint declaring `include`", unresolved));
       const findings: Array<Finding> = [];
       let probes = 0;
@@ -132,11 +132,11 @@ const noUnrequestedIncluded: RuleImpl = {
                 : yield* Effect.map(ctx.request({ url: path, headers: jsonApiAccept }), (bare) => {
                     probes += 1;
                     return Option.flatMap(documentOf(bare.body), (document) =>
-                      Arr.findFirst(primaryObjects(document), () => true).pipe(
+                      Array.findFirst(primaryObjects(document), () => true).pipe(
                         Option.flatMap((first) => {
                           const relationships = first["relationships"];
                           return isJsonObject(relationships)
-                            ? Arr.findFirst(keysOf(relationships), (candidate) => {
+                            ? Array.findFirst(keysOf(relationships), (candidate) => {
                                 const relationship = relationships[candidate];
                                 return isJsonObject(relationship) && "data" in relationship;
                               })
@@ -158,12 +158,12 @@ const noUnrequestedIncluded: RuleImpl = {
             if (Option.isNone(requested)) return;
             evaluated += 1;
             const allowed = MutableHashSet.fromIterable(requested.value);
-            const extra = Arr.filter(
-              Arr.filter(included, isJsonObject),
+            const extra = Array.filter(
+              Array.filter(included, isJsonObject),
               (member) =>
                 !Option.exists(identity(member), (key) => MutableHashSet.has(allowed, key)),
             );
-            if (Arr.isReadonlyArrayNonEmpty(extra))
+            if (Array.isReadonlyArrayNonEmpty(extra))
               findings.push(
                 finding(impl, {
                   detail: `${url} included resources the path \`${name.value}\` does not reach from the primary data`,
@@ -175,6 +175,7 @@ const noUnrequestedIncluded: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0)
         return skip(
           impl,
@@ -194,14 +195,14 @@ const requestedIdentities = (
   const data = document["data"];
   if (data === undefined) return Option.none();
   if (endpoint.role === "relationship") return Option.some(linkageIdentities(data));
-  const linkages = Arr.map(primaryObjects(document), (resource) => {
+  const linkages = Array.map(primaryObjects(document), (resource) => {
     const relationships = resource["relationships"];
     const relationship = isJsonObject(relationships) ? relationships[name] : undefined;
     return relationship !== undefined && isJsonObject(relationship) && "data" in relationship
       ? Option.some(linkageIdentities(relationship["data"] ?? null))
       : Option.none();
   });
-  return Option.map(Option.all(linkages), Arr.flatten);
+  return Option.map(Option.all(linkages), Array.flatten);
 };
 
 // ---------------------------------------------------------------------------
@@ -212,11 +213,11 @@ const underAbsent =
   (role: "relationship" | "related", impl: Rule, what: string): RuleImpl["run"] =>
   (ctx) =>
     Effect.gen(function* () {
-      const paths = Arr.flatMap(
-        Arr.filter(ctx.endpoints, (endpoint) => endpoint.role === role),
+      const paths = Array.flatMap(
+        Array.filter(ctx.endpoints, (endpoint) => endpoint.role === role),
         (endpoint: Discovered) => Option.toArray(pathWith(endpoint, ctx.options.absentId)),
       );
-      if (Arr.isReadonlyArrayEmpty(paths))
+      if (Array.isReadonlyArrayEmpty(paths))
         return skip(impl, `no ${what} endpoint with exactly one path parameter`);
       const findings: Array<Finding> = [];
       yield* Effect.forEach(
@@ -235,6 +236,7 @@ const underAbsent =
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(
         impl,
         paths.length,
@@ -278,13 +280,15 @@ const relatedNotFound: RuleImpl = {
 // The id of a resource in `document`'s primary data whose `name` linkage is
 // `null`: an empty to-one relationship.
 const emptyToOne = (document: Schema.JsonObject, name: string): Option.Option<string> =>
-  Arr.findFirst(primaryObjects(document), (resource) => {
+  Array.findFirst(primaryObjects(document), (resource) => {
     const relationships = resource["relationships"];
     const relationship = isJsonObject(relationships) ? relationships[name] : undefined;
     return (
       relationship !== undefined && isJsonObject(relationship) && relationship["data"] === null
     );
-  }).pipe(Option.flatMap((resource) => Option.liftPredicate(resource["id"] ?? null, P.isString)));
+  }).pipe(
+    Option.flatMap((resource) => Option.liftPredicate(resource["id"] ?? null, Predicate.isString)),
+  );
 
 const relatedToOneNull: RuleImpl = {
   rule: rule(
@@ -297,8 +301,8 @@ const relatedToOneNull: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/status/related-to-one-null")(function* () {
       const impl = relatedToOneNull.rule;
-      const related = Arr.filter(ctx.endpoints, (endpoint) => endpoint.role === "related");
-      if (Arr.isReadonlyArrayEmpty(related)) return skip(impl, "no related endpoint in this api");
+      const related = Array.filter(ctx.endpoints, (endpoint) => endpoint.role === "related");
+      if (Array.isReadonlyArrayEmpty(related)) return skip(impl, "no related endpoint in this api");
       const { resolved } = probeable(ctx, ["collection", "resource"]);
       const findings: Array<Finding> = [];
       let probes = 0;
@@ -309,7 +313,7 @@ const relatedToOneNull: RuleImpl = {
           Effect.gen(function* () {
             const name = relationshipName(endpoint);
             if (Option.isNone(name)) return;
-            const parents = Arr.filter(
+            const parents = Array.filter(
               resolved,
               ({ endpoint: parent }) =>
                 Option.isSome(parent.segment) &&
@@ -352,6 +356,7 @@ const relatedToOneNull: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0)
         return skip(
           impl,
@@ -370,11 +375,11 @@ const IDENTIFIER_MEMBERS = MutableHashSet.fromIterable(["type", "id", "lid", "me
 // What makes `identifier` not a resource identifier object, if anything.
 const notAnIdentifier = (identifier: Schema.Json): Option.Option<string> => {
   if (!isJsonObject(identifier)) return Option.some("an entry that is not an object");
-  const extra = Arr.filter(
+  const extra = Array.filter(
     keysOf(identifier),
     (key) => !MutableHashSet.has(IDENTIFIER_MEMBERS, key),
   );
-  if (Arr.isReadonlyArrayNonEmpty(extra))
+  if (Array.isReadonlyArrayNonEmpty(extra))
     return Option.some(`${resourceLabel(identifier)} carrying ${extra.join(", ")}`);
   return Option.isNone(identity(identifier))
     ? Option.some(`${resourceLabel(identifier)} without a string \`type\` and \`id\``)
@@ -393,7 +398,7 @@ const relationshipDataIdentifiers: RuleImpl = {
     Effect.fn("spec/document/relationship-data-identifiers")(function* () {
       const impl = relationshipDataIdentifiers.rule;
       const { resolved, unresolved } = probeable(ctx, ["relationship"]);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(impl, noProbeReason("relationship endpoint", unresolved));
       const findings: Array<Finding> = [];
       let evaluated = 0;
@@ -408,12 +413,12 @@ const relationshipDataIdentifiers: RuleImpl = {
             if (Option.isNone(data)) return;
             evaluated += 1;
             const entries = isJsonArray(data.value) ? data.value : [data.value];
-            const wrong = Arr.flatMap(entries, (entry) =>
+            const wrong = Array.flatMap(entries, (entry) =>
               entry === null && !isJsonArray(data.value)
                 ? []
                 : Option.toArray(notAnIdentifier(entry)),
             );
-            if (Arr.isReadonlyArrayNonEmpty(wrong))
+            if (Array.isReadonlyArrayNonEmpty(wrong))
               findings.push(
                 finding(impl, {
                   detail: `${path} answered primary data that is not resource linkage`,
@@ -425,6 +430,7 @@ const relationshipDataIdentifiers: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0)
         return skip(impl, "no relationship endpoint answered with a document carrying `data`");
       return settle(impl, evaluated, findings, coverageNote(unresolved));
@@ -438,7 +444,9 @@ const relationshipDataIdentifiers: RuleImpl = {
 const PAGINATION_KEYS: ReadonlyArray<string> = ["first", "last", "prev", "next"];
 
 const isLinkValue = (value: Schema.Json): boolean =>
-  value === null || P.isString(value) || (isJsonObject(value) && P.isString(value["href"]));
+  value === null ||
+  Predicate.isString(value) ||
+  (isJsonObject(value) && Predicate.isString(value["href"]));
 
 // What is wrong with the pagination members of `links`, which belong to a
 // collection when `collection` is true, to a single resource or linkage when
@@ -449,13 +457,13 @@ const paginationProblems = (
   collection: Option.Option<boolean>,
 ): ReadonlyArray<string> => {
   if (!isJsonObject(links)) return [];
-  const present = Arr.filter(PAGINATION_KEYS, (key) => Object.hasOwn(links, key));
+  const present = Array.filter(PAGINATION_KEYS, (key) => Object.hasOwn(links, key));
   const misplaced =
     Option.exists(collection, (isCollection) => !isCollection) &&
-    Arr.isReadonlyArrayNonEmpty(present)
+    Array.isReadonlyArrayNonEmpty(present)
       ? [`${where} carries ${present.join(", ")} beside data that is not a collection`]
       : [];
-  const malformed = Arr.flatMap(present, (key) =>
+  const malformed = Array.flatMap(present, (key) =>
     isLinkValue(links[key] ?? null) ? [] : [`${where}.${key} is neither a link nor \`null\``],
   );
   return [...misplaced, ...malformed];
@@ -471,12 +479,12 @@ const documentPaginationProblems = (document: Schema.JsonObject): ReadonlyArray<
   const included = document["included"] ?? null;
   const resources = [
     ...primaryObjects(document),
-    ...(isJsonArray(included) ? Arr.filter(included, isJsonObject) : []),
+    ...(isJsonArray(included) ? Array.filter(included, isJsonObject) : []),
   ];
-  const nested = Arr.flatMap(resources, (resource) => {
+  const nested = Array.flatMap(resources, (resource) => {
     const relationships = resource["relationships"];
     if (!isJsonObject(relationships)) return [];
-    return Arr.flatMap(keysOf(relationships), (name) => {
+    return Array.flatMap(keysOf(relationships), (name) => {
       const relationship = relationships[name];
       if (relationship === undefined || !isJsonObject(relationship)) return [];
       const linkage = relationship["data"];
@@ -502,7 +510,7 @@ const paginationLinks: RuleImpl = {
     Effect.fn("spec/pagination/links-placement")(function* () {
       const impl = paginationLinks.rule;
       const { resolved, unresolved } = probeable(ctx, READ_ROLES);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(impl, noProbeReason("JSON:API read endpoint", unresolved));
       const findings: Array<Finding> = [];
       let evaluated = 0;
@@ -515,7 +523,7 @@ const paginationLinks: RuleImpl = {
             if (Option.isNone(document)) return;
             evaluated += 1;
             const problems = documentPaginationProblems(document.value);
-            if (Arr.isReadonlyArrayNonEmpty(problems))
+            if (Array.isReadonlyArrayNonEmpty(problems))
               findings.push(
                 finding(impl, {
                   detail: `${path} answered pagination links out of place or malformed`,
@@ -527,6 +535,7 @@ const paginationLinks: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0) return skip(impl, "no read endpoint answered with a JSON:API document");
       return settle(impl, evaluated, findings, coverageNote(unresolved));
     })(),

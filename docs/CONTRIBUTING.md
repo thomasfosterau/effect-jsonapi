@@ -41,7 +41,7 @@ Dependabot can't make the toolchain moves, so make them in a PR from a new branc
 Use Effect idioms throughout, and strongly prefer Effect v4's own modules (`Option`, `Array`, `Match`, `Schema`, `Result`, …) over re-inventing them. Convert existing code where practical. The exceptions are non-Effect APIs adapted at the edge and hot paths where measured performance needs plain code. Read the installed `effect` package (`node_modules/effect/dist/*.d.ts`, its `src/`, `AGENTS.md` and `ai-docs/`) rather than guessing an API.
 
 - HTTP modules are `effect/http` and `effect/http-api`.
-- Import Effect modules as namespaces (`import * as Option from "effect/Option"`); never bind effect's `Record` as `Record` (use `R`).
+- Import Effect modules as namespaces (`import * as Option from "effect/Option"`); each under its own name, with the native globals through `globalThis`.
 - Absence is `Option`. `exactOptionalPropertyTypes` is on: an options member is `readonly x?: T`, with no `| undefined`. JSON:API wire shapes keep their native optionals and `null`, spelled from their schemas.
 - Relative imports carry `.js`.
 - Exports follow Effect's layout: one PascalCase module per file, re-exported as a namespace from `src/index.ts` (`export * as Resource from "./Resource.js"`) and importable through its own subpath (`./Resource`). A new module needs its `exports` entry.

@@ -16,7 +16,7 @@ import {
   Negotiation as Verdict,
   negotiateRepresentation,
 } from "@thomasfosterau/effect-ext/Negotiate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Option from "effect/Option";
@@ -49,7 +49,7 @@ const write = (path: string, contentType: string, method = "POST") =>
 // The §5 error a verdict maps to, as the status / code a client would read.
 const wireError = (outcome: Negotiation.Outcome) =>
   Option.flatMap(Negotiation.toApiError(outcome), (error) =>
-    Arr.head(ApiError.toDocument(error).errors),
+    Array.head(ApiError.toDocument(error).errors),
   );
 
 describe("negotiateRepresentation with the JSON:API representation", () => {
@@ -107,7 +107,7 @@ describe("negotiateRepresentation with the JSON:API representation", () => {
           options,
         );
         expect(verdict._tag).toBe("NotAcceptable");
-        expect(Option.map(wireError(verdict), (e) => [e.status, e.code])).toEqual(
+        expect(Option.map(wireError(verdict), (entry) => [entry.status, entry.code])).toEqual(
           Option.some(["406", "not_acceptable"]),
         );
         expect(Negotiation.toApiError(verdict)).toEqual(Option.some(new ApiError.NotAcceptable()));
@@ -125,7 +125,9 @@ describe("negotiateRepresentation with the JSON:API representation", () => {
           Effect.sync(() => {
             const verdict = negotiateRepresentation(read("/articles", accept), options);
             expect(verdict._tag).toBe("NotAcceptable");
-            expect(Option.map(wireError(verdict), (e) => e.status)).toEqual(Option.some("406"));
+            expect(Option.map(wireError(verdict), (entry) => entry.status)).toEqual(
+              Option.some("406"),
+            );
           }),
         { concurrency: 1, discard: true },
       ),
@@ -184,7 +186,7 @@ describe("negotiateRepresentation with the JSON:API representation", () => {
           options,
         );
         expect(verdict._tag).toBe("UnsupportedMediaType");
-        expect(Option.map(wireError(verdict), (e) => [e.status, e.code])).toEqual(
+        expect(Option.map(wireError(verdict), (entry) => [entry.status, entry.code])).toEqual(
           Option.some(["415", "unsupported_media_type"]),
         );
         expect(Negotiation.toApiError(verdict)).toEqual(
@@ -200,7 +202,9 @@ describe("negotiateRepresentation with the JSON:API representation", () => {
           Effect.sync(() => {
             const verdict = negotiateRepresentation(write("/articles", contentType), options);
             expect(verdict._tag).toBe("UnsupportedMediaType");
-            expect(Option.map(wireError(verdict), (e) => e.status)).toEqual(Option.some("415"));
+            expect(Option.map(wireError(verdict), (entry) => entry.status)).toEqual(
+              Option.some("415"),
+            );
           }),
         { concurrency: 1, discard: true },
       ),

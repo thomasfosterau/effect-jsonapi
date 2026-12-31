@@ -35,11 +35,11 @@
  * @since 0.15.0
  * @internal
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { PROFILE_URI } from "../../Filter.js";
@@ -151,15 +151,20 @@ const NO_GRAMMAR =
  * whose value `accepts` admits (any, by default). Guessing would make every
  * rejection rule pass for the wrong reason (an undeclared field is also a 400).
  */
-const learnField = (ctx: Context, path: string, accepts: P.Predicate<Schema.Json> = () => true) =>
+const learnField = (
+  ctx: Context,
+  path: string,
+  accepts: Predicate.Predicate<Schema.Json> = () => true,
+) =>
   Effect.gen(function* () {
     const observation = yield* ctx.request({ url: path, headers: jsonApiAccept });
+
     const attributes = Option.flatMap(firstResourceOf(observation.body), (first) =>
       Option.filter(Option.some(first["attributes"]), isJsonObject),
     );
     return Option.getOrUndefined(
       Option.flatMap(attributes, (members) =>
-        Arr.findFirst(R.toEntries(members), ([, value]) => accepts(value)).pipe(
+        Array.findFirst(Record.toEntries(members), ([, value]) => accepts(value)).pipe(
           Option.map(([field, value]) => ({ field, value })),
         ),
       ),
@@ -181,7 +186,7 @@ const advertisesProfile: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/filter/advertises-profile-uri")(function* () {
       const targets = grammarEndpoints(ctx);
-      if (Arr.isReadonlyArrayEmpty(targets)) return skip(advertisesProfile.rule, NO_GRAMMAR);
+      if (Array.isReadonlyArrayEmpty(targets)) return skip(advertisesProfile.rule, NO_GRAMMAR);
       const findings: Array<Finding> = [];
       yield* eachSuccessfulRead(ctx, targets, (path, observation) => {
         const profiles = mediaTypeProfiles(observation);
@@ -196,6 +201,7 @@ const advertisesProfile: RuleImpl = {
           );
         }
       });
+
       return settle(advertisesProfile.rule, targets.length, findings);
     })(),
 };
@@ -276,10 +282,10 @@ const rejections: RuleImpl = {
                 finding(rejections.rule, {
                   detail: `the 400 for ${probe.why} does not name \`${probe.key}\` in \`source.parameter\``,
                   expected: `source: { parameter: "${probe.key}" }`,
-                  observed: Arr.match(parameters, {
+                  observed: Array.match(parameters, {
                     onEmpty: () => "no error object carried `source.parameter`",
                     onNonEmpty: (named) =>
-                      `source.parameter: ${named.map((p) => render(p)).join(", ")}`,
+                      `source.parameter: ${named.map((path) => render(path)).join(", ")}`,
                   }),
                   probe: observation.probe,
                 }),
@@ -288,6 +294,7 @@ const rejections: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(rejections.rule, probes.length, findings);
     })(),
 };
@@ -306,8 +313,8 @@ const spellingEquivalence: RuleImpl = {
       if (target === undefined) return skip(spellingEquivalence.rule, NO_GRAMMAR);
       // The first string attribute, not the first attribute: a resource that
       // leads with a number (`number` on an issue) still has one to spell.
-      const learned = yield* learnField(ctx, target.path, P.isString);
-      if (learned === undefined || !P.isString(learned.value)) {
+      const learned = yield* learnField(ctx, target.path, Predicate.isString);
+      if (learned === undefined || !Predicate.isString(learned.value)) {
         return skip(
           spellingEquivalence.rule,
           `${target.path} returned no resource with a string attribute to build equivalent filters from`,
@@ -316,7 +323,7 @@ const spellingEquivalence: RuleImpl = {
       const field = learned.field;
       // §2.3: a comma or backslash in the literal is escaped, or the bare
       // shorthand reads a list and the scalar positions a malformed literal.
-      const value = learned.value.replace(/[\\,]/g, (c) => `\\${c}`);
+      const value = learned.value.replace(/[\\,]/g, (character) => `\\${character}`);
       const spellings: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string]>]> =
         [
           ["bare shorthand", [[`filter[${field}]`, value]]],
@@ -366,10 +373,11 @@ const spellingEquivalence: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       const accepted = observations.filter((observation) => observation.status === 200);
       const reference = accepted[0];
       if (reference !== undefined) {
-        Arr.forEach(accepted.slice(1), (observation) => {
+        Array.forEach(accepted.slice(1), (observation) => {
           if (observation.body !== reference.body) {
             findings.push(
               finding(spellingEquivalence.rule, {
@@ -417,7 +425,7 @@ const decodeJsonApiProfile = Schema.decodeUnknownOption(
 const documentProfiles = (observation: Observation): ReadonlyArray<string> =>
   Option.match(Option.flatMap(observation.body, decodeJsonApiProfile), {
     onNone: () => [],
-    onSome: ({ jsonapi }) => Arr.filter(jsonapi.profile, P.isString),
+    onSome: ({ jsonapi }) => Array.filter(jsonapi.profile, Predicate.isString),
   });
 
 /** The profile URIs an answer's `Content-Type` names in its `profile` parameter (space-separated). */
@@ -483,10 +491,10 @@ const creating = (target: WriteTarget): string =>
 const idempotentTargets = (ctx: Context): Targets => {
   const creates = targets(ctx, "create", declaresKey);
   const updates = targets(ctx, "update", declaresKey);
-  const updated = Arr.map(updates.targets, (target) => target.key);
+  const updated = Array.map(updates.targets, (target) => target.key);
   return {
     targets: [
-      ...creates.targets.filter((target) => !Arr.contains(updated, target.key)),
+      ...creates.targets.filter((target) => !Array.contains(updated, target.key)),
       ...updates.targets,
     ],
     missing: [...creates.missing, ...updates.missing],
@@ -504,7 +512,7 @@ const probeCreate = (ctx: Context, rule: Rule, target: WriteTarget) =>
     onAccepted(target, ({ observation }) =>
       Effect.succeed(advertisedOn(rule, creating(target), observation)),
     ),
-  ).pipe(Effect.map(Arr.of));
+  ).pipe(Effect.map(Array.of));
 
 /**
  * One create and one update of what it made, through an update endpoint
@@ -595,12 +603,10 @@ const conditionalRule = (id: string, anchor: string, requirement: string): Rule 
 });
 
 const conditionalReadable = (ctx: Context) =>
-  probeable({ ...ctx, endpoints: Arr.filter(ctx.endpoints, (endpoint) => endpoint.revalidation) }, [
-    "collection",
-    "resource",
-    "related",
-    "relationship",
-  ]);
+  probeable(
+    { ...ctx, endpoints: Array.filter(ctx.endpoints, (endpoint) => endpoint.revalidation) },
+    ["collection", "resource", "related", "relationship"],
+  );
 
 const varyTokens = (header: Option.Option<string>): ReadonlyArray<string> =>
   Option.getOrElse(header, () => "")
@@ -617,7 +623,7 @@ const revalidatedRead: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/conditional/unchanged-read-304")(function* () {
       const { resolved, unresolved } = conditionalReadable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved)) {
+      if (Array.isReadonlyArrayEmpty(resolved)) {
         return skip(
           revalidatedRead.rule,
           noProbeReason(
@@ -684,7 +690,7 @@ const revalidatedRead: RuleImpl = {
               (token) =>
                 !varyTokens(Option.fromUndefinedOr(revalidated.headers["vary"])).includes(token),
             );
-            if (Arr.isReadonlyArrayNonEmpty(missing)) {
+            if (Array.isReadonlyArrayNonEmpty(missing)) {
               findings.push(
                 finding(revalidatedRead.rule, {
                   detail: `${path} dropped fields from \`Vary\` on its 304`,
@@ -697,6 +703,7 @@ const revalidatedRead: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0) return skip(revalidatedRead.rule, reasons.join("; "));
       return settle(revalidatedRead.rule, probes, findings, joinNotes(reasons));
     })(),
@@ -837,7 +844,7 @@ const jsonApiMember: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/document/jsonapi-member")(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(jsonApiMember.rule, noProbeReason("JSON:API read endpoint", unresolved));
       const findings: Array<Finding> = [];
       yield* eachSuccessfulRead(ctx, resolved, (path, observation) => {
@@ -855,6 +862,7 @@ const jsonApiMember: RuleImpl = {
           );
         }
       });
+
       return settle(jsonApiMember.rule, resolved.length, findings, coverageNote(unresolved));
     })(),
 };
@@ -874,7 +882,7 @@ const repeatedKeySpelling: RuleImpl = {
   run: (ctx) =>
     Effect.fn("profile/query/repeated-key-spelling")(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved)) {
+      if (Array.isReadonlyArrayEmpty(resolved)) {
         return skip(repeatedKeySpelling.rule, noProbeReason("JSON:API read endpoint", unresolved));
       }
       const findings: Array<Finding> = [];
@@ -937,6 +945,7 @@ const repeatedKeySpelling: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       if (evaluated === 0) {
         return skip(
           repeatedKeySpelling.rule,
@@ -956,21 +965,26 @@ const repeatedKeySpelling: RuleImpl = {
 const learnFamilies = (ctx: Context, endpoint: Discovered, path: string) =>
   Effect.gen(function* () {
     const observation = yield* ctx.request({ url: path, headers: jsonApiAccept });
+
     const out: Array<{ readonly key: string; readonly values: ReadonlyArray<string> }> = [];
     const resource = firstResourceOf(observation.body);
     if (Option.isNone(resource)) return out;
     const first = resource.value;
     const attributes = first["attributes"];
-    const attributeKeys = isJsonObject(attributes) ? R.keys<string, Schema.Json>(attributes) : [];
+    const attributeKeys = isJsonObject(attributes)
+      ? Record.keys<string, Schema.Json>(attributes)
+      : [];
     const type = first["type"];
     const firstTwo = (xs: ReadonlyArray<string>): Option.Option<readonly [string, string]> => {
-      const a = xs[0];
-      const b = xs[1];
-      return a !== undefined && b !== undefined ? Option.some([a, b] as const) : Option.none();
+      const left = xs[0];
+      const right = xs[1];
+      return left !== undefined && right !== undefined
+        ? Option.some([left, right] as const)
+        : Option.none();
     };
     const attributePair = firstTwo(attributeKeys);
     if (
-      P.isString(type) &&
+      Predicate.isString(type) &&
       endpoint.queryKeys.includes(`fields[${type}]`) &&
       Option.isSome(attributePair)
     ) {
@@ -983,7 +997,7 @@ const learnFamilies = (ctx: Context, endpoint: Discovered, path: string) =>
     if (endpoint.queryKeys.includes("include") && isJsonObject(relationships)) {
       // Only relationships carrying inline linkage are includable; a paginated
       // relationship is links-only and `?include=` of it is a legitimate 400.
-      const includable = R.keys<string, Schema.Json>(relationships).filter((name) => {
+      const includable = Record.keys<string, Schema.Json>(relationships).filter((name) => {
         const relationship = relationships[name];
         return isJsonObject(relationship) && "data" in relationship;
       });

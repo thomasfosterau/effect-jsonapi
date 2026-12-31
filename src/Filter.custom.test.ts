@@ -5,8 +5,8 @@
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as P from "effect/Predicate";
-import type * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import type * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -42,12 +42,12 @@ const encode = Schema.encodeSync(codec);
 
 const firstKey = (path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>): string => {
   const segment = path?.[0];
-  return String(P.isObject(segment) ? segment.key : segment);
+  return String(Predicate.isObject(segment) ? segment.key : segment);
 };
 const failuresOf =
   (schema: Schema.Decoder<unknown>) =>
   (
-    record: R.ReadonlyRecord<string, unknown>,
+    record: Record.ReadonlyRecord<string, unknown>,
   ): ReadonlyArray<{ readonly key: string; readonly message: string }> => {
     const result = Schema.decodeResult(schema)(record);
     assert(Result.isFailure(result), "expected the decode to fail");
@@ -168,7 +168,7 @@ const colon = Filter.dialect({
   name: "colon",
   decode: (input, context) => {
     const raw = input["filter"];
-    if (!P.isString(raw))
+    if (!Predicate.isString(raw))
       return Result.fail([{ key: "filter", message: "Expected one filter expression" }]);
     const nodes: Array<Filter.Node> = [];
     const issues: Array<Filter.DialectIssue> = [];
@@ -186,7 +186,7 @@ const colon = Filter.dialect({
   },
   encode: (root) => {
     const parts = (node: Filter.WireNode): ReadonlyArray<string> =>
-      P.isTagged(node, "Condition")
+      Predicate.isTagged(node, "Condition")
         ? [`${node.field}:${node.operator}:${node.values.join("|")}`]
         : node.members.flatMap(parts);
     return { filter: parts(root).join(";") };

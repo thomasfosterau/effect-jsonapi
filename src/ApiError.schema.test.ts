@@ -19,7 +19,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
   status: 404,
   code: "not_found",
   fields: { id: Schema.String },
-  detail: (e) => `Article ${e.id} not found`,
+  detail: (entry) => `Article ${entry.id} not found`,
 }) {}
 
 const document = {

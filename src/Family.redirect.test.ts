@@ -123,6 +123,7 @@ const handlerClient = () => {
         try: () => handler(web),
         catch: (cause) => new Cause.UnknownError(cause),
       });
+
       return HttpClientResponse.fromWeb(request, response);
     }).pipe(Effect.orDie),
   );

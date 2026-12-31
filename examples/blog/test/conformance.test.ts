@@ -10,13 +10,13 @@
  */
 import { layer } from "@effect/vitest";
 import { expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import { Conformance, Registry } from "@thomasfosterau/effect-jsonapi";
 import { Api } from "../api.js";
 import { BlogLive, discardArticle } from "../handlers.js";
@@ -79,7 +79,7 @@ const IDS = { articles: "1", comments: "5", people: "9", exports: "1", "export-j
  */
 const died = (run: Conformance.Report): ReadonlyArray<string> =>
   run.outcomes.flatMap((outcome) =>
-    P.isTagged(outcome, "Errored") ? [`${outcome.rule.id}: ${outcome.message}`] : [],
+    Predicate.isTagged(outcome, "Errored") ? [`${outcome.rule.id}: ${outcome.message}`] : [],
   );
 
 /** The one run every test below reads, built once for the suite. */
@@ -114,7 +114,7 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       // `report.samples` records each such read with its status.
       // Keyed by type, so a sample that did not resolve shows up under its type.
       expect(
-        R.fromEntries((report.samples ?? []).map((sample) => [sample.type, sample.status])),
+        Record.fromEntries((report.samples ?? []).map((sample) => [sample.type, sample.status])),
         Conformance.format(report),
       ).toEqual({ articles: 200, comments: 200, exports: 200, "export-jobs": 200 });
     }),
@@ -123,13 +123,13 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
   it.effect("breaks exactly the rules that are already filed", () =>
     Effect.gen(function* () {
       const report = yield* Run;
-      const failing = Arr.sort(
+      const failing = Array.sort(
         report.outcomes
-          .filter((outcome) => P.isTagged(outcome, "Failed"))
+          .filter((outcome) => Predicate.isTagged(outcome, "Failed"))
           .map((outcome) => outcome.rule.id),
         Order.String,
       );
-      const known = Arr.sort(
+      const known = Array.sort(
         KNOWN_FAILURES.map(([id]) => id),
         Order.String,
       );
@@ -142,11 +142,11 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
   it.effect("every failure names a rule, cites its section and shows the request", () =>
     Effect.gen(function* () {
       const report = yield* Run;
-      Arr.forEach(report.outcomes, (outcome) => {
-        if (!P.isTagged(outcome, "Failed")) return;
+      Array.forEach(report.outcomes, (outcome) => {
+        if (!Predicate.isTagged(outcome, "Failed")) return;
         expect(outcome.rule.requirement.length).toBeGreaterThan(20);
         expect(outcome.rule.reference).toMatch(/^https:\/\//);
-        Arr.forEach(outcome.findings, (finding) => {
+        Array.forEach(outcome.findings, (finding) => {
           expect(finding.detail).not.toBe("");
           expect(finding.expected).not.toBe("");
           expect(finding.observed).not.toBe("");
@@ -177,7 +177,9 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
           "spec/query/sparse-fieldsets-empty",
         ];
         expect(
-          ids.map((id) => `${id}: ${report.outcomes.find((o) => o.rule.id === id)?._tag}`),
+          ids.map(
+            (id) => `${id}: ${report.outcomes.find((outcome) => outcome.rule.id === id)?._tag}`,
+          ),
         ).toEqual(ids.map((id) => `${id}: Passed`));
       }),
   );
@@ -229,7 +231,9 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
         "spec/query/sparse-fieldsets-included",
       ];
       expect(
-        ids.map((id) => `${id}: ${report.outcomes.find((o) => o.rule.id === id)?._tag}`),
+        ids.map(
+          (id) => `${id}: ${report.outcomes.find((outcome) => outcome.rule.id === id)?._tag}`,
+        ),
       ).toEqual(ids.map((id) => `${id}: Passed`));
     }),
   );
@@ -298,7 +302,9 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
       const report = yield* Run;
       const ids = ["profile/async/accepted-content-location", "profile/async/see-other-target"];
       expect(
-        ids.map((id) => `${id}: ${report.outcomes.find((o) => o.rule.id === id)?._tag}`),
+        ids.map(
+          (id) => `${id}: ${report.outcomes.find((outcome) => outcome.rule.id === id)?._tag}`,
+        ),
         Conformance.format(report),
       ).toEqual(ids.map((id) => `${id}: Passed`));
     }),
@@ -327,7 +333,7 @@ layer(RunLive)("blog: JSON:API conformance", (it) => {
         `a rule died — a defect, not a finding\n${Conformance.format(specOnly)}`,
       ).toEqual([]);
       const failing = specOnly.outcomes
-        .filter((outcome) => P.isTagged(outcome, "Failed"))
+        .filter((outcome) => Predicate.isTagged(outcome, "Failed"))
         .map((outcome) => outcome.rule.id);
       expect(failing).not.toContain("profile/document/jsonapi-member");
     }),

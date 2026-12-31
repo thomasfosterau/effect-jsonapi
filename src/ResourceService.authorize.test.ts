@@ -88,6 +88,7 @@ const serve = (
       const peopleLive = wrap(
         yield* ResourceService.memory(Person, { notFound, conflict, initial: people }),
       );
+
       return HttpApiBuilder.layer(Api).pipe(
         Layer.provide(
           ResourceService.layer(

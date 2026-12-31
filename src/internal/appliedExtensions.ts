@@ -5,12 +5,12 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { memoize } from "effect/Function";
 import * as JsonPointer from "effect/JsonPointer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type * as Schema from "effect/Schema";
 import * as Headers from "effect/http/Headers";
 import * as HttpBody from "effect/http/HttpBody";
@@ -31,8 +31,8 @@ export const declaredExtensions = memoize(
   (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Declared> =>
     extensionsIn(
       [
-        ...Arr.fromIterable(endpoint.success),
-        ...Arr.flatMap(Arr.fromIterable(endpoint.payload.values()), ({ schemas }) => schemas),
+        ...Array.fromIterable(endpoint.success),
+        ...Array.flatMap(Array.fromIterable(endpoint.payload.values()), ({ schemas }) => schemas),
         ...Option.toArray(Option.fromUndefinedOr(endpoint.query)),
       ].map(({ ast }) => ast),
     ),
@@ -41,7 +41,7 @@ export const declaredExtensions = memoize(
 type MediaRange = ReturnType<typeof parseMediaType>;
 
 const uris = ({ parameters }: MediaRange, parameter: string): ReadonlyArray<string> =>
-  Arr.flatMap(parameters, ([name, value]) =>
+  Array.flatMap(parameters, ([name, value]) =>
     name === parameter ? value.split(" ").filter((uri) => uri !== "") : [],
   );
 
@@ -63,14 +63,14 @@ const accepted = (
   header: Option.Option<string>,
   supported: ReadonlyArray<string>,
 ): ReadonlyArray<string> => {
-  const ranges = Arr.sort(
+  const ranges = Array.sort(
     jsonApiRanges(Option.getOrUndefined(header)).filter((range) => weight(range) > 0),
     byWeight,
   );
-  return Arr.findFirst(ranges, ({ parameters }) =>
+  return Array.findFirst(ranges, ({ parameters }) =>
     parametersAreAcceptable(parameters, supported),
   ).pipe(
-    Option.orElse(() => Arr.head(ranges)),
+    Option.orElse(() => Array.head(ranges)),
     Option.match({ onNone: () => [], onSome: (range) => uris(range, "ext") }),
   );
 };
@@ -101,7 +101,7 @@ export const negotiatedExtensions = (
 
 // The extension of `extensions` whose namespace `name` is in.
 const extensionOf = (extensions: ReadonlyArray<Declared>, name: string): Option.Option<Declared> =>
-  Arr.findFirst(extensions, ({ namespace }) => name.startsWith(`${namespace}:`));
+  Array.findFirst(extensions, ({ namespace }) => name.startsWith(`${namespace}:`));
 
 type Path = ReadonlyArray<string | number>;
 
@@ -109,21 +109,23 @@ type Visit = (object: Schema.JsonObject, path: Path) => Schema.JsonObject;
 
 // `object` with the member `key`, when it has one, replaced by `f`'s.
 const mapMember = (
-  object: R.ReadonlyRecord<string, Schema.Json>,
+  object: Record.ReadonlyRecord<string, Schema.Json>,
   key: string,
-  f: (value: Schema.Json) => Schema.Json,
+  transform: (value: Schema.Json) => Schema.Json,
 ): Schema.JsonObject =>
   Option.match(Option.fromUndefinedOr(object[key]), {
     onNone: () => object,
-    onSome: (value) => R.set(object, key, f(value)),
+    onSome: (value) => Record.set(object, key, transform(value)),
   });
 
 // One object, or each object of an array, through `visit`.
 const mapObjects =
   (path: Path, visit: Visit) =>
   (value: Schema.Json): Schema.Json =>
-    Array.isArray(value)
-      ? Arr.map(value, (item, index) => (isJsonObject(item) ? visit(item, [...path, index]) : item))
+    globalThis.Array.isArray(value)
+      ? Array.map(value, (item, index) =>
+          isJsonObject(item) ? visit(item, [...path, index]) : item,
+        )
       : isJsonObject(value)
         ? visit(value, path)
         : value;
@@ -133,7 +135,7 @@ const mapResource =
   (resource, path) =>
     mapMember(visit(resource, path), "relationships", (relationships) =>
       isJsonObject(relationships)
-        ? R.map(relationships, (value, name) =>
+        ? Record.map(relationships, (value, name) =>
             mapObjects([...path, "relationships", name], visit)(value),
           )
         : relationships,
@@ -146,7 +148,7 @@ const mapDocument = (document: Schema.JsonObject, visit: Visit): Schema.JsonObje
   const resources = (key: string, path: Path, holder: Schema.JsonObject) =>
     mapMember(holder, key, mapObjects([...path, key], mapResource(visit)));
   const top = resources("included", [], resources("data", [], visit(document, [])));
-  return Arr.reduce(["atomic:operations", "atomic:results"], top, (whole, key) =>
+  return Array.reduce(["atomic:operations", "atomic:results"], top, (whole, key) =>
     mapMember(
       whole,
       key,
@@ -170,7 +172,7 @@ export const unnegotiatedMembers = (
   const found: Array<Unnegotiated & { readonly pointer: string }> = [];
   mapDocument(document, (object, path) => {
     found.push(
-      ...Arr.flatMap(R.toEntries(object), ([name]) =>
+      ...Array.flatMap(Record.toEntries(object), ([name]) =>
         Option.toArray(
           Option.map(extensionOf(withheld, name), ({ uri }) => ({
             name,
@@ -193,7 +195,7 @@ export const unnegotiatedParameters = (
   { declared, requested, sent }: Negotiated,
 ): ReadonlyArray<Unnegotiated> => {
   const withheld = declared.filter(({ uri }) => !sent.includes(uri) && !requested.includes(uri));
-  return Arr.flatMap(names, (name) =>
+  return Array.flatMap(names, (name) =>
     Option.toArray(Option.map(extensionOf(withheld, name), ({ uri }) => ({ name, uri }))),
   );
 };
@@ -206,7 +208,7 @@ const withoutMembers = (
   Option.match(
     // A body naming none of the namespaces is never parsed.
     encodedDocument(response, (text) =>
-      Arr.some(withheld, ({ namespace }) => text.includes(`"${namespace}:`)),
+      Array.some(withheld, ({ namespace }) => text.includes(`"${namespace}:`)),
     ),
     {
       onNone: () => response,
@@ -214,7 +216,7 @@ const withoutMembers = (
         withDocument(
           response,
           mapDocument(document, (object) =>
-            R.filter(object, (_, name) => Option.isNone(extensionOf(withheld, name))),
+            Record.filter(object, (_, name) => Option.isNone(extensionOf(withheld, name))),
           ),
         ),
     },
@@ -254,8 +256,8 @@ export const applyExtensions = (
   if (response.status < 200 || response.status >= 300) return response;
   const applied = declared.map(({ uri }) => uri).filter((uri) => requested.includes(uri));
   const withheld = declared.filter(({ uri }) => !applied.includes(uri));
-  const stripped = Arr.isReadonlyArrayEmpty(withheld)
+  const stripped = Array.isReadonlyArrayEmpty(withheld)
     ? response
     : withoutMembers(response, withheld);
-  return Arr.isReadonlyArrayEmpty(applied) ? stripped : labelled(stripped, applied);
+  return Array.isReadonlyArrayEmpty(applied) ? stripped : labelled(stripped, applied);
 };

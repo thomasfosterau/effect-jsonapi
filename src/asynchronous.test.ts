@@ -3,7 +3,7 @@
  * `completion` options, their handlers' answers and `Client.awaitCompletion`,
  * over an api served in process.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -76,6 +76,7 @@ interface Script {
 // The api answering by `script`.
 const live = Effect.fnUntraced(function* (script: Script) {
   const asked = yield* Ref.make(0);
+
   const retryAfter = script.retryAfter === undefined ? {} : { retryAfter: script.retryAfter };
   const base = script.base === undefined ? {} : { base: script.base };
   const handlers = Layer.mergeAll(
@@ -97,7 +98,8 @@ const live = Effect.fnUntraced(function* (script: Script) {
     HttpApiBuilder.group(Api, "export-jobs", (handlers) =>
       handlers.handle("get", () =>
         Effect.gen(function* () {
-          const count = yield* Ref.getAndUpdate(asked, (n) => n + 1);
+          const count = yield* Ref.getAndUpdate(asked, (total) => total + 1);
+
           const poll = script.polls[Math.min(count, script.polls.length - 1)];
           return poll === "done"
             ? Handlers.completed(Report, "1", base)
@@ -118,9 +120,10 @@ const live = Effect.fnUntraced(function* (script: Script) {
 const served = Effect.fnUntraced(function* (script: Script, origin = "http://api.test") {
   const requests = yield* Ref.make<ReadonlyArray<HttpClientRequest.HttpClientRequest>>([]);
   const handler = yield* HttpRouter.toHttpEffect(yield* live(script));
+
   const client = HttpClient.make((request) =>
     Effect.gen(function* () {
-      yield* Ref.update(requests, Arr.append(request));
+      yield* Ref.update(requests, Array.append(request));
       const { pathname, origin: sentTo } = new URL(request.url);
       if (sentTo !== origin)
         return HttpClientResponse.fromWeb(request, new Response(null, { status: 502 }));
@@ -135,12 +138,13 @@ const served = Effect.fnUntraced(function* (script: Script, origin = "http://api
         ),
         Effect.orDie,
       );
+
       return HttpServerResponse.toClientResponse(response, { request });
     }).pipe(Effect.scoped),
   );
   const sent = Effect.map(
     Ref.get(requests),
-    Arr.map(({ method, url }) => `${method} ${new URL(url).pathname}`),
+    Array.map(({ method, url }) => `${method} ${new URL(url).pathname}`),
   );
   return { client, requests, sent };
 });

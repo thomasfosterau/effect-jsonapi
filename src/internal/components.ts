@@ -10,10 +10,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
@@ -108,10 +108,10 @@ const dataName = (ast: SchemaAST.AST): Option.Option<string> => {
   const wire = wireOf(ast);
   return Option.orElse(Option.fromUndefinedOr(SchemaAST.resolveIdentifier(wire)), () => {
     if (!SchemaAST.isUnion(wire)) return Option.none();
-    const members = Arr.filter(wire.types, (type) => !SchemaAST.isNull(type));
-    if (Arr.isReadonlyArrayEmpty(members)) return Option.none();
+    const members = Array.filter(wire.types, (type) => !SchemaAST.isNull(type));
+    if (Array.isReadonlyArrayEmpty(members)) return Option.none();
     return Option.map(
-      Option.all(Arr.map(members, dataName)),
+      Option.all(Array.map(members, dataName)),
       (names) => `${members.length < wire.types.length ? "Nullable" : ""}${names.join("Or")}`,
     );
   });
@@ -134,7 +134,7 @@ interface Built {
 // components with it.
 const components = new WeakMap<SchemaAST.AST, Array<Built>>();
 
-const sameParts = Arr.makeEquivalence<SchemaAST.AST>((a, b) => a === b);
+const sameParts = Array.makeEquivalence<SchemaAST.AST>((left, right) => left === right);
 
 /**
  * {@link named}, once per name and `parts`: a schema built afresh for each
@@ -148,11 +148,11 @@ export const interned = <S extends Schema.Top>(
   parts: ReadonlyArray<SchemaAST.AST>,
   message?: string,
 ): S => {
-  if (Option.isNone(name) || !Arr.isReadonlyArrayNonEmpty(parts)) return schema;
+  if (Option.isNone(name) || !Array.isReadonlyArrayNonEmpty(parts)) return schema;
   const built = components.get(parts[0]) ?? [];
   components.set(parts[0], built);
   return Option.match(
-    Arr.findFirst(built, (other) => other.name === name.value && sameParts(other.parts, parts)),
+    Array.findFirst(built, (other) => other.name === name.value && sameParts(other.parts, parts)),
     {
       onNone: () => {
         const component = named(schema, name, message);
@@ -187,14 +187,14 @@ export const document = <S extends Schema.Top>(
       dataName(options.data),
       (name) => `${name.replaceAll(/Identifier(?=Or|$)/g, "")}${options.suffix}`,
     ),
-    [...partsOf(options.data), ...Arr.flatMap(options.parts, (part) => partsOf(part.ast))],
+    [...partsOf(options.data), ...Array.flatMap(options.parts, (part) => partsOf(part.ast))],
   );
 
 // What a linkage document or payload is named: after the identifiers it
 // carries, and whether it carries many.
 const linkage = (data: SchemaAST.AST, compound: boolean, suffix: string) => ({
   data: Option.getOrElse(
-    SchemaAST.isArrays(data) ? Arr.head(data.rest) : Option.none(),
+    SchemaAST.isArrays(data) ? Array.head(data.rest) : Option.none(),
     () => data,
   ),
   suffix: `${compound ? "Compound" : ""}${SchemaAST.isArrays(data) ? "Collection" : ""}Linkage${suffix}`,
@@ -271,7 +271,7 @@ export function lazy<S extends Schema.Top>(
     schema = Option.some(value);
     return value;
   };
-  const getters = R.fromIterableWith(members, (member) => [
+  const getters = Record.fromIterableWith(members, (member) => [
     String(member),
     { enumerable: true, get: () => built()[member] },
   ]);

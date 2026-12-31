@@ -4,12 +4,12 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import { HttpServerError, HttpServerRequest } from "effect/http";
@@ -41,14 +41,17 @@ export const FilterValue = Schema.Union([Scalar, Schema.Array(Scalar)]);
 export type FilterValue = typeof FilterValue.Type;
 
 /** The value of a tool's `filter` argument. */
-export type Filters = R.ReadonlyRecord<string, Scalar | R.ReadonlyRecord<string, FilterValue>>;
+export type Filters = Record.ReadonlyRecord<
+  string,
+  Scalar | Record.ReadonlyRecord<string, FilterValue>
+>;
 
 /** Every argument a derived tool may declare; each declares a subset. */
 export interface Arguments {
   readonly type?: string;
   readonly id?: string;
   readonly relationship?: string;
-  readonly path?: R.ReadonlyRecord<string, string>;
+  readonly path?: Record.ReadonlyRecord<string, string>;
   readonly include?: ReadonlyArray<string>;
   readonly filter?: string | Filters;
   readonly sort?: ReadonlyArray<string>;
@@ -63,7 +66,7 @@ export interface Arguments {
 /** A response as the tools read it: its status, headers and JSON body. */
 export interface Answer {
   readonly status: number;
-  readonly headers: R.ReadonlyRecord<string, string>;
+  readonly headers: Record.ReadonlyRecord<string, string>;
   readonly document: Option.Option<Schema.JsonObject>;
 }
 
@@ -79,7 +82,7 @@ const parseDocument = (response: HttpServerResponse.HttpServerResponse) =>
 export interface Call {
   readonly endpoint: HttpApiEndpoint.Top;
   readonly args: Arguments;
-  readonly query?: R.ReadonlyRecord<string, string>;
+  readonly query?: Record.ReadonlyRecord<string, string>;
   readonly body?: unknown;
   readonly idempotencyKey?: string;
 }
@@ -121,7 +124,7 @@ const answered = <E, R>(app: App<E, R>, request: Request): Effect.Effect<Answer,
  */
 export const send = <E, R>(
   app: App<E, R>,
-  headers: R.ReadonlyRecord<string, string>,
+  headers: Record.ReadonlyRecord<string, string>,
   call: Call,
 ): Effect.Effect<Answer, never, R> => {
   const search = new URLSearchParams(call.query).toString();
@@ -166,7 +169,7 @@ export const queryKeys = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<string> 
 
 /** The parameter that sets an endpoint's page size, if it has one. */
 export const sizeKey = (endpoint: HttpApiEndpoint.Top): Option.Option<string> =>
-  Arr.findFirst(queryKeys(endpoint), (key) => key === "page[size]" || key === "page[limit]");
+  Array.findFirst(queryKeys(endpoint), (key) => key === "page[size]" || key === "page[limit]");
 
 /** Whether an endpoint's `filter` is spelled in the bracket grammar. */
 const speaksGrammar = (endpoint: HttpApiEndpoint.Top): boolean =>
@@ -178,18 +181,18 @@ const speaksGrammar = (endpoint: HttpApiEndpoint.Top): boolean =>
 const filterPairs = (
   filter: string | Filters,
   literal: (value: Scalar) => string,
-): R.ReadonlyRecord<string, string> =>
-  P.isString(filter)
+): Record.ReadonlyRecord<string, string> =>
+  Predicate.isString(filter)
     ? { filter }
-    : R.fromEntries(
-        Arr.flatMap(R.toEntries(filter), ([field, condition]) =>
-          P.isObject(condition)
-            ? Arr.map(
-                R.toEntries(condition),
+    : Record.fromEntries(
+        Array.flatMap(Record.toEntries(filter), ([field, condition]) =>
+          Predicate.isObject(condition)
+            ? Array.map(
+                Record.toEntries(condition),
                 ([operator, value]) =>
                   [
                     `filter[${field}][${operator}]`,
-                    Arr.ensure(value).map(literal).join(","),
+                    Array.ensure(value).map(literal).join(","),
                   ] as const,
               )
             : [[`filter[${field}]`, literal(condition)] as const],
@@ -200,7 +203,7 @@ const filterPairs = (
 export const readQuery = (
   endpoint: HttpApiEndpoint.Top,
   args: Arguments,
-): R.ReadonlyRecord<string, string> => ({
+): Record.ReadonlyRecord<string, string> => ({
   ...definedMember("include", args.include?.join(",")),
   ...definedMember("sort", args.sort?.join(",")),
   ...filterPairs(
@@ -229,7 +232,7 @@ const encodeCursor = Schema.encodeSync(CursorText);
 /** The cursor a client sent back, or `None` when no tool made it. */
 export const readCursor = (text: string): Option.Option<Cursor> =>
   Option.filter(Schema.decodeOption(CursorText)(text), ({ page }) =>
-    R.keys(page).every((key) => key.startsWith("page[")),
+    Record.keys(page).every((key) => key.startsWith("page[")),
   );
 
 /** Where a listing starts without a cursor. */
@@ -239,13 +242,14 @@ const nextHref = (document: Schema.JsonObject): Option.Option<string> => {
   const { links } = document;
   if (!isJsonObject(links)) return Option.none();
   const { next } = links;
-  return Option.liftPredicate(P.isString)(isJsonObject(next) ? next["href"] : next);
+  return Option.liftPredicate(Predicate.isString)(isJsonObject(next) ? next["href"] : next);
 };
 
 const nextPage = (document: Schema.JsonObject): Option.Option<Cursor> =>
   Option.map(nextHref(document), (href) => ({
-    page: R.filter(R.fromEntries(new URL(href, "http://localhost").searchParams), (_, key) =>
-      key.startsWith("page["),
+    page: Record.filter(
+      Record.fromEntries(new URL(href, "http://localhost").searchParams),
+      (_, key) => key.startsWith("page["),
     ),
     skip: 0,
   }));
@@ -254,7 +258,7 @@ const withMember = (
   document: Schema.JsonObject,
   name: string,
   value: Schema.Json,
-): Schema.JsonObject => R.fromEntries([...R.toEntries(document), [name, value] as const]);
+): Schema.JsonObject => Record.fromEntries([...Record.toEntries(document), [name, value] as const]);
 
 /** The `include`d resources the primary data still links to. */
 const linkedOnly = (document: Schema.JsonObject): Schema.JsonObject => {

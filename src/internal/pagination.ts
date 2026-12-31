@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type * as Schema from "effect/Schema";
 
 // The parts of a `Pagination.Strategy` the query and endpoint derivations
@@ -79,16 +79,16 @@ export const pagingOf = (page?: PageOption): Option.Option<PageStrategy> =>
 const isOffsetPage = (
   page: unknown,
 ): page is { readonly offset: number; readonly limit: Option.Option<number> } =>
-  P.hasProperty(page, "offset") &&
-  P.isNumber(page.offset) &&
-  P.hasProperty(page, "limit") &&
+  Predicate.hasProperty(page, "offset") &&
+  Predicate.isNumber(page.offset) &&
+  Predicate.hasProperty(page, "limit") &&
   Option.isOption(page.limit);
 const isNumberPage = (
   page: unknown,
 ): page is { readonly number: number; readonly size: Option.Option<number> } =>
-  P.hasProperty(page, "number") &&
-  P.isNumber(page.number) &&
-  P.hasProperty(page, "size") &&
+  Predicate.hasProperty(page, "number") &&
+  Predicate.isNumber(page.number) &&
+  Predicate.hasProperty(page, "size") &&
   Option.isOption(page.size);
 
 /**
@@ -107,7 +107,7 @@ export interface Window {
  * @internal
  */
 export const windowOf = (query: {
-  readonly page?: R.ReadonlyRecord<string, string | number>;
+  readonly page?: Record.ReadonlyRecord<string, string | number>;
   readonly pagination?: unknown;
 }): Window => {
   const resolved = query.pagination;
@@ -120,7 +120,8 @@ export const windowOf = (query: {
       limit: resolved.size,
     };
   }
-  const at = (key: string) => Option.filter(Option.fromUndefinedOr(query.page?.[key]), P.isNumber);
+  const at = (key: string) =>
+    Option.filter(Option.fromUndefinedOr(query.page?.[key]), Predicate.isNumber);
   return Option.isSome(at("number")) || Option.isSome(at("size"))
     ? {
         limit: at("size"),

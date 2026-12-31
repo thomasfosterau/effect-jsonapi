@@ -15,12 +15,12 @@
  * `test/include-depth-included.types.ts`.
  */
 import { assert, describe, expect, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -103,7 +103,7 @@ const wire = {
   archives: { type: "archives", id: "6", attributes: { label: "Old" } },
 } as const;
 type WireType = keyof typeof wire;
-const types: ReadonlyArray<WireType> = R.keys(wire);
+const types: ReadonlyArray<WireType> = Record.keys(wire);
 
 // An endpoint's success document schema, for decoding wire documents.
 const successOf = (endpoint: {
@@ -331,7 +331,7 @@ describe("the default `included` union reaches every legal include path", () => 
   it("`Endpoint.resource` derives the same union for its `get` and `list`", () => {
     const endpoints = Endpoint.resource(Article, { include: true });
     const named = (name: string) => {
-      const found = Arr.findFirst(endpoints, (endpoint) => endpoint.identifier === name);
+      const found = Array.findFirst(endpoints, (endpoint) => endpoint.identifier === name);
       assert(Option.isSome(found), `no endpoint named ${name}`);
       return found.value;
     };

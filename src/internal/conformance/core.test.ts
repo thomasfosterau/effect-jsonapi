@@ -239,8 +239,8 @@ const served = (answer: (path: string) => readonly [status: number, location?: s
 
 /** `/n` redirects (`status`) to `/n+1` until `/end`, which answers 200. */
 const chain = (status: number, end: number) => (path: string) => {
-  const n = Number(path.slice(1));
-  return n >= end ? ([200] as const) : ([status, `/${n + 1}`] as const);
+  const count = Number(path.slice(1));
+  return count >= end ? ([200] as const) : ([status, `/${count + 1}`] as const);
 };
 
 describe("runner (redirects)", () => {
@@ -411,6 +411,7 @@ const clocked = (probe: Effect.Effect<Observation>, steps: ReadonlyArray<Duratio
       (step) => Effect.map(TestClock.adjust(step), () => fiber.pollUnsafe() !== undefined),
       { concurrency: 1 },
     );
+
     return { settled, observation: yield* Fiber.join(fiber) };
   });
 
@@ -594,7 +595,7 @@ describe("requestTimeoutOf", () => {
       expect(Option.map(cause, Cause.hasDies)).toEqual(Option.some(true));
       const message = Option.match(cause, {
         onNone: () => "",
-        onSome: (c) => String(Cause.squash(c)),
+        onSome: (current) => String(Cause.squash(current)),
       });
       expect(message).toContain("`requestTimeout` must be a positive duration");
       expect(named === null || message.endsWith(`got ${named}`)).toBe(true);

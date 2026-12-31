@@ -84,7 +84,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
@@ -94,8 +94,8 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -355,8 +355,8 @@ export const acceptIsAcceptable = (
   options?: ContentNegotiationOptions,
 ): boolean => {
   if (header === undefined) return true;
-  const entries = Arr.map(
-    Arr.filter(
+  const entries = Array.map(
+    Array.filter(
       header.split(",").map((entry) => entry.trim()),
       (entry) => entry !== "",
     ),
@@ -364,19 +364,19 @@ export const acceptIsAcceptable = (
   );
   // A malformed `q` is the default weight, not a refusal (as in `Negotiation`).
   const accepted = (weight: Option.Option<number>) => Option.getOrElse(weight, () => 1) > 0;
-  const jsonapi = Arr.filter(entries, ({ base }) => base === MEDIA_TYPE);
+  const jsonapi = Array.filter(entries, ({ base }) => base === MEDIA_TYPE);
   // A wildcard is no instance of the JSON:API media type, so it answers only
   // a header that names none: one that does is judged by its instances.
-  if (Arr.isReadonlyArrayEmpty(jsonapi)) {
+  if (Array.isReadonlyArrayEmpty(jsonapi)) {
     return (
       options?.acceptWithoutJsonApi === "serve" ||
-      Arr.some(
+      Array.some(
         entries,
         ({ base, weight }) => (base === "*/*" || base === "application/*") && accepted(weight),
       )
     );
   }
-  return Arr.some(
+  return Array.some(
     jsonapi,
     ({ parameters, weight }) =>
       accepted(weight) && parametersAreAcceptable(parameters, options?.extensions ?? []),
@@ -500,8 +500,8 @@ const sourceOf = (
 ): Option.Option<ErrorSource> =>
   Match.value(part).pipe(
     Match.when("Query", () => {
-      const keys = Arr.takeWhile(path, P.isString);
-      if (Arr.isReadonlyArrayEmpty(keys)) return Option.none();
+      const keys = Array.takeWhile(path, Predicate.isString);
+      if (Array.isReadonlyArrayEmpty(keys)) return Option.none();
       return Option.some({
         parameter:
           keys[0] +
@@ -512,13 +512,17 @@ const sourceOf = (
       });
     }),
     Match.when("Params", () =>
-      Option.map(Arr.findFirst(path, P.isString), (key): ErrorSource => ({ parameter: key })),
+      Option.map(Array.findFirst(path, Predicate.isString), (key): ErrorSource => ({
+        parameter: key,
+      })),
     ),
     Match.when("Headers", () =>
-      Option.map(Arr.findFirst(path, P.isString), (key): ErrorSource => ({ header: key })),
+      Option.map(Array.findFirst(path, Predicate.isString), (key): ErrorSource => ({
+        header: key,
+      })),
     ),
     Match.when("Payload", () =>
-      Arr.isReadonlyArrayEmpty(path)
+      Array.isReadonlyArrayEmpty(path)
         ? Option.none()
         : Option.some<ErrorSource>({ pointer: jsonPointer(path) }),
     ),
@@ -598,7 +602,9 @@ export const schemaErrorDocument = (
   // per leaf by the path the leaf sits at.
   const metaAt = indexErrorMeta(issue);
   const errors = leaves.map((leaf) => {
-    const path = leaf.wire.flatMap((key) => (P.isString(key) || P.isNumber(key) ? [key] : []));
+    const path = leaf.wire.flatMap((key) =>
+      Predicate.isString(key) || Predicate.isNumber(key) ? [key] : [],
+    );
     return { detail: leaf.message, source: sourceOf(part, path), meta: metaAt(leaf.path) };
   });
   if (!errors.some((error) => Option.isSome(error.source))) return toDocument(schemaError(part));
@@ -687,8 +693,8 @@ const unsupportedDetail = (
   family: Family,
   declared: ReadonlyArray<string>,
 ): string => {
-  const members = Arr.dedupe(Arr.filter(declared, (entry) => baseName(entry) === family));
-  if (family === "fields" || !Arr.isReadonlyArrayNonEmpty(members)) {
+  const members = Array.dedupe(Array.filter(declared, (entry) => baseName(entry) === family));
+  if (family === "fields" || !Array.isReadonlyArrayNonEmpty(members)) {
     return UNSUPPORTED[family](parameter);
   }
   return !definesMembers(family) && parameter !== family && members.includes(family)
@@ -1004,7 +1010,7 @@ const refusal = (parameter: string): Option.Option<string> => {
 // rejects and the specification does not define.
 const allowedBaseNames = (options?: QueryParameterOptions): ReadonlyArray<string> => {
   const allowed = options?.allowedQueryParameters ?? defaults.allowedQueryParameters;
-  const refused = Arr.findFirst(allowed, (parameter) =>
+  const refused = Array.findFirst(allowed, (parameter) =>
     Option.map(
       refusal(parameter),
       (message) => new InvalidAllowedQueryParameter({ parameter, message }),
@@ -1073,10 +1079,13 @@ const rejectQueryParameters = (
   allowed: ReadonlyArray<string>,
   unknown: UnknownQueryParameters,
 ): Option.Option<typeof WireDocument.Type> => {
-  const rejected = Arr.dedupe(
-    Arr.filter(Arr.fromIterable(names), (name) => !isSupported(name, declared, allowed, unknown)),
+  const rejected = Array.dedupe(
+    Array.filter(
+      Array.fromIterable(names),
+      (name) => !isSupported(name, declared, allowed, unknown),
+    ),
   );
-  if (!Arr.isReadonlyArrayNonEmpty(rejected)) return Option.none();
+  if (!Array.isReadonlyArrayNonEmpty(rejected)) return Option.none();
   return Option.some({
     errors: rejected.map((parameter) => ({
       status: String(BadRequest.status),
@@ -1210,7 +1219,9 @@ export const checkQueryParameters = (
 // parameter decodes into, and no other (`admitsNoValue`); a `fields[TYPE]`
 // off that type's fieldset alone, so a neighbouring type keeps its own.
 const supportedNames = (ast: SchemaAST.AST): Option.Option<ReadonlyArray<string>> =>
-  Option.map(declaredNames(ast), (names) => Arr.filter(names, (name) => !admitsNoValue(ast, name)));
+  Option.map(declaredNames(ast), (names) =>
+    Array.filter(names, (name) => !admitsNoValue(ast, name)),
+  );
 
 // Endpoints are built once and served many times; walk each query schema once.
 const declaredFor = memoize((endpoint: HttpApiEndpoint.Top): Option.Option<ReadonlyArray<string>> =>
@@ -1453,9 +1464,9 @@ export const layerContentNegotiation = (
           ...annotatedExtensions(endpoint),
           ...declaredExtensions(endpoint).map(({ uri }) => uri),
         ];
-        const negotiated = Arr.isReadonlyArrayEmpty(own)
+        const negotiated = Array.isReadonlyArrayEmpty(own)
           ? served
-          : { ...served, extensions: Arr.dedupe([...(served.extensions ?? []), ...own]) };
+          : { ...served, extensions: Array.dedupe([...(served.extensions ?? []), ...own]) };
         const error = yield* Effect.sync(() => negotiate(request.headers, negotiated)).pipe(
           Effect.tap((error) =>
             Effect.annotateCurrentSpan(
@@ -1585,6 +1596,7 @@ const payloadConflict = Effect.fnUntraced(function* (
   const request = yield* HttpServerRequest;
   // The body HttpApi decoded, cached on the request, so this reads no stream.
   const body = yield* Effect.option(request.text);
+
   return Option.map(
     Option.flatMap(body, (text) => conflictingType(text, served.value)),
     (type) => ({ type, served: served.value }),
@@ -1605,6 +1617,7 @@ const mismatchedId = Effect.fnUntraced(function* (endpoint: HttpApiEndpoint.Top)
   const request = yield* HttpServerRequest;
   // `text` is cached on the request, so the payload decode reads it again.
   const body = yield* Effect.option(request.text);
+
   return Option.map(
     Option.flatMap(body, (text) => conflictingId(text, pathId.value)),
     (id) => ({ id, path: pathId.value }),
@@ -1616,7 +1629,7 @@ const mismatchedId = Effect.fnUntraced(function* (endpoint: HttpApiEndpoint.Top)
 // extension's, so passing them over would drop what the client meant.
 const unnegotiatedResponse = (
   part: RequestPart,
-  found: ReadonlyArray<Unnegotiated & { readonly source: R.ReadonlyRecord<string, string> }>,
+  found: ReadonlyArray<Unnegotiated & { readonly source: Record.ReadonlyRecord<string, string> }>,
 ) =>
   badRequestResponse(part, {
     errors: found.map(({ name, source, uri }) => ({
@@ -1639,7 +1652,7 @@ const unnegotiatedUse = Effect.fnUntraced(function* (
   parameters: ReadonlyArray<string>,
 ) {
   const queried = unnegotiatedParameters(parameters, negotiated);
-  if (Arr.isReadonlyArrayNonEmpty(queried)) {
+  if (Array.isReadonlyArrayNonEmpty(queried)) {
     return Option.some(
       unnegotiatedResponse(
         "Query",
@@ -1651,11 +1664,12 @@ const unnegotiatedUse = Effect.fnUntraced(function* (
   if (type !== MEDIA_TYPE && type !== "application/json") return Option.none();
   // `text` is cached on the request, so the payload decode reads it again.
   const body = yield* Effect.option(request.text);
+
   const members = body.pipe(
     Option.flatMap(parseBody),
     Option.filter(isJsonObject),
     Option.map((document) => unnegotiatedMembers(document, negotiated)),
-    Option.filter(Arr.isReadonlyArrayNonEmpty),
+    Option.filter(Array.isReadonlyArrayNonEmpty),
   );
   return Option.map(members, (found) =>
     unnegotiatedResponse(
@@ -1688,7 +1702,7 @@ const transformSchemaError = (
   const badRequest = badRequestResponse(kind, schemaErrorDocument(kind, error.cause));
   if (kind !== "Payload") return badRequest;
   const refused = Option.match(
-    Arr.findFirst(wireLeaves(error.cause.issue), refusedClientIdPointer),
+    Array.findFirst(wireLeaves(error.cause.issue), refusedClientIdPointer),
     { onNone: () => badRequest, onSome: clientIdResponse },
   );
   return Effect.flatMap(payloadConflict(endpoint, error.cause), (conflict) =>
@@ -1707,8 +1721,8 @@ const transformSchemaError = (
 const searchPairs = (
   params: Readonly<Record<string, string | ReadonlyArray<string>>>,
 ): ReadonlyArray<readonly [string, string]> =>
-  R.toEntries(params).flatMap(([name, value]) =>
-    Arr.map(Arr.ensure(value), (one) => [name, one] as const),
+  Record.toEntries(params).flatMap(([name, value]) =>
+    Array.map(Array.ensure(value), (one) => [name, one] as const),
   );
 
 // The full-linkage defect for the `included` members `orphans` labels.
@@ -1746,7 +1760,7 @@ const checkEncoded = (
   mode: SparseFieldsets,
   checkLinkage: boolean,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
-  const sparse = mode !== "handler" && !R.isEmptyReadonlyRecord(fields);
+  const sparse = mode !== "handler" && !Record.isEmptyReadonlyRecord(fields);
   if (!sparse && !checkLinkage) return Effect.succeed(response);
   // A document with no `included` member can't break full linkage.
   const wanted = (text: string) => sparse || text.includes('"included"');
@@ -1762,7 +1776,7 @@ const checkEncoded = (
         onSome: ({ document }) => ({ document, response: withDocument(response, document) }),
       });
       if (!checkLinkage) return Effect.succeed(sent.response);
-      return Arr.match(unlinkedLabels(sent.document, fields), {
+      return Array.match(unlinkedLabels(sent.document, fields), {
         onEmpty: () => Effect.succeed(sent.response),
         onNonEmpty: (orphans) => Effect.die(linkageViolation(orphans)),
       });
@@ -1806,7 +1820,7 @@ const resourceGraph = (root: AnyResource): ReadonlyArray<AnyResource> => {
     if (MutableHashSet.has(seen, resource)) return;
     MutableHashSet.add(seen, resource);
     resources.push(resource);
-    Arr.forEach(directTargets(resource), visit);
+    Array.forEach(directTargets(resource), visit);
   };
   visit(root);
   return resources;
@@ -1830,16 +1844,16 @@ const digestValidator = (digest: typeof Digest.Digest.Service, text: string): Ef
 // relationships, as text: they change while the resource's version doesn't,
 // so a validator has to cover them. None for a request that asks for none.
 const countsOf = (
-  data: R.ReadonlyRecord<string, unknown>,
+  data: Record.ReadonlyRecord<string, unknown>,
   counted: boolean,
 ): Option.Option<string> =>
-  counted && P.hasProperty(data, "relationships") && P.isObject(data.relationships)
+  counted && Predicate.hasProperty(data, "relationships") && Predicate.isObject(data.relationships)
     ? Option.some(
         render(
-          Arr.map(R.toEntries<string, unknown>({ ...data.relationships }), ([name, member]) => [
-            name,
-            P.hasProperty(member, "meta") ? member.meta : null,
-          ]),
+          Array.map(
+            Record.toEntries<string, unknown>({ ...data.relationships }),
+            ([name, member]) => [name, Predicate.hasProperty(member, "meta") ? member.meta : null],
+          ),
         ),
       )
     : Option.none();
@@ -1859,13 +1873,14 @@ const versionValidator = (
   if (Option.isNone(primary)) return Effect.succeedNone;
   const counts = countsOf(data, counted);
   const included = document.value["included"] ?? [];
-  if (!Array.isArray(included)) return Effect.succeedNone;
-  if (Arr.isReadonlyArrayEmpty(included) && Option.isNone(counts))
+  if (!globalThis.Array.isArray(included)) return Effect.succeedNone;
+  if (Array.isReadonlyArrayEmpty(included) && Option.isNone(counts))
     return Effect.succeedSome(primary.value);
   const graph = resourceGraph(declaration.resource);
   const versions = Option.all(
     included.map((member) => {
-      if (!P.hasProperty(member, "type") || !P.isString(member.type)) return Option.none<Etag>();
+      if (!Predicate.hasProperty(member, "type") || !Predicate.isString(member.type))
+        return Option.none<Etag>();
       const resource = graph.find((candidate) => candidate.type === member.type);
       return resource === undefined ? Option.none<Etag>() : Version.fromWire(resource, member);
     }),
@@ -1981,7 +1996,7 @@ const conditionalResponse = (
   }
   const counted = Option.exists(
     Option.flatMap(Option.fromUndefinedOr(endpoint.query), (query) => countParameter(query.ast)),
-    ({ name }) => R.has(params, name),
+    ({ name }) => Record.has(params, name),
   );
   return Effect.flatMap(
     currentValidator(
@@ -2129,10 +2144,10 @@ const honouredFieldsets = (
   params: typeof ParsedSearchParams.Service,
 ): typeof ParsedSearchParams.Service => {
   const query = endpoint.query;
-  if (query === undefined || !Arr.some(declared, (name) => Option.isSome(fieldsetType(name)))) {
+  if (query === undefined || !Array.some(declared, (name) => Option.isSome(fieldsetType(name)))) {
     return params;
   }
-  return R.filterMap(params, (value, name) =>
+  return Record.filterMap(params, (value, name) =>
     Option.match(fieldsetType(name), {
       onNone: () => Result.succeed(value),
       onSome: (type) =>
@@ -2142,8 +2157,10 @@ const honouredFieldsets = (
               onNone: () => Result.succeed(value),
               onSome: (known) => {
                 const narrow = (one: string) =>
-                  Arr.filter(one.split(","), (field) => known.includes(field)).join(",");
-                return Result.succeed(P.isString(value) ? narrow(value) : Arr.map(value, narrow));
+                  Array.filter(one.split(","), (field) => known.includes(field)).join(",");
+                return Result.succeed(
+                  Predicate.isString(value) ? narrow(value) : Array.map(value, narrow),
+                );
               },
             }),
     }),
@@ -2217,7 +2234,7 @@ const schemaErrorsMiddleware = (
         : Effect.provideService(requested, ParsedSearchParams, params);
     if (Option.isSome(declared)) {
       const rejected = rejectQueryParameters(
-        R.keys(params),
+        Record.keys(params),
         declared.value,
         allowedQueryParameters,
         unknownQueryParameters,
@@ -2230,8 +2247,8 @@ const schemaErrorsMiddleware = (
       ...extensions,
       ...annotatedExtensions(endpoint),
     ]);
-    if (Arr.isReadonlyArrayNonEmpty(own)) {
-      const unnegotiated = yield* unnegotiatedUse(request, negotiated, R.keys(received));
+    if (Array.isReadonlyArrayNonEmpty(own)) {
+      const unnegotiated = yield* unnegotiatedUse(request, negotiated, Record.keys(received));
       if (Option.isSome(unnegotiated)) return yield* unnegotiated.value;
     }
     const mismatched = yield* mismatchedId(endpoint);
@@ -2411,7 +2428,7 @@ const overridden = (
 export const layerMethodOverride = (
   options: MethodOverrideOptions,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter> => {
-  const allow = Arr.map(options.allow, (method) => method.trim().toUpperCase());
+  const allow = Array.map(options.allow, (method) => method.trim().toUpperCase());
   return HttpRouter.middleware(
     (httpEffect) =>
       Effect.flatMap(HttpServerRequest, (request) =>

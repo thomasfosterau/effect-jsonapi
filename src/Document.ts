@@ -18,11 +18,11 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
-import * as R from "effect/Record";
+import * as Array from "effect/Array";
+import * as Record from "effect/Record";
 import * as JsonPointer from "effect/JsonPointer";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
@@ -167,7 +167,7 @@ export type Link = typeof Link.Type;
  * @category accessors
  */
 export function href(link: Link): string {
-  if (P.isString(link)) return link;
+  if (Predicate.isString(link)) return link;
   if (link instanceof URL) return link.href;
   return href(link.href);
 }
@@ -549,7 +549,7 @@ export const parsePointer = (value: string): Option.Option<PointerMember> => {
   const indexed = after.length === 3 && /^\d+$/.test(after[0] ?? "");
   const index = indexed ? Option.some(Number(after[0])) : Option.none<number>();
   const rest = indexed ? after.slice(1) : after;
-  if (!P.isTupleOf(rest, 2)) return Option.none();
+  if (!Predicate.isTupleOf(rest, 2)) return Option.none();
   const [kind, name] = rest;
   if (name === "") return Option.none();
   const member = (_tag: PointerMember["_tag"]): PointerMember =>
@@ -819,7 +819,7 @@ export function extend(
     const set: Types.Mutable<Schema.Struct.Fields> = {};
     if (members.meta !== undefined) set.meta = Schema.optionalKey(members.meta);
     if (members.links !== undefined) set.links = Schema.optionalKey(members.links);
-    return Arr.reduce(members.extensions ?? [], { ...fields, ...set }, (extended, extension) => ({
+    return Array.reduce(members.extensions ?? [], { ...fields, ...set }, (extended, extension) => ({
       ...extended,
       ...extension.members.document,
     }));
@@ -1281,12 +1281,12 @@ export interface WireOptions<TM extends Schema.Top = never> {
 const isStructLike = (
   schema: Schema.Top,
 ): schema is Schema.Top & { readonly fields: { readonly [key: string]: Schema.Top } } =>
-  P.hasProperty(schema, "fields") && P.isObjectOrArray(schema.fields);
+  Predicate.hasProperty(schema, "fields") && Predicate.isObjectOrArray(schema.fields);
 
 const isUnionLike = (
   schema: Schema.Top,
 ): schema is Schema.Top & { readonly members: ReadonlyArray<Schema.Top> } =>
-  P.hasProperty(schema, "members") && Array.isArray(schema.members);
+  Predicate.hasProperty(schema, "members") && globalThis.Array.isArray(schema.members);
 
 /** The `_tag` of a schema's AST node. */
 const astTag = (schema: Schema.Top): string => schema.ast._tag;
@@ -1312,10 +1312,10 @@ const splitOptionality = (
 ): readonly [Schema.Top, (rebuilt: Schema.Top) => Schema.Top] => {
   const identity = (rebuilt: Schema.Top): Schema.Top => rebuilt;
   if (!isOptionalField(schema)) return [schema, identity];
-  const inner = P.hasProperty(schema, "schema") ? schema.schema : undefined;
+  const inner = Predicate.hasProperty(schema, "schema") ? schema.schema : undefined;
   if (!Schema.isSchema(inner)) return [schema, identity];
-  if (isUnionLike(inner) && inner.members.some((m) => astTag(m) === "Undefined")) {
-    const concrete = inner.members.find((m) => astTag(m) !== "Undefined");
+  if (isUnionLike(inner) && inner.members.some((member) => astTag(member) === "Undefined")) {
+    const concrete = inner.members.find((member) => astTag(member) !== "Undefined");
     if (concrete !== undefined) return [concrete, (rebuilt) => Schema.optional(rebuilt)];
   }
   return [inner, (rebuilt) => Schema.optionalKey(rebuilt)];
@@ -1336,7 +1336,9 @@ const wireLinkBlock = (links: Schema.Top): Schema.Top => {
   if (!isStructLike(inner)) return links;
   return rewrap(
     Schema.Struct(
-      R.fromEntries(R.toEntries(inner.fields).map(([key, field]) => [key, wireLinkField(field)])),
+      Record.fromEntries(
+        Record.toEntries(inner.fields).map(([key, field]) => [key, wireLinkField(field)]),
+      ),
     ),
   );
 };
@@ -1475,8 +1477,8 @@ export function wire(schema: Schema.Top, options?: WireOptions<Schema.Top>): Sch
     if (isStructLike(inner)) {
       fields["relationships"] = rewrap(
         Schema.Struct(
-          R.fromEntries(
-            R.toEntries(inner.fields).map(([key, field]) => [
+          Record.fromEntries(
+            Record.toEntries(inner.fields).map(([key, field]) => [
               key,
               wireRelationship(field, toManyMeta),
             ]),

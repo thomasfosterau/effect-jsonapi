@@ -6,7 +6,7 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Schema from "effect/Schema";
 import { render } from "./json.js";
 import { declarationError } from "./errors.js";
@@ -58,14 +58,14 @@ export const resolveOperators = <const L extends ReadonlyArray<string>>(
   whole: ReadonlyArray<L[number]> = allowed.literals,
 ): ReadonlyArray<L[number]> => {
   if (filter === true) return whole;
-  if (Arr.isReadonlyArrayEmpty(filter)) {
+  if (Array.isReadonlyArrayEmpty(filter)) {
     throw declarationError(
       `${subject} declares filter: [] — no operators; omit \`filter\` (or pass false) instead`,
     );
   }
   const isAllowed = Schema.is(allowed);
   const operators: Array<L[number]> = [];
-  Arr.forEach(filter, (operator) => {
+  Array.forEach(filter, (operator) => {
     if (!isAllowed(operator)) {
       throw declarationError(
         `${subject} declares filter operator ${render(operator)}; expected one of ${allowed.literals.join(", ")}`,

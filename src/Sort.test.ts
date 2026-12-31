@@ -1,14 +1,14 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Filter from "./Filter.js";
 import * as Sort from "./Sort.js";
 
 // `Filter.able` stamps a `Filter.Annotation` under `Filter.AnnotationId`.
-const isAnnotation = (u: unknown): u is Filter.Annotation =>
-  P.hasProperty(u, "operators") && Arr.isArray(u.operators);
+const isAnnotation = (input: unknown): input is Filter.Annotation =>
+  Predicate.hasProperty(input, "operators") && Array.isArray(input.operators);
 
 describe("Sort.able", () => {
   const declared = Schema.DateFromString.pipe(Sort.able());
@@ -30,7 +30,7 @@ describe("Sort.able", () => {
   it("composes with Filter.able in either order", () => {
     const filterFirst = Schema.Int.pipe(Filter.able(["eq"]), Sort.able());
     const sortFirst = Schema.Int.pipe(Sort.able(), Filter.able(["eq"]));
-    Arr.forEach([filterFirst, sortFirst], (schema) => {
+    Array.forEach([filterFirst, sortFirst], (schema) => {
       const annotations = Schema.resolveAnnotations(schema);
       const filter = Option.fromUndefinedOr(annotations?.[Filter.AnnotationId]).pipe(
         Option.filter(isAnnotation),

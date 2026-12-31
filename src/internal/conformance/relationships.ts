@@ -23,7 +23,7 @@
  * @since 0.18.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
 import * as Match from "effect/Match";
@@ -87,12 +87,12 @@ const memberLabel = (item: Schema.Json): string =>
 /** The linkage a read's `data` holds, as sorted labels — none when it is not linkage. */
 const labelsOf = (data: Schema.Json): Option.Option<ReadonlyArray<string>> => {
   if (data === null) return Option.some([]);
-  if (isJsonArray(data)) return Option.some(Arr.sort(Arr.map(data, memberLabel), Order.String));
+  if (isJsonArray(data)) return Option.some(Array.sort(Array.map(data, memberLabel), Order.String));
   return isJsonObject(data) ? Option.some([memberLabel(data)]) : Option.none();
 };
 
 const shown = (labels: ReadonlyArray<string>): string =>
-  Arr.match(labels, {
+  Array.match(labels, {
     onEmpty: () => "no linkage",
     onNonEmpty: (members) => `[${members.join(", ")}]`,
   });
@@ -117,7 +117,7 @@ const readUrlOf = (plan: Plan, id: string): Result.Result<string, Verdict> =>
 
 /** The relationship GET at `endpoint`'s path, which its linkage is read back through — if there is one. */
 const readFor = (ctx: Context, endpoint: Discovered): Option.Option<Discovered> =>
-  Arr.findFirst(
+  Array.findFirst(
     ctx.endpoints,
     (candidate) => candidate.role === "relationship" && candidate.path === endpoint.path,
   );
@@ -136,17 +136,18 @@ const planOf = (
     const read = readFor(ctx, endpoint);
     if (!readless && Option.isNone(read)) return yield* Result.fail(noRead(endpoint));
     const sample = yield* Result.fromOption(
-      Arr.findFirst(endpoint.linkageTypes, (type) =>
+      Array.findFirst(endpoint.linkageTypes, (type) =>
         Option.map(Option.fromUndefinedOr(ctx.options.ids[type]), (id) => ({ type, id })),
       ),
       () =>
-        Arr.match(endpoint.linkageTypes, {
+        Array.match(endpoint.linkageTypes, {
           onEmpty: () =>
             `the payload of ${endpoint.method} ${endpoint.path} names no resource type to link to`,
           onNonEmpty: (types) =>
             `no \`ids\` sample to link through ${endpoint.method} ${endpoint.path} — pass ${types.map((type) => `ids["${type}"]`).join(" or ")}`,
         }),
     );
+
     return { endpoint, read, sample };
   });
 
@@ -251,12 +252,12 @@ const judgeReadBack = (
 ): Verdict =>
   decided(
     requests + 1,
-    Arr.sort(expected, Order.String).join("\n") === read.join("\n")
+    Array.sort(expected, Order.String).join("\n") === read.join("\n")
       ? []
       : [
           finding(impl, {
             detail: `after ${sent.probe.method} ${sent.probe.url} ${what}, ${url} reads back ${shown(read)}`,
-            expected: shown(Arr.sort(expected, Order.String)),
+            expected: shown(Array.sort(expected, Order.String)),
             observed: shown(read),
             probe: sent.probe,
           }),
@@ -395,6 +396,7 @@ const sendReplace: Send = (ctx, plan, id) =>
       pathFor(endpoint, id),
       endpoint.linkage === "one" ? sample : [sample],
     );
+
     return Result.succeed({
       answer,
       requests: 1,
@@ -453,13 +455,14 @@ const linkedToOne = (
     if (Result.isFailure(readUrl)) return Result.fail(readUrl.failure);
     const first = yield* readLinkage(ctx, readUrl.success, "before the PATCH", Option.none());
     if (Result.isFailure(first)) return Result.fail(first.failure);
-    if (Arr.isReadonlyArrayNonEmpty(first.success)) return Result.succeed(1);
+    if (Array.isReadonlyArrayNonEmpty(first.success)) return Result.succeed(1);
     const linked = yield* write(ctx, plan.endpoint, id, plan.sample);
     if (Result.isFailure(linked)) return Result.fail(linked.failure);
     const url = pathFor(plan.endpoint, id);
     const second = yield* readLinkage(ctx, readUrl.success, `after PATCH ${url}`, Option.none());
+
     if (Result.isFailure(second)) return Result.fail(second.failure);
-    return Arr.isReadonlyArrayNonEmpty(second.success)
+    return Array.isReadonlyArrayNonEmpty(second.success)
       ? Result.succeed(3)
       : Result.fail(
           undecided(
@@ -473,6 +476,7 @@ const sendClear: Send = (ctx, plan, id) =>
     const before = yield* linkedToOne(ctx, plan, id);
     if (Result.isFailure(before)) return Result.fail(before.failure);
     const answer = yield* sendLinkage(ctx, plan.endpoint, pathFor(plan.endpoint, id), null);
+
     return Result.succeed({
       answer,
       requests: before.success + 1,
@@ -513,10 +517,11 @@ const sendAppend: Send = toManyOnly((ctx, plan, id) =>
     const before = yield* readLinkage(ctx, readUrl.success, "before the POST", Option.none());
     if (Result.isFailure(before)) return Result.fail(before.failure);
     const answer = yield* sendLinkage(ctx, endpoint, pathFor(endpoint, id), [sample]);
+
     return Result.succeed({
       answer,
       requests: 2,
-      expected: Arr.dedupe([...before.success, label(sample)]),
+      expected: Array.dedupe([...before.success, label(sample)]),
       what: `adding ${label(sample)} to ${shown(before.success)}`,
     });
   }),
@@ -553,7 +558,7 @@ const addAppends: RuleImpl = {
  */
 const linkerFor = (ctx: Context, { endpoint }: Plan): Option.Option<Discovered> => {
   const on = (method: string) =>
-    Arr.findFirst(
+    Array.findFirst(
       ctx.endpoints,
       (candidate) =>
         candidate.role === "relationshipWrite" &&
@@ -596,6 +601,7 @@ const linkedBefore = (
     const sent = yield* write(ctx, linker.value, id, [plan.sample]);
     if (Result.isFailure(sent)) return Result.fail(sent.failure);
     const second = yield* read(`after ${linker.value.method} ${linkUrl}`);
+
     if (Result.isFailure(second)) return Result.fail(second.failure);
     return second.success.includes(wanted)
       ? Result.succeed({ linked: second.success, requests: 3 })
@@ -613,6 +619,7 @@ const sendRemove: Send = toManyOnly((ctx, plan, id) =>
     const { linked, requests } = before.success;
     const { endpoint, sample } = plan;
     const answer = yield* sendLinkage(ctx, endpoint, pathFor(endpoint, id), [sample]);
+
     return Result.succeed({
       answer,
       requests: requests + 1,
@@ -702,7 +709,7 @@ const judge200 = (
       : plusRequests(broken(`${carries}, but ${but}`, shown(answered.value)), extra);
   return Option.match(plan.read, {
     onNone: () => {
-      const leaves = Arr.sort(expected, Order.String);
+      const leaves = Array.sort(expected, Order.String);
       return Effect.succeed(against(leaves, 0, `the write leaves ${shown(leaves)}`));
     },
     onSome: (read) => {
@@ -811,7 +818,7 @@ const absentPlanFor = (ctx: Context, target: WriteTarget): Result.Result<AbsentP
       `the payload of ${endpoint.method} ${endpoint.path} declares neither a to-one nor a to-many relationship`,
     );
   return Result.fromOption(
-    Option.map(Arr.head(endpoint.linkageTypes), (type) => ({
+    Option.map(Array.head(endpoint.linkageTypes), (type) => ({
       endpoint,
       absent: { type, id: ctx.options.absentId },
     })),

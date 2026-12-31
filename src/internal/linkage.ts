@@ -16,12 +16,12 @@
  *
  * @internal
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import { assign } from "./define.js";
@@ -41,35 +41,37 @@ export const reachable = (
   // Mutable, and keyed by plain strings, which `MutableHashSet` holds in a
   // native `Set`: this runs over every compound document a response carries.
   const reached = MutableHashSet.empty<string>();
-  let level = Arr.fromIterable(seeds);
+  let level = Array.fromIterable(seeds);
   // oxlint-disable-next-line effect/imperative-loops -- one pass per level: recursing per level overflows the stack on a long chain of included members
-  while (Arr.isReadonlyArrayNonEmpty(level)) {
-    const fresh = Arr.filter(level, (key) => {
+  while (Array.isReadonlyArrayNonEmpty(level)) {
+    const fresh = Array.filter(level, (key) => {
       if (MutableHashSet.has(reached, key)) return false;
       MutableHashSet.add(reached, key);
       return true;
     });
-    level = Arr.flatMap(fresh, (key) => Arr.fromIterable(linkageOf(key)));
+    level = Array.flatMap(fresh, (key) => Array.fromIterable(linkageOf(key)));
   }
   return reached;
 };
 
 /** @internal */
-export const isRecord = (u: unknown): u is R.ReadonlyRecord<string, unknown> => P.isObject(u);
+export const isRecord = (input: unknown): input is Record.ReadonlyRecord<string, unknown> =>
+  Predicate.isObject(input);
 
 /**
  * Whether a JSON value is an array.
  *
  * @internal
  */
-export const isJsonArray = (json: unknown): json is Schema.JsonArray => Array.isArray(json);
+export const isJsonArray = (json: unknown): json is Schema.JsonArray =>
+  globalThis.Array.isArray(json);
 
 /**
  * Whether a JSON value is an object — not an array, `null` or a scalar.
  *
  * @internal
  */
-export const isJsonObject = (json: unknown): json is Schema.JsonObject => P.isObject(json);
+export const isJsonObject = (json: unknown): json is Schema.JsonObject => Predicate.isObject(json);
 
 /**
  * The comparable string `identity` gives a resource with this `type` and `id`.
@@ -85,12 +87,12 @@ const lidKey = (type: string, lid: string): string => `lid:${type.length}:${type
 // allocation-free form of `identity`, for the per-element linkage walk.
 const pushIdentity = (resource: Parameters<typeof identity>[0], out: Array<string>): void => {
   const type = resource["type"];
-  if (!P.isString(type)) return;
+  if (!Predicate.isString(type)) return;
   const id = resource["id"];
-  if (P.isString(id)) out.push(idKey(type, id));
+  if (Predicate.isString(id)) out.push(idKey(type, id));
   else {
     const lid = resource["lid"];
-    if (P.isString(lid)) out.push(lidKey(type, lid));
+    if (Predicate.isString(lid)) out.push(lidKey(type, lid));
   }
 };
 
@@ -100,13 +102,15 @@ const pushIdentity = (resource: Parameters<typeof identity>[0], out: Array<strin
  *
  * @internal
  */
-export const identity = (resource: R.ReadonlyRecord<string, unknown>): Option.Option<string> => {
+export const identity = (
+  resource: Record.ReadonlyRecord<string, unknown>,
+): Option.Option<string> => {
   const type = resource["type"];
-  if (!P.isString(type)) return Option.none();
+  if (!Predicate.isString(type)) return Option.none();
   const id = resource["id"];
-  if (P.isString(id)) return Option.some(idKey(type, id));
+  if (Predicate.isString(id)) return Option.some(idKey(type, id));
   const lid = resource["lid"];
-  return P.isString(lid) ? Option.some(lidKey(type, lid)) : Option.none();
+  return Predicate.isString(lid) ? Option.some(lidKey(type, lid)) : Option.none();
 };
 
 // A resource object's identity as zero or one keys.
@@ -145,7 +149,8 @@ export const isIdentifierObject = (value: {
  */
 export const isLinkageData = (
   primaries: ReadonlyArray<Parameters<typeof isIdentifierObject>[0]>,
-): boolean => Arr.isReadonlyArrayNonEmpty(primaries) && Arr.every(primaries, isIdentifierObject);
+): boolean =>
+  Array.isReadonlyArrayNonEmpty(primaries) && Array.every(primaries, isIdentifierObject);
 
 /**
  * Where the full-linkage walk starts (JSON:API 1.1 §Compound Documents): the
@@ -163,7 +168,9 @@ export const seeds = <A>(
   keyOf: (primary: A) => Iterable<string>,
   linkageOf: (primary: A) => Iterable<string>,
 ): ReadonlyArray<string> =>
-  Arr.flatMap(primaries, (primary) => Arr.fromIterable((asLinkage ? keyOf : linkageOf)(primary)));
+  Array.flatMap(primaries, (primary) =>
+    Array.fromIterable((asLinkage ? keyOf : linkageOf)(primary)),
+  );
 
 /**
  * The identities a resource object's `relationships` point at — the edges
@@ -171,16 +178,18 @@ export const seeds = <A>(
  *
  * @internal
  */
-export const linkageOf = (resource: R.ReadonlyRecord<string, unknown>): ReadonlyArray<string> => {
+export const linkageOf = (
+  resource: Record.ReadonlyRecord<string, unknown>,
+): ReadonlyArray<string> => {
   const relationships = resource["relationships"];
   if (!isRecord(relationships)) return [];
   const out: Array<string> = [];
   const take = (value: Parameters<typeof identity>[0]): void => pushIdentity(value, out);
-  Arr.forEach(R.keys(relationships), (name) => {
+  Array.forEach(Record.keys(relationships), (name) => {
     const relationship = relationships[name];
     if (!isRecord(relationship)) return;
     const data = relationship["data"];
-    if (Array.isArray(data)) data.filter(isRecord).forEach(take);
+    if (globalThis.Array.isArray(data)) data.filter(isRecord).forEach(take);
     else if (isRecord(data)) take(data);
   });
   return out;
@@ -224,15 +233,15 @@ export const unlinkedIncluded = (
   if (!isJsonArray(included)) return [];
   const data = document["data"];
   const primaries = isJsonArray(data)
-    ? Arr.filter(data, isJsonObject)
+    ? Array.filter(data, isJsonObject)
     : isJsonObject(data)
       ? [data]
       : [];
-  const members = Arr.filter(included, isJsonObject);
+  const members = Array.filter(included, isJsonObject);
   // Each member with its identity, read once.
-  const keyed = Arr.map(members, (resource) => ({ resource, key: identity(resource) }));
+  const keyed = Array.map(members, (resource) => ({ resource, key: identity(resource) }));
   const byIdentity = MutableHashMap.empty<string, Schema.JsonObject>();
-  Arr.forEach(keyed, ({ resource, key }) => {
+  Array.forEach(keyed, ({ resource, key }) => {
     if (Option.isSome(key)) MutableHashMap.set(byIdentity, key.value, resource);
   });
   const asLinkage = isLinkageData(primaries);
@@ -246,16 +255,16 @@ export const unlinkedIncluded = (
   // have had relationships excluded, whose linkage the wire no longer shows.
   const fieldsetOn = (resource: Schema.JsonObject): boolean => {
     const type = resource["type"];
-    return fields !== undefined && P.isString(type) && Object.hasOwn(fields, type);
+    return fields !== undefined && Predicate.isString(type) && Object.hasOwn(fields, type);
   };
   const reached = [
     ...(asLinkage ? [] : primaries),
-    ...Arr.filterMap(keyed, (member) =>
+    ...Array.filterMap(keyed, (member) =>
       isLinked(member) ? Result.succeed(member.resource) : Result.failVoid,
     ),
   ];
-  if (Arr.some(reached, fieldsetOn)) return [];
-  return Arr.filterMap(keyed, (member) =>
+  if (Array.some(reached, fieldsetOn)) return [];
+  return Array.filterMap(keyed, (member) =>
     isLinked(member) ? Result.failVoid : Result.succeed(member.resource),
   );
 };
@@ -274,7 +283,7 @@ export const requestedFieldsets = (
   // `assign` keeps a `__proto__` type an own member, which `Arr.groupBy`'s
   // plain assignment would not.
   const out: Record<string, ReadonlyArray<string>> = {};
-  return Arr.reduce(Arr.fromIterable(pairs), out, (fieldsets, [name, value]) => {
+  return Array.reduce(Array.fromIterable(pairs), out, (fieldsets, [name, value]) => {
     const type = /^fields\[([^[\]]*)\]$/.exec(name)?.[1];
     if (type === undefined) return fieldsets;
     const names = value.split(",").filter((field) => field !== "");
@@ -293,4 +302,4 @@ export const requestedFieldsets = (
 export const identifiersOf = (
   linkage: Handlers.LinkageValue,
 ): ReadonlyArray<Handlers.ResourceIdentifierValue> =>
-  P.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;
+  Predicate.isNull(linkage) ? [] : "type" in linkage ? [linkage] : linkage;

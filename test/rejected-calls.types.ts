@@ -118,11 +118,11 @@ export const outsideCore = Filter.able(["between"]);
 const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
 const PointFromString = Schema.String.pipe(
   Schema.decodeTo(Point, {
-    decode: SchemaGetter.transform((s: string) => {
-      const [x = 0, y = 0] = s.split(":").map(Number);
-      return { x, y };
+    decode: SchemaGetter.transform((text: string) => {
+      const [xValue = 0, yValue = 0] = text.split(":").map(Number);
+      return { x: xValue, y: yValue };
     }),
-    encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
+    encode: SchemaGetter.transform((part: typeof Point.Type) => `${part.x}:${part.y}`),
   }),
 );
 // A thunk, so the binding is not itself an exported schema constant.
@@ -175,7 +175,7 @@ const Wide: Schema.Codec<string, string> = Schema.String;
 const Narrow = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(["a"]), {
     decode: SchemaGetter.transform((): "a" => "a"),
-    encode: SchemaGetter.transform((a: "a") => a),
+    encode: SchemaGetter.transform((line: "a") => line),
   }),
 );
 // rejects: a codec narrower than the attribute does not fit (pipeable form)

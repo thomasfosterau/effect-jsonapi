@@ -71,23 +71,31 @@ describe("Idempotency.Key", () => {
 
 describe("Idempotency.canonical", () => {
   it("is stable under JSON key order and whitespace", () => {
-    const a = Idempotency.canonical({
+    const firstCanonicalText = Idempotency.canonical({
       method: "POST",
       url: "/articles",
       body: `{"a":1,"b":{"d":4,"c":3}}`,
     });
-    const b = Idempotency.canonical({
+    const secondCanonicalText = Idempotency.canonical({
       method: "POST",
       url: "/articles",
       body: `{ "b": { "c": 3, "d": 4 }, "a": 1 }`,
     });
-    expect(a).toBe(b);
+    expect(firstCanonicalText).toBe(secondCanonicalText);
   });
 
   it("is stable under query parameter order, and normalises the method", () => {
-    const a = Idempotency.canonical({ method: "post", url: "/articles?b=2&a=1", body: "" });
-    const b = Idempotency.canonical({ method: "POST", url: "/articles?a=1&b=2", body: "" });
-    expect(a).toBe(b);
+    const firstCanonicalText = Idempotency.canonical({
+      method: "post",
+      url: "/articles?b=2&a=1",
+      body: "",
+    });
+    const secondCanonicalText = Idempotency.canonical({
+      method: "POST",
+      url: "/articles?a=1&b=2",
+      body: "",
+    });
+    expect(firstCanonicalText).toBe(secondCanonicalText);
   });
 
   it("distinguishes method, path, query and body", () => {
@@ -120,23 +128,23 @@ layer(Digest.layerWebCrypto)("Idempotency.fingerprint", (it) => {
 
   it.effect("agrees whenever the canonical strings agree", () =>
     Effect.gen(function* () {
-      const a = yield* Idempotency.fingerprint({
+      const firstFingerprintText = yield* Idempotency.fingerprint({
         method: "POST",
         url: "/a",
         body: `{"x":1,"y":2}`,
       });
-      const b = yield* Idempotency.fingerprint({
+      const secondFingerprintText = yield* Idempotency.fingerprint({
         method: "POST",
         url: "/a",
         body: `{"y":2,"x":1}`,
       });
-      const c = yield* Idempotency.fingerprint({
+      const thirdFingerprintText = yield* Idempotency.fingerprint({
         method: "POST",
         url: "/a",
         body: `{"y":3,"x":1}`,
       });
-      expect(a).toBe(b);
-      expect(a).not.toBe(c);
+      expect(firstFingerprintText).toBe(secondFingerprintText);
+      expect(firstFingerprintText).not.toBe(thirdFingerprintText);
     }),
   );
 });
@@ -390,7 +398,7 @@ describe("Idempotency.layer", () => {
   it("answers 409 while an attempt with the same key and body is still in flight", async () => {
     const store: Idempotency.Store = {
       ...Idempotency.memoryStore(),
-      claim: (a) => Effect.succeed({ _tag: "InProgress", fingerprint: a.fingerprint }),
+      claim: (value) => Effect.succeed({ _tag: "InProgress", fingerprint: value.fingerprint }),
     };
     const api = articlesApi(true);
     const live = articlesLive(api, () => Effect.succeed({ data: sample }));

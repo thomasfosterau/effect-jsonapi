@@ -9,7 +9,7 @@
 import * as HashSet from "effect/HashSet";
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -22,8 +22,8 @@ import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
@@ -114,8 +114,8 @@ const cannedClient = (serve: (request: CannedRequest) => Canned): HttpClient.Htt
   HttpClient.make((request, url) =>
     Effect.sync(() => {
       const headers = new Headers();
-      Arr.forEach(R.toEntries<string, unknown>(request.headers), ([name, value]) => {
-        if (P.isString(value)) headers.set(name, value);
+      Array.forEach(Record.toEntries<string, unknown>(request.headers), ([name, value]) => {
+        if (Predicate.isString(value)) headers.set(name, value);
       });
       const canned = serve({
         method: request.method,
@@ -175,7 +175,7 @@ const verifyCanned = verifyOver(api);
 
 const failed = (report: Conformance.Report): ReadonlyArray<string> =>
   report.outcomes
-    .filter((outcome) => P.isTagged(outcome, "Failed"))
+    .filter((outcome) => Predicate.isTagged(outcome, "Failed"))
     .map((outcome) => outcome.rule.id);
 
 const outcomeFor = (report: Conformance.Report, id: string): Conformance.Outcome => {
@@ -352,7 +352,7 @@ const conformantServe = (request: {
       .split(";")
       .slice(1)
       .map((part) => part.trim().toLowerCase());
-    return Arr.takeWhile(
+    return Array.takeWhile(
       parts.map((part) => (part.split("=")[0] ?? "").trim()),
       (name) => name !== "q",
     );
@@ -378,7 +378,7 @@ const conformantServe = (request: {
       const base = (entry.split(";")[0] ?? "").trim();
       return base === "*/*" || base === "application/*";
     });
-    if (Arr.isReadonlyArrayNonEmpty(jsonApi) || !wildcard) {
+    if (Array.isReadonlyArrayNonEmpty(jsonApi) || !wildcard) {
       const usable = jsonApi.filter((entry) => {
         if (weightOf(entry) === 0) return false;
         if (!mediaTypeParameters(entry).every((name) => name === "ext" || name === "profile"))
@@ -386,7 +386,7 @@ const conformantServe = (request: {
         // §Extensions: this fixture supports no extension, so any `ext` is unsupported.
         return !/;\s*ext=/.test(entry);
       });
-      if (Arr.isReadonlyArrayEmpty(usable)) {
+      if (Array.isReadonlyArrayEmpty(usable)) {
         return { status: 406, body: { errors: [{ status: "406", title: "Not Acceptable" }] } };
       }
     }
@@ -397,10 +397,10 @@ const conformantServe = (request: {
   // The comma grammar and the repeated-key spelling denote the same set, so the
   // baseline unions repeated keys before reading any of them.
   const params = new URLSearchParams();
-  Arr.forEach(Arr.dedupe(raw.keys()), (key) => {
+  Array.forEach(Array.dedupe(raw.keys()), (key) => {
     params.set(key, raw.getAll(key).join(","));
   });
-  const refused = Arr.findFirst([...params.keys()], refusesParameter);
+  const refused = Array.findFirst([...params.keys()], refusesParameter);
   if (Option.isSome(refused)) return badRequest({ source: { parameter: refused.value } });
 
   const include =
@@ -422,11 +422,13 @@ const conformantServe = (request: {
     };
   }
 
-  const project = (type: string, attributes: R.ReadonlyRecord<string, unknown>) => {
+  const project = (type: string, attributes: Record.ReadonlyRecord<string, unknown>) => {
     const requested = params.get(`fields[${type}]`);
     if (requested === null) return attributes;
     const keep = HashSet.fromIterable(requested.split(","));
-    return R.fromEntries(R.toEntries(attributes).filter(([key]) => HashSet.has(keep, key)));
+    return Record.fromEntries(
+      Record.toEntries(attributes).filter(([key]) => HashSet.has(keep, key)),
+    );
   };
 
   const articleObject = {
@@ -448,7 +450,7 @@ const conformantServe = (request: {
   };
   const included = includedMember(
     params,
-    Arr.filter([personObject], () => include.includes("author")),
+    Array.filter([personObject], () => include.includes("author")),
   );
 
   if (pathname === "/articles")
@@ -465,8 +467,8 @@ const conformantServe = (request: {
 describe("Conformance: the catalogue", () => {
   it("every rule has a unique id, a citation and a normative sentence", () => {
     const ids = Conformance.rules.map((rule) => rule.id);
-    expect(Arr.dedupe(ids).length).toBe(ids.length);
-    Arr.forEach(Conformance.rules, (rule) => {
+    expect(Array.dedupe(ids).length).toBe(ids.length);
+    Array.forEach(Conformance.rules, (rule) => {
       expect(rule.requirement.length).toBeGreaterThan(20);
       expect(rule.reference).toMatch(/^https:\/\//);
       expect(rule.section).not.toBe("");
@@ -481,16 +483,18 @@ describe("Conformance: the catalogue", () => {
     expect(profile.length).toBeGreaterThan(0);
     // A profile rule that cites the specification cites the section its
     // profile extends; its `section` still names the profile as authority.
-    const citingSpec = Arr.filter(profile, (rule) => rule.reference.includes("jsonapi.org/format"));
+    const citingSpec = Array.filter(profile, (rule) =>
+      rule.reference.includes("jsonapi.org/format"),
+    );
     expect(citingSpec.length).toBeGreaterThan(0);
-    Arr.forEach(citingSpec, (rule) => {
+    Array.forEach(citingSpec, (rule) => {
       expect(rule.section).toMatch(/^(filter-grammar|idempotency)\/v1 /);
     });
   });
 
   it("declares its coverage gaps, each explained and some tracked", () => {
     expect(Conformance.gaps.length).toBeGreaterThan(0);
-    Arr.forEach(Conformance.gaps, (gap) => {
+    Array.forEach(Conformance.gaps, (gap) => {
       expect(gap.area).not.toBe("");
       expect(gap.reason.length).toBeGreaterThan(40);
     });
@@ -721,7 +725,7 @@ describe("Conformance: the report", () => {
           // value the rule died with.
           const died = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
           expect(died).toMatchObject({ _tag: "RuleDied", rule: rule.id });
-          expect(P.hasProperty(died, "cause") && died.cause).toBe(defect);
+          expect(Predicate.hasProperty(died, "cause") && died.cause).toBe(defect);
         });
       yield* diesNaming(report);
       yield* diesNaming({
@@ -782,7 +786,7 @@ describe("Conformance: discovery and selection", () => {
           only: ["spec/document/top-level-members"],
         });
         const partial = outcomeFor(documents, "spec/document/top-level-members");
-        assert(P.isTagged(partial, "Passed"));
+        assert(Predicate.isTagged(partial, "Passed"));
         expect(partial.note).toContain("not probed");
         expect(partial.note).toContain(`ids["articles"]`);
 
@@ -797,7 +801,7 @@ describe("Conformance: discovery and selection", () => {
           only: ["spec/document/top-level-members"],
         });
         const skipped = outcomeFor(none, "spec/document/top-level-members");
-        assert(P.isTagged(skipped, "Skipped"));
+        assert(Predicate.isTagged(skipped, "Skipped"));
         expect(skipped.reason).toContain(`ids["articles"]`);
       }),
   );
@@ -960,11 +964,11 @@ describe("Conformance: requestTimeout", () => {
         ),
       );
       const why = (outcomes: ReadonlyArray<Conformance.Outcome>) =>
-        Arr.map(outcomes, (outcome) =>
-          P.isTagged(outcome, "Failed")
+        Array.map(outcomes, (outcome) =>
+          Predicate.isTagged(outcome, "Failed")
             ? {
                 ...outcome,
-                findings: Arr.map(outcome.findings, (found) => ({
+                findings: Array.map(outcome.findings, (found) => ({
                   ...found,
                   observed: found.observed.replace(/^no response \(.*\)$/, "no response (…)"),
                 })),
@@ -1003,6 +1007,7 @@ describe("Conformance: requestTimeout", () => {
           const report =
             settled.at(-1) === true ? Option.some(yield* Fiber.join(fiber)) : Option.none();
           yield* Fiber.interrupt(fiber);
+
           return { settled, report, interrupted: server.interrupted() };
         }),
       );
@@ -1068,6 +1073,7 @@ describe("Conformance: requestTimeout", () => {
           const report =
             steps.at(-1)?.settled === true ? Option.some(yield* Fiber.join(fiber)) : Option.none();
           yield* Fiber.interrupt(fiber);
+
           return { steps, report };
         }).pipe(Effect.provide(Layer.mergeAll(Live, Registry.layerPlatform)), Effect.scoped),
       );
@@ -1200,10 +1206,10 @@ const broken = (
       const report = yield* verifyCanned((request) => mutate(conformantServe(request), request));
       expect(failed(report)).toContain(id);
       const outcome = outcomeFor(report, id);
-      assert(P.isTagged(outcome, "Failed"));
+      assert(Predicate.isTagged(outcome, "Failed"));
       expect(outcome.findings.length).toBeGreaterThan(0);
       // A finding always says what it wanted and what it got.
-      Arr.forEach(outcome.findings, (found) => {
+      Array.forEach(outcome.findings, (found) => {
         expect(found.expected).not.toBe("");
         expect(found.observed).not.toBe("");
       });
@@ -1212,10 +1218,10 @@ const broken = (
 
 const withData = (
   canned: Canned,
-  change: (body: R.ReadonlyRecord<string, unknown>) => R.ReadonlyRecord<string, unknown>,
+  change: (body: Record.ReadonlyRecord<string, unknown>) => Record.ReadonlyRecord<string, unknown>,
 ): Canned => {
   const body = canned.body;
-  if (!P.isObjectOrArray(body) || !("data" in body)) return canned;
+  if (!Predicate.isObjectOrArray(body) || !("data" in body)) return canned;
   return { ...canned, body: change(body) };
 };
 
@@ -1228,7 +1234,7 @@ describe("Conformance: detects a deliberately broken server", () => {
         ? withData(canned, (body) => ({
             ...body,
             included: [
-              ...(Array.isArray(body["included"]) ? body["included"] : []),
+              ...(globalThis.Array.isArray(body["included"]) ? body["included"] : []),
               { type: "people", id: "77", attributes: { firstName: "Un", lastName: "Asked" } },
             ],
           }))
@@ -1340,7 +1346,7 @@ describe("Conformance: detects a deliberately broken server", () => {
       withData(canned, (body) => ({
         ...body,
         included: [
-          ...(Array.isArray(body["included"]) ? body["included"] : []),
+          ...(globalThis.Array.isArray(body["included"]) ? body["included"] : []),
           { type: "people", id: "404", attributes: { firstName: "Nobody", lastName: "Here" } },
         ],
       })),
@@ -1351,8 +1357,8 @@ describe("Conformance: detects a deliberately broken server", () => {
     "spec/document/no-duplicate-resources",
     (canned) =>
       withData(canned, (body) => {
-        const included = Array.isArray(body["included"]) ? body["included"] : [];
-        return Arr.match(included, {
+        const included = globalThis.Array.isArray(body["included"]) ? body["included"] : [];
+        return Array.match(included, {
           onEmpty: () => body,
           onNonEmpty: (present) => ({ ...body, included: [...present, present[0]] }),
         });
@@ -1364,7 +1370,7 @@ describe("Conformance: detects a deliberately broken server", () => {
     "spec/document/included-on-include",
     (canned, request) =>
       queryOf(request).has("include")
-        ? withData(canned, (body) => R.remove(body, "included"))
+        ? withData(canned, (body) => Record.remove(body, "included"))
         : canned,
   );
 
@@ -1373,15 +1379,15 @@ describe("Conformance: detects a deliberately broken server", () => {
       // Drops `included` only where it is empty, as a builder that omits `[]` does.
       const report = yield* verifyCanned((request) =>
         withData(conformantServe(request), (body) =>
-          Array.isArray(body["included"]) && Arr.isArrayEmpty(body["included"])
-            ? R.remove(body, "included")
+          globalThis.Array.isArray(body["included"]) && Array.isArrayEmpty(body["included"])
+            ? Record.remove(body, "included")
             : body,
         ),
       );
       const outcome = outcomeFor(report, "spec/document/included-on-include");
       expect(outcome._tag).toBe("Failed");
       expect(
-        P.isTagged(outcome, "Failed") ? outcome.findings.map((found) => found.detail) : [],
+        Predicate.isTagged(outcome, "Failed") ? outcome.findings.map((found) => found.detail) : [],
       ).toEqual([
         "/articles/1?include= answered a request carrying `include` with no top-level `included` array",
         "/articles?include= answered a request carrying `include` with no top-level `included` array",
@@ -1423,10 +1429,11 @@ describe("Conformance: detects a deliberately broken server", () => {
       const report = yield* verifyCanned((request) =>
         withData(conformantServe(request), (body) => ({ ...body, included })),
       );
+
       const outcome = outcomeFor(report, id);
       expect(outcome._tag).toBe("Failed");
-      return P.isTagged(outcome, "Failed")
-        ? Arr.dedupe(outcome.findings.map((found) => found.observed))
+      return Predicate.isTagged(outcome, "Failed")
+        ? Array.dedupe(outcome.findings.map((found) => found.observed))
         : [];
     });
 
@@ -1507,7 +1514,9 @@ describe("Conformance: detects a deliberately broken server", () => {
       });
       const outcome = outcomeFor(orphaned, "spec/document/full-linkage");
       expect(
-        P.isTagged(outcome, "Failed") ? outcome.findings.map((found) => found.observed) : [],
+        Predicate.isTagged(outcome, "Failed")
+          ? outcome.findings.map((found) => found.observed)
+          : [],
       ).toEqual(["people:7"]);
     }),
   );
@@ -1538,8 +1547,9 @@ describe("Conformance: detects a deliberately broken server", () => {
           const report = yield* verifyOver(reads)(serving(included), {
             only: ["spec/document/no-duplicate-resources"],
           });
+
           const outcome = outcomeFor(report, "spec/document/no-duplicate-resources");
-          return P.isTagged(outcome, "Failed")
+          return Predicate.isTagged(outcome, "Failed")
             ? outcome.findings.map((found) => found.observed)
             : [];
         });
@@ -1557,8 +1567,9 @@ describe("Conformance: detects a deliberately broken server", () => {
     (canned) =>
       withData(canned, (body) => {
         const data = body["data"];
-        const bad = <A>(resource: A) => (P.isObject(resource) ? { ...resource, id: 1 } : resource);
-        return { ...body, data: Array.isArray(data) ? data.map(bad) : bad(data) };
+        const bad = <A>(resource: A) =>
+          Predicate.isObject(resource) ? { ...resource, id: 1 } : resource;
+        return { ...body, data: globalThis.Array.isArray(data) ? data.map(bad) : bad(data) };
       }),
   );
 
@@ -1622,9 +1633,9 @@ describe("Conformance: detects a deliberately broken server", () => {
   );
 
   // A relationship is a field, so a fieldset that leaves it out drops it.
-  const withAuthor = (body: R.ReadonlyRecord<string, unknown>) => {
+  const withAuthor = (body: Record.ReadonlyRecord<string, unknown>) => {
     const data = body["data"];
-    return P.isObjectOrArray(data) && "type" in data && data.type === "articles"
+    return Predicate.isObjectOrArray(data) && "type" in data && data.type === "articles"
       ? {
           ...body,
           data: { ...data, relationships: { author: { data: { type: "people", id: "9" } } } },
@@ -1717,8 +1728,8 @@ describe("Conformance: detects a deliberately broken server", () => {
     "profile/query/repeated-key-spelling",
     (canned, request) => {
       const params = new URLSearchParams(request.path.split("?")[1] ?? "");
-      const repeated = Arr.findFirst(
-        Arr.dedupe(params.keys()),
+      const repeated = Array.findFirst(
+        Array.dedupe(params.keys()),
         (key) => params.getAll(key).length > 1,
       );
       if (Option.isSome(repeated)) {
@@ -1800,8 +1811,8 @@ describe("Conformance: detects a deliberately broken server", () => {
  * reaches when their baselines are unusable.
  */
 const burners = HttpApi.make("burners").add(
-  ...Arr.map(
-    Arr.makeBy(21, (n) => `burner${n}`),
+  ...Array.map(
+    Array.makeBy(21, (index) => `burner${index}`),
     (type) => {
       const Burner = Resource.make(type, { attributes: { name: Schema.String } });
       return Group.make(Burner, Endpoint.list(Burner));
@@ -2102,7 +2113,7 @@ describe("Conformance: include / sort on an endpoint that does not declare them"
       // The transport's own words, between the parentheses, are not pinned.
       expect(
         [outcomeFor(report, INCLUDE), outcomeFor(report, SORT)].map((outcome) =>
-          P.isTagged(outcome, "Skipped")
+          Predicate.isTagged(outcome, "Skipped")
             ? outcome.reason.replace(/no response \(.*\),/, "no response (…),")
             : outcome._tag,
         ),
@@ -2269,7 +2280,7 @@ describe("Conformance: include / sort on an endpoint that does not declare them"
             /^the rule's budget of 20 requests ran out with 2 endpoints left untried \(\/burner0: 500; .*\/burner18: 500\)$/,
           ),
         });
-        expect(seen).toEqual(Arr.makeBy(19, (n) => `/burner${n}`));
+        expect(seen).toEqual(Array.makeBy(19, (index) => `/burner${index}`));
       }),
   );
 });
@@ -2349,7 +2360,7 @@ describe("Conformance: a parameter whose name alone requires a 400", () => {
   );
 
   it.effect.each(
-    Arr.flatMap(rules, ([id, name]) => [[id, name, 429] as const, [id, name, 408] as const]),
+    Array.flatMap(rules, ([id, name]) => [[id, name, 429] as const, [id, name, 408] as const]),
   )("%s does not decide on a probe `%s` answered %i", ([id, name, status]) =>
     Effect.gen(function* () {
       const report = yield* verifyCanned(
@@ -2539,8 +2550,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
     (ignored: (key: string) => boolean = () => false) =>
     (request: CannedRequest): Canned => {
       const { path } = withoutQuery(request);
-      const sent = Arr.filter([...queryOf(request)], ([key]) => !ignored(key));
-      const refused = Arr.findFirst(
+      const sent = Array.filter([...queryOf(request)], ([key]) => !ignored(key));
+      const refused = Array.findFirst(
         sent,
         ([key]) => FAMILY.test(key) && !declaredAt(path).includes(key),
       );
@@ -2570,8 +2581,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
           return familyServe()(request);
         });
         expect(failed(report)).toEqual([]);
-        expect(Arr.map(ALL, (id) => outcomeFor(report, id))).toEqual(
-          Arr.map(ALL, () => expect.objectContaining({ _tag: "Passed", probes: 2 })),
+        expect(Array.map(ALL, (id) => outcomeFor(report, id))).toEqual(
+          Array.map(ALL, () => expect.objectContaining({ _tag: "Passed", probes: 2 })),
         );
         // A baseline, then the probe, for each rule in turn: never a declared name.
         const probed = seen.filter((path) => PROBES.some(([, , url]) => url === path));
@@ -2592,8 +2603,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
         ),
       );
       expect(failed(report)).toEqual([]);
-      expect(Arr.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
-        Arr.map(PROBES, ([, , url]) =>
+      expect(Array.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
+        Array.map(PROBES, ([, , url]) =>
           expect.objectContaining({
             _tag: "Skipped",
             reason: expect.stringContaining(
@@ -2607,10 +2618,10 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
       // A redirect is no lost response, so the rule's own reason does not say
       // that a lost response says nothing.
       expect(
-        Arr.filter(PROBES, ([id]) => {
+        Array.filter(PROBES, ([id]) => {
           const outcome = outcomeFor(report, id);
           return (
-            P.isTagged(outcome, "Skipped") &&
+            Predicate.isTagged(outcome, "Skipped") &&
             outcome.reason.includes("a lost response says nothing")
           );
         }),
@@ -2664,8 +2675,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
           ? { status, body: { errors: [{ status: `${status}` }] } }
           : familyServe()(request),
       );
-      expect(Arr.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
-        Arr.map(PROBES, ([id, , url]) => ({
+      expect(Array.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
+        Array.map(PROBES, ([id, , url]) => ({
           _tag: "Skipped",
           rule: expect.objectContaining({ id }),
           reason: `not decided: \`${url.slice(url.indexOf("?"))}\` on ${url.split("?")[0]} answered ${status}, and a rate limit, a request timeout or a lost response says nothing of whether the server refuses the parameter`,
@@ -2684,8 +2695,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
           : familyServe()(request),
       );
       expect(failed(report)).toEqual(expect.arrayContaining(PROBES.map(([id]) => id)));
-      expect(Arr.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
-        Arr.map(PROBES, ([id, parameter, url]) =>
+      expect(Array.map(PROBES, ([id]) => outcomeFor(report, id))).toEqual(
+        Array.map(PROBES, ([id, parameter, url]) =>
           expect.objectContaining({
             _tag: "Failed",
             rule: expect.objectContaining({ id }),
@@ -2716,8 +2727,8 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
             : client.execute(request),
         ),
       );
-      expect(Arr.map(ALL, (id) => outcomeFor(report, id))).toEqual(
-        Arr.map(ALL, () =>
+      expect(Array.map(ALL, (id) => outcomeFor(report, id))).toEqual(
+        Array.map(ALL, () =>
           expect.objectContaining({
             _tag: "Skipped",
             reason: expect.stringMatching(
@@ -2972,7 +2983,7 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
           /^the rule's budget of 20 requests ran out with 2 endpoints left untried \(\/burner0: 500; .*\/burner18: 500\)$/,
         ),
       });
-      expect(seen).toEqual(Arr.makeBy(19, (n) => `/burner${n}`));
+      expect(seen).toEqual(Array.makeBy(19, (index) => `/burner${index}`));
     }),
   );
 
@@ -2996,11 +3007,11 @@ describe("Conformance: a family or member the endpoint does not declare", () => 
         "/burner9: a 302 redirect to http://fixture.test/moved/burner9, which the kit does not follow: the rule's request budget has no request left for it";
       expect(outcomeFor(report, RULES.page)).toMatchObject({
         _tag: "Skipped",
-        reason: `the rule's budget of 20 requests ran out with 11 endpoints left untried (${Arr.makeBy(9, (n) => `/burner${n}: 500`).join("; ")}; ${tenth}); 1 of 10 requests the rule sent were answered by a redirect the kit does not follow or read (GET ${tenth.replace(": a 302", " answered a 302")})`,
+        reason: `the rule's budget of 20 requests ran out with 11 endpoints left untried (${Array.makeBy(9, (index) => `/burner${index}: 500`).join("; ")}; ${tenth}); 1 of 10 requests the rule sent were answered by a redirect the kit does not follow or read (GET ${tenth.replace(": a 302", " answered a 302")})`,
       });
       expect(seen).toEqual([
-        ...Arr.flatMap(
-          Arr.makeBy(9, (n) => `/burner${n}`),
+        ...Array.flatMap(
+          Array.makeBy(9, (index) => `/burner${index}`),
           (path) => [path, `/moved${path}`],
         ),
         "/burner9",
@@ -3049,7 +3060,7 @@ describe("Conformance: the filter grammar profile", () => {
     conditions: Conditions,
   ): Option.Option<string> => {
     // Anything deeper than `filter[field][op]` is a 400.
-    if (segments.length > 2 || Arr.isReadonlyArrayEmpty(segments)) return Option.some(key);
+    if (segments.length > 2 || Array.isReadonlyArrayEmpty(segments)) return Option.some(key);
     const field = segments[0];
     if (field === undefined) return Option.some(key);
     const operators = Option.getOrUndefined(HashMap.get(declared, field));
@@ -3114,11 +3125,11 @@ describe("Conformance: the filter grammar profile", () => {
     });
 
     const conditions: Conditions = MutableHashMap.empty();
-    const refused = Arr.findFirst(Arr.dedupe(raw.keys()), (key) =>
+    const refused = Array.findFirst(Array.dedupe(raw.keys()), (key) =>
       keyRefusal(raw, conditions, key),
     );
     if (Option.isSome(refused)) return reject(refused.value);
-    const incomplete = Arr.findFirst(conditions, ([id, condition]) =>
+    const incomplete = Array.findFirst(conditions, ([id, condition]) =>
       conditionRefusal(id, condition),
     );
     if (Option.isSome(incomplete)) return reject(incomplete.value);
@@ -3147,7 +3158,7 @@ describe("Conformance: the filter grammar profile", () => {
       const report = yield* verifyGrammar(grammarServe);
       expect(failed(report)).toEqual([]);
       // And genuinely ran, rather than skipping its way to a clean report.
-      Arr.forEach(["advertises-profile-uri", "rejections", "spelling-equivalence"], (id) => {
+      Array.forEach(["advertises-profile-uri", "rejections", "spelling-equivalence"], (id) => {
         expect(outcomeFor(report, `profile/filter/${id}`)._tag).toBe("Passed");
       });
     }),
@@ -3161,8 +3172,8 @@ describe("Conformance: the filter grammar profile", () => {
         ids: { articles: "1" },
         only: ["profile/filter"],
       });
-      Arr.forEach(report.outcomes, (outcome) => {
-        assert(P.isTagged(outcome, "Skipped"));
+      Array.forEach(report.outcomes, (outcome) => {
+        assert(Predicate.isTagged(outcome, "Skipped"));
         expect(outcome.reason).toContain("filter: true");
       });
     }),
@@ -3202,7 +3213,7 @@ describe("Conformance: the filter grammar profile", () => {
           : grammarServe(request),
       );
       const outcome = outcomeFor(report, "profile/filter/rejections");
-      assert(P.isTagged(outcome, "Failed"));
+      assert(Predicate.isTagged(outcome, "Failed"));
       expect(outcome.findings.some((found) => found.detail.includes("outside the core"))).toBe(
         true,
       );
@@ -3217,7 +3228,7 @@ describe("Conformance: the filter grammar profile", () => {
         return { ...canned, body: { errors: [{ status: "400", title: "Bad Request" }] } };
       });
       const outcome = outcomeFor(report, "profile/filter/rejections");
-      assert(P.isTagged(outcome, "Failed"));
+      assert(Predicate.isTagged(outcome, "Failed"));
       expect(outcome.findings.every((found) => found.detail.includes("source.parameter"))).toBe(
         true,
       );
@@ -3354,26 +3365,26 @@ describe("Conformance: the filter evaluation oracle", () => {
 
   /** A decoded literal as the scalar it compares as: `price`'s a number, every other a string. */
   const scalarOf = (literal: Filter.Compare["value"]): Scalar =>
-    P.isNumber(literal) ? literal : String(literal);
+    Predicate.isNumber(literal) ? literal : String(literal);
 
   /** Numbers numerically, strings by code unit, which is code point here. */
-  const order = (v: Scalar, x: Scalar): number =>
-    P.isNumber(v) && P.isNumber(x)
-      ? v - x
-      : String(v) < String(x)
+  const order = (value: Scalar, item: Scalar): number =>
+    Predicate.isNumber(value) && Predicate.isNumber(item)
+      ? value - item
+      : String(value) < String(item)
         ? -1
-        : String(v) > String(x)
+        : String(value) > String(item)
           ? 1
           : 0;
 
   /** A relation on an order, by operator. */
   const RELATIONS: Readonly<Record<Filter.CompareOperator, (order: number) => boolean>> = {
-    eq: (o) => o === 0,
-    ne: (o) => o !== 0,
-    lt: (o) => o < 0,
-    lte: (o) => o <= 0,
-    gt: (o) => o > 0,
-    gte: (o) => o >= 0,
+    eq: (offset) => offset === 0,
+    ne: (offset) => offset !== 0,
+    lt: (offset) => offset < 0,
+    lte: (offset) => offset <= 0,
+    gt: (offset) => offset > 0,
+    gte: (offset) => offset >= 0,
   };
 
   const isOrdering = (op: Filter.CompareOperator): boolean =>
@@ -3384,9 +3395,9 @@ describe("Conformance: the filter evaluation oracle", () => {
     results: ReadonlyArray<Option.Option<boolean>>,
     decisive: boolean,
   ): Option.Option<boolean> =>
-    Arr.some(results, (result) => Option.contains(result, decisive))
+    Array.some(results, (result) => Option.contains(result, decisive))
       ? Option.some(decisive)
-      : Arr.some(results, Option.isNone)
+      : Array.some(results, Option.isNone)
         ? Option.none()
         : Option.some(!decisive);
 
@@ -3398,13 +3409,17 @@ describe("Conformance: the filter evaluation oracle", () => {
     (compare: (v: Scalar, x: Scalar) => number): Evaluator =>
     (node, row) => {
       const self = threeValuedWith(compare);
-      const member = (values: ReadonlyArray<unknown>, v: Scalar) =>
-        Arr.some(values, (value) => value === v);
+      const member = (values: ReadonlyArray<unknown>, innerValue: Scalar) =>
+        Array.some(values, (value) => value === innerValue);
       return Match.valueTags(node, {
         Compare: ({ op, field, value }) =>
-          Option.map(valueIn(row, field), (v) => RELATIONS[op](compare(v, scalarOf(value)))),
-        In: ({ field, values }) => Option.map(valueIn(row, field), (v) => member(values, v)),
-        NotIn: ({ field, values }) => Option.map(valueIn(row, field), (v) => !member(values, v)),
+          Option.map(valueIn(row, field), (innerValue) =>
+            RELATIONS[op](compare(innerValue, scalarOf(value))),
+          ),
+        In: ({ field, values }) =>
+          Option.map(valueIn(row, field), (value) => member(values, value)),
+        NotIn: ({ field, values }) =>
+          Option.map(valueIn(row, field), (value) => !member(values, value)),
         IsNull: ({ field, negated }) => Option.some(Option.isNone(valueIn(row, field)) !== negated),
         // No probe sends a text or custom operator.
         Text: () => Option.none(),
@@ -3412,12 +3427,12 @@ describe("Conformance: the filter evaluation oracle", () => {
         Not: ({ member }) => Option.map(self(member, row), (inner) => !inner),
         And: ({ members }) =>
           kleene(
-            Arr.map(members, (member) => self(member, row)),
+            Array.map(members, (member) => self(member, row)),
             false,
           ),
         Or: ({ members }) =>
           kleene(
-            Arr.map(members, (member) => self(member, row)),
+            Array.map(members, (member) => self(member, row)),
             true,
           ),
       });
@@ -3439,32 +3454,34 @@ describe("Conformance: the filter evaluation oracle", () => {
             : op === "eq"
               ? is(field, value)
               : Option.contains(threeValued(node, row), true),
-        In: ({ field, values }) => Arr.some(values, (value) => is(field, value)),
-        NotIn: ({ field, values }) => !Arr.some(values, (value) => is(field, value)),
+        In: ({ field, values }) => Array.some(values, (value) => is(field, value)),
+        NotIn: ({ field, values }) => !Array.some(values, (value) => is(field, value)),
         IsNull: ({ field, negated }) => Option.isNone(valueIn(row, field)) !== negated,
         Text: () => false,
         Custom: () => false,
         Not: ({ member }) => !holds(member),
-        And: ({ members }) => Arr.every(members, holds),
-        Or: ({ members }) => Arr.some(members, holds),
+        And: ({ members }) => Array.every(members, holds),
+        Or: ({ members }) => Array.some(members, holds),
       }),
     );
   };
 
   /** Three-valued everywhere but `ne` on `colour`, which includes the NULL rows. */
   const twoValuedNe: Evaluator = (node, row) =>
-    P.isTagged(node, "Compare") && node.op === "ne" && node.field === "colour"
+    Predicate.isTagged(node, "Compare") && node.op === "ne" && node.field === "colour"
       ? twoValued(node, row)
       : threeValued(node, row);
 
   /** NULL sorted below every value, as JavaScript's `null < 1` has it. */
   const nullSmallest: Evaluator = (node, row) =>
-    P.isTagged(node, "Compare") && isOrdering(node.op) && Option.isNone(valueIn(row, node.field))
+    Predicate.isTagged(node, "Compare") &&
+    isOrdering(node.op) &&
+    Option.isNone(valueIn(row, node.field))
       ? Option.some(node.op === "lt" || node.op === "lte")
       : threeValued(node, row);
 
   /** Every value compared as text: `100 < 20`. */
-  const textual: Evaluator = threeValuedWith((v, x) => order(String(v), String(x)));
+  const textual: Evaluator = threeValuedWith((value, item) => order(String(value), String(item)));
 
   /** Three-valued on attributes, two-valued on the relationship: empty linkage is a value. */
   const twoValuedLinkage: Evaluator = (node, row) =>
@@ -3476,8 +3493,8 @@ describe("Conformance: the filter evaluation oracle", () => {
   const project = (row: ProductRow, names: ReadonlyArray<string>): ProductRow => ({
     type: row.type,
     id: row.id,
-    attributes: R.filter(row.attributes, (_, name) => Arr.contains(names, name)),
-    relationships: Arr.contains(names, "maker") ? (row.relationships ?? {}) : {},
+    attributes: Record.filter(row.attributes, (_, name) => Array.contains(names, name)),
+    relationships: Array.contains(names, "maker") ? (row.relationships ?? {}) : {},
   });
 
   /** `rows` with only the fields a request's `fields[products]` names, if it names any. */
@@ -3486,7 +3503,7 @@ describe("Conformance: the filter evaluation oracle", () => {
     (rows: ReadonlyArray<ProductRow>): ReadonlyArray<ProductRow> =>
       Option.match(Option.fromNullishOr(query.get("fields[products]")), {
         onNone: () => rows,
-        onSome: (names) => Arr.map(rows, (row) => project(row, names.split(","))),
+        onSome: (names) => Array.map(rows, (row) => project(row, names.split(","))),
       });
 
   /** `rows` filtered by a request's `filter[…]` under `evaluate`; `None` when it does not decode. */
@@ -3495,11 +3512,13 @@ describe("Conformance: the filter evaluation oracle", () => {
     evaluate: Evaluator,
     rows: ReadonlyArray<ProductRow>,
   ): Option.Option<ReadonlyArray<ProductRow>> => {
-    const record = R.fromEntries(Arr.filter([...query], ([key]) => key.startsWith("filter")));
-    return R.isEmptyRecord(record)
+    const record = Record.fromEntries(
+      Array.filter([...query], ([key]) => key.startsWith("filter")),
+    );
+    return Record.isEmptyRecord(record)
       ? Option.some(rows)
       : Option.map(decodeFilter(record), (node) =>
-          Arr.filter(rows, (row) => Option.contains(evaluate(node, row), true)),
+          Array.filter(rows, (row) => Option.contains(evaluate(node, row), true)),
         );
   };
 
@@ -3512,9 +3531,9 @@ describe("Conformance: the filter evaluation oracle", () => {
   const makersOf = (rows: ReadonlyArray<ProductRow>, filtered: boolean) =>
     filtered
       ? []
-      : Arr.map(
-          Arr.dedupe(
-            Arr.filterMap(rows, (row) =>
+      : Array.map(
+          Array.dedupe(
+            Array.filterMap(rows, (row) =>
               Option.match(valueIn(row, "maker"), {
                 onNone: () => Result.failVoid,
                 onSome: (id) => Result.succeed(String(id)),
@@ -3552,7 +3571,7 @@ describe("Conformance: the filter evaluation oracle", () => {
 
   /** Whether a request carries a `filter[…]` key. */
   const filters = (query: URLSearchParams): boolean =>
-    Arr.some([...query.keys()], (key) => key.startsWith("filter"));
+    Array.some([...query.keys()], (key) => key.startsWith("filter"));
 
   /**
    * A server for `rows` under `evaluate`: decodes `filter[…]` with the
@@ -3586,13 +3605,13 @@ describe("Conformance: the filter evaluation oracle", () => {
       return Option.match(filteredBy(query, evaluate, first ? projected(rows) : rows), {
         onNone: () => badRequest(),
         onSome: (matched) =>
-          filtered && Arr.isReadonlyArrayEmpty(matched) && options.whenEmpty !== undefined
+          filtered && Array.isReadonlyArrayEmpty(matched) && options.whenEmpty !== undefined
             ? options.whenEmpty
             : {
                 contentType: options.contentType ?? contentType,
                 body: pageOf(
                   query,
-                  Arr.map(first ? matched : projected(matched), (row) =>
+                  Array.map(first ? matched : projected(matched), (row) =>
                     filtered && options.rewrite !== undefined ? options.rewrite(row) : row,
                   ),
                   options.pageSize,
@@ -3621,7 +3640,7 @@ describe("Conformance: the filter evaluation oracle", () => {
 
   const findingsOf = (report: Conformance.Report): ReadonlyArray<Conformance.Finding> => {
     const outcome = outcomeFor(report, RULE);
-    return P.isTagged(outcome, "Failed") ? outcome.findings : [];
+    return Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
   };
 
   const rulesOf = (report: Conformance.Report): ReadonlyArray<string> =>
@@ -3637,6 +3656,7 @@ describe("Conformance: the filter evaluation oracle", () => {
         paths.push(decodeURIComponent(request.path));
         return serve(request);
       });
+
       return paths;
     });
 
@@ -3851,7 +3871,7 @@ describe("Conformance: the filter evaluation oracle", () => {
       const report = yield* verifyOracleOn(
         plainApi,
         oracleServe(threeValued, {
-          rows: Arr.map(products, ({ type, id, attributes }) => ({
+          rows: Array.map(products, ({ type, id, attributes }) => ({
             type,
             id,
             attributes: { colour: attributes["colour"] ?? null },
@@ -3878,7 +3898,7 @@ describe("Conformance: the filter evaluation oracle", () => {
     Effect.gen(function* () {
       const paths = yield* sent(
         oracleServe(threeValued, {
-          rows: Arr.map(products, (row) => ({
+          rows: Array.map(products, (row) => ({
             ...row,
             relationships: { maker: { links: { related: `/products/${row.id}/maker` } } },
           })),
@@ -3890,11 +3910,12 @@ describe("Conformance: the filter evaluation oracle", () => {
 
   /** `Not(And(…))` read as `And(Not(…), …)`: a negation pushed through a group without flipping it. */
   const pushedNot: Evaluator = (node, row) =>
-    P.isTagged(node, "Not") && (P.isTagged(node.member, "And") || P.isTagged(node.member, "Or"))
+    Predicate.isTagged(node, "Not") &&
+    (Predicate.isTagged(node.member, "And") || Predicate.isTagged(node.member, "Or"))
       ? threeValued(
           {
             ...node.member,
-            members: Arr.map(node.member.members, (member) => ({ _tag: "Not" as const, member })),
+            members: Array.map(node.member.members, (member) => ({ _tag: "Not" as const, member })),
           },
           row,
         )
@@ -3902,13 +3923,13 @@ describe("Conformance: the filter evaluation oracle", () => {
 
   /** `Not(In(…))` read as the complement of `in`'s matches, an UNKNOWN negated to TRUE. */
   const complementedIn: Evaluator = (node, row) =>
-    P.isTagged(node, "Not") && P.isTagged(node.member, "In")
+    Predicate.isTagged(node, "Not") && Predicate.isTagged(node.member, "In")
       ? Option.some(!Option.contains(threeValued(node.member, row), true))
       : threeValued(node, row);
 
   /** A negation flag set rather than toggled: `Not(Not(x))` read as `Not(x)`. */
   const flaggedNot: Evaluator = (node, row) =>
-    P.isTagged(node, "Not") && P.isTagged(node.member, "Not")
+    Predicate.isTagged(node, "Not") && Predicate.isTagged(node.member, "Not")
       ? threeValued(node.member, row)
       : threeValued(node, row);
 
@@ -3959,9 +3980,9 @@ describe("Conformance: the filter evaluation oracle", () => {
       );
       // Every tree that matches nothing — `Or([])`, `gt(colour, "red")`,
       // `isnull=true` on `price`, never NULL, … — and only those.
-      const empty = Arr.length(findingsOf(notFound));
+      const empty = Array.length(findingsOf(notFound));
       expect(empty).toBeGreaterThan(2);
-      expect(rulesOf(notFound)).toEqual(Arr.makeBy(empty, () => "F-CONS-5 / F-ERR-2"));
+      expect(rulesOf(notFound)).toEqual(Array.makeBy(empty, () => "F-CONS-5 / F-ERR-2"));
       expect(findingsOf(notFound)[0]).toMatchObject({
         detail: "F-CONS-5 / F-ERR-2: Or([]) on /products did not answer a collection document",
         observed: expect.stringMatching(/^404 /),
@@ -3972,7 +3993,7 @@ describe("Conformance: the filter evaluation oracle", () => {
       const nulled = yield* verifyOracle(
         oracleServe(threeValued, { whenEmpty: { contentType, body: { data: null } } }),
       );
-      expect(rulesOf(nulled)).toEqual(Arr.makeBy(empty, () => "F-CONS-5 / F-ERR-2"));
+      expect(rulesOf(nulled)).toEqual(Array.makeBy(empty, () => "F-CONS-5 / F-ERR-2"));
     }),
   );
 
@@ -4020,7 +4041,7 @@ describe("Conformance: the filter evaluation oracle", () => {
         const query = queryOf(request);
         const seen = MutableHashSet.empty<string>();
         const dropped = MutableHashSet.empty<string>();
-        Arr.forEach(query, ([key, value]) => {
+        Array.forEach(query, ([key, value]) => {
           const [, id, kind, member] =
             /^filter\[([^\]]+)\]\[(group|condition)\]\[([^\]]+)\]$/.exec(key) ?? [];
           if (id === undefined) return;
@@ -4028,9 +4049,10 @@ describe("Conformance: the filter evaluation oracle", () => {
           if (member === "memberOf" && !MutableHashSet.has(seen, value))
             MutableHashSet.add(dropped, id);
         });
-        const kept = Arr.filter(
+        const kept = Array.filter(
           [...query],
-          ([key]) => !Arr.some(Arr.fromIterable(dropped), (id) => key.startsWith(`filter[${id}]`)),
+          ([key]) =>
+            !Array.some(Array.fromIterable(dropped), (id) => key.startsWith(`filter[${id}]`)),
         );
         return { path: `/products?${new URLSearchParams(kept).toString()}` };
       };
@@ -4251,7 +4273,7 @@ describe("Conformance: the write fixture", () => {
       if (route === "POST /operations") return onOperations(request);
       // `writeApi` declares `include` and `fields[TYPE]` on no endpoint, so it
       // refuses either on every endpoint, as JSON:API requires.
-      const refused = Arr.findFirst(
+      const refused = Array.findFirst(
         [...queryOf(request).keys()],
         (key) => key === "include" || key.startsWith("fields["),
       );
@@ -4308,6 +4330,7 @@ describe("Conformance: the write fixture", () => {
         },
         client,
       );
+
       return { report, store, seen, cleaned, writes: report.writes ?? [] };
     });
 
@@ -4370,7 +4393,7 @@ describe("Conformance: the write fixture", () => {
   /** Every outcome as the report gives it, less the request count a redirect adds to. */
   const verdicts = (report: Conformance.Report) =>
     report.outcomes.map((outcome) =>
-      P.isTagged(outcome, "Passed") || P.isTagged(outcome, "Failed")
+      Predicate.isTagged(outcome, "Passed") || Predicate.isTagged(outcome, "Failed")
         ? { ...outcome, probes: 0 }
         : outcome,
     );
@@ -4591,8 +4614,8 @@ describe("Conformance: the write fixture", () => {
   ] as const;
 
   it.effect.each(
-    Arr.flatMap(offsiteMoves, ([which, moved]) =>
-      Arr.map(["answered", "refused"] as const, (ends) => [which, ends, moved] as const),
+    Array.flatMap(offsiteMoves, ([which, moved]) =>
+      Array.map(["answered", "refused"] as const, (ends) => [which, ends, moved] as const),
     ),
   )(
     "decides nothing on a request a transport followed off the origin itself, when it redirects %s and the other origin %s",
@@ -4685,7 +4708,7 @@ describe("Conformance: the write fixture", () => {
         expect(
           transport.report.outcomes.some(
             (outcome) =>
-              P.isTagged(outcome, "Skipped") &&
+              Predicate.isTagged(outcome, "Skipped") &&
               outcome.reason.includes(
                 `a redirect the transport followed itself, ending at http://fixture.test/`,
               ) &&
@@ -4835,7 +4858,9 @@ describe("Conformance: the write fixture", () => {
           HttpClient.mapRequestEffect(canned, (request) => Effect.fail(unprepared(request))),
       });
       expect(outcomeFor(report, "spec/target/reachable")._tag).toBe("Failed");
-      expect(report.outcomes.filter((outcome) => P.isTagged(outcome, "Errored"))).toEqual([]);
+      expect(report.outcomes.filter((outcome) => Predicate.isTagged(outcome, "Errored"))).toEqual(
+        [],
+      );
     }),
   );
 
@@ -4851,7 +4876,7 @@ describe("Conformance: the write fixture", () => {
   /** `spec/target/reachable`'s first finding's `observed`, or `""` when it has none. */
   const reachableObserved = (report: Conformance.Report): string => {
     const outcome = outcomeFor(report, "spec/target/reachable");
-    return P.isTagged(outcome, "Failed") ? (outcome.findings[0]?.observed ?? "") : "";
+    return Predicate.isTagged(outcome, "Failed") ? (outcome.findings[0]?.observed ?? "") : "";
   };
 
   it.effect(
@@ -5046,8 +5071,8 @@ describe("Conformance: the write fixture", () => {
           "spec/errors/error-member-types",
           "spec/errors/error-status-matches-response",
         ];
-        expect(Arr.map(errors, (id) => outcomeFor(unknown.report, id))).toEqual(
-          Arr.map(errors, () =>
+        expect(Array.map(errors, (id) => outcomeFor(unknown.report, id))).toEqual(
+          Array.map(errors, () =>
             expect.objectContaining({
               _tag: "Skipped",
               reason: expect.stringContaining(
@@ -5076,8 +5101,8 @@ describe("Conformance: the write fixture", () => {
           "spec/query/page-unsupported-endpoint",
           "spec/query/filter-unsupported-endpoint",
         ];
-        expect(Arr.map(probing, (id) => outcomeFor(queries.report, id))).toEqual(
-          Arr.map(probing, () =>
+        expect(Array.map(probing, (id) => outcomeFor(queries.report, id))).toEqual(
+          Array.map(probing, () =>
             expect.objectContaining({
               _tag: "Skipped",
               reason: expect.stringContaining("answered a redirect the transport followed itself"),
@@ -5189,10 +5214,10 @@ describe("Conformance: the write fixture", () => {
           "spec/status/update-conflict-id",
           "spec/status/update-read-back",
         ];
-        const errored = report.outcomes.filter((outcome) => P.isTagged(outcome, "Errored"));
+        const errored = report.outcomes.filter((outcome) => Predicate.isTagged(outcome, "Errored"));
         expect(errored.map((outcome) => outcome.rule.id)).toEqual(dying);
         expect(errored[0]).toMatchObject({ message: "TransportFellOver" });
-        expect(P.isTagged(errored[0], "Errored") && errored[0].defect).toBeInstanceOf(
+        expect(Predicate.isTagged(errored[0], "Errored") && errored[0].defect).toBeInstanceOf(
           TransportFellOver,
         );
         // The rules after it still ran, the write rules among them.
@@ -5238,7 +5263,7 @@ describe("Conformance: the write fixture", () => {
         expect(report.outcomes.map((outcome) => outcome.rule.id)).toEqual(
           Conformance.rules.map((rule) => rule.id),
         );
-        const errored = report.outcomes.filter((outcome) => P.isTagged(outcome, "Errored"));
+        const errored = report.outcomes.filter((outcome) => Predicate.isTagged(outcome, "Errored"));
         // The atomic processing rules read the fixtures too; against this server,
         // whose operations endpoint applies only `add`, they otherwise skip (their
         // own fixture is under "Conformance: atomic operations processing"). So
@@ -5383,8 +5408,12 @@ describe("Conformance: the write fixture", () => {
       const [outcome] = report.outcomes;
       expect(report.outcomes.length).toBe(1);
       expect(outcome?._tag).toBe("Errored");
-      expect(P.isTagged(outcome, "Errored") && outcome.message).toBe("[unrenderable defect]");
-      expect(P.isTagged(outcome, "Errored") && Object.is(outcome.defect, revoked)).toBe(true);
+      expect(Predicate.isTagged(outcome, "Errored") && outcome.message).toBe(
+        "[unrenderable defect]",
+      );
+      expect(Predicate.isTagged(outcome, "Errored") && Object.is(outcome.defect, revoked)).toBe(
+        true,
+      );
       expect(Conformance.format(report)).toContain("the rule died: [unrenderable defect]");
       // What the dead rule created, if anything, was still removed.
       expect(MutableHashMap.size(store)).toBe(0);
@@ -5397,11 +5426,11 @@ describe("Conformance: the write fixture", () => {
         only: ["spec/status/update-response"],
       }));
       const [outcome] = report.outcomes;
-      const message = P.isTagged(outcome, "Errored") ? outcome.message : "";
+      const message = Predicate.isTagged(outcome, "Errored") ? outcome.message : "";
       expect(message.length).toBe(500);
       expect(message).toBe(`${"x".repeat(499)}…`);
       // The defect itself is kept whole.
-      expect(P.isTagged(outcome, "Errored") && outcome.defect).toBe("x".repeat(10_000));
+      expect(Predicate.isTagged(outcome, "Errored") && outcome.defect).toBe("x".repeat(10_000));
     }),
   );
 
@@ -5412,7 +5441,7 @@ describe("Conformance: the write fixture", () => {
         () => ({ only: ["spec/status/update-response"] }),
       );
       const [outcome] = report.outcomes;
-      expect(P.isTagged(outcome, "Errored") && outcome.message).toBe(`${"x".repeat(498)}…`);
+      expect(Predicate.isTagged(outcome, "Errored") && outcome.message).toBe(`${"x".repeat(498)}…`);
     }),
   );
 
@@ -5422,7 +5451,7 @@ describe("Conformance: the write fixture", () => {
         only: ["spec/status/update-response"],
       }));
       const [outcome] = report.outcomes;
-      expect(P.isTagged(outcome, "Errored") && outcome.message).toBe("x".repeat(500));
+      expect(Predicate.isTagged(outcome, "Errored") && outcome.message).toBe("x".repeat(500));
     }),
   );
 
@@ -5691,7 +5720,9 @@ describe("Conformance: the write fixture", () => {
         const { report, writes } = yield* run(undefined, (store, cleaned) => ({
           writes: { articles: { ...fixture(store, cleaned), ...override(thrown) } },
         }));
-        expect(report.outcomes.filter((outcome) => P.isTagged(outcome, "Errored"))).toEqual([]);
+        expect(report.outcomes.filter((outcome) => Predicate.isTagged(outcome, "Errored"))).toEqual(
+          [],
+        );
         expect(failed(report)).toEqual([]);
         expected(report, writes, rendered);
       }),
@@ -6012,6 +6043,7 @@ describe("Conformance: the write fixture", () => {
         },
         { only: ["spec/content-negotiation/request-content-type-parameters"] },
       );
+
       return probes;
     });
 
@@ -6063,7 +6095,7 @@ describe("Conformance: the write fixture", () => {
         const { report, store, writes } = yield* run(change);
         expect(failed(report)).toEqual([id]);
         const outcome = outcomeFor(report, id);
-        const findings = P.isTagged(outcome, "Failed") ? outcome.findings : [];
+        const findings = Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
         // Each finding says what it wanted, what it got, and which write it sent.
         expect(
           findings.map((found) => ({
@@ -6102,13 +6134,13 @@ describe("Conformance: the write fixture", () => {
       const refuse = (canned: Canned, request: CannedRequest): Canned => {
         if (
           !creates(request, canned) ||
-          !P.isObject(request.body) ||
-          !P.isObject(request.body["data"]) ||
+          !Predicate.isObject(request.body) ||
+          !Predicate.isObject(request.body["data"]) ||
           !("@conformance" in request.body["data"])
         )
           return canned;
-        const created = P.isObject(canned.body) ? canned.body["data"] : undefined;
-        if (P.isObject(created) && P.isString(created["id"]))
+        const created = Predicate.isObject(canned.body) ? canned.body["data"] : undefined;
+        if (Predicate.isObject(created) && Predicate.isString(created["id"]))
           MutableHashMap.remove(held, created["id"]);
         return { status: 400, body: { errors: [{ status: "400", title: "Bad Request" }] } };
       };
@@ -6118,7 +6150,7 @@ describe("Conformance: the write fixture", () => {
       });
       expect(failed(report)).toEqual(["spec/document/at-members-ignored"]);
       const outcome = outcomeFor(report, "spec/document/at-members-ignored");
-      assert(P.isTagged(outcome, "Failed"));
+      assert(Predicate.isTagged(outcome, "Failed"));
       expect(outcome.findings[0]?.detail).toContain('`"@conformance"`');
       expect(MutableHashMap.size(store)).toBe(0);
     }),
@@ -6158,8 +6190,10 @@ describe("Conformance: the write fixture", () => {
     "an update whose resource object names another type, accepted",
     "spec/status/update-conflict-type",
     (canned, request) =>
-      request.method === "PATCH" && canned.status === 409 && P.hasProperty(request.body, "data")
-        ? P.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
+      request.method === "PATCH" &&
+      canned.status === 409 &&
+      Predicate.hasProperty(request.body, "data")
+        ? Predicate.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
           ? canned
           : { body: { data: { type: "articles", id: "1", attributes: {} } } }
         : canned,
@@ -6169,8 +6203,10 @@ describe("Conformance: the write fixture", () => {
     "an update whose resource object names another id, accepted",
     "spec/status/update-conflict-id",
     (canned, request) =>
-      request.method === "PATCH" && canned.status === 409 && P.hasProperty(request.body, "data")
-        ? P.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
+      request.method === "PATCH" &&
+      canned.status === 409 &&
+      Predicate.hasProperty(request.body, "data")
+        ? Predicate.hasProperty(request.body.data, "type") && request.body.data.type === "articles"
           ? { body: { data: { type: "articles", id: "1", attributes: {} } } }
           : canned
         : canned,
@@ -6233,7 +6269,7 @@ describe("Conformance: the write fixture", () => {
         updates(request, canned) ? { body } : canned,
       );
       const outcome = outcomeFor(report, "spec/status/update-response");
-      const findings = P.isTagged(outcome, "Failed") ? outcome.findings : [];
+      const findings = Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
       expect(findings.map((found) => found.detail)).toEqual([expect.stringContaining(detail)]);
     }),
   );
@@ -6269,7 +6305,9 @@ describe("Conformance: the write fixture", () => {
       creates(request, canned)
         ? withData(canned, (body) => {
             const data = body["data"];
-            assert(P.hasProperty(data, "attributes") && P.isObject(data.attributes));
+            assert(
+              Predicate.hasProperty(data, "attributes") && Predicate.isObject(data.attributes),
+            );
             return { ...body, data: { ...data, attributes: { ...data.attributes, rating: 5 } } };
           })
         : canned,
@@ -6284,7 +6322,9 @@ describe("Conformance: the write fixture", () => {
       updates(request, canned) && canned.status === undefined
         ? withData(canned, (body) => {
             const data = body["data"];
-            assert(P.hasProperty(data, "attributes") && P.isObject(data.attributes));
+            assert(
+              Predicate.hasProperty(data, "attributes") && Predicate.isObject(data.attributes),
+            );
             return {
               ...body,
               data: { ...data, attributes: { ...data.attributes, title: "unstored" } },
@@ -6312,7 +6352,7 @@ describe("Conformance: the write fixture", () => {
         return request.method === "GET" && MutableHashSet.has(patched, id)
           ? withData(canned, (body) => {
               const data = body["data"];
-              assert(P.isObject(data));
+              assert(Predicate.isObject(data));
               return { ...body, data: { ...data, attributes: { title: "unstored" } } };
             })
           : canned;
@@ -6350,7 +6390,7 @@ describe("Conformance: the write fixture", () => {
         "spec/status/update-read-back",
       ]);
       const outcome = outcomeFor(report, "spec/status/create-read-back");
-      const findings = P.isTagged(outcome, "Failed") ? outcome.findings : [];
+      const findings = Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
       expect(findings.map((found) => found.detail)).toEqual([
         expect.stringMatching(
           /^articles:\d+, which the 201 creating it answered, does not read back/,
@@ -6420,7 +6460,7 @@ describe("Conformance: atomic operations processing", () => {
 
   const atomicType = `${MEDIA_TYPE};ext="${ATOMIC_EXTENSION_URI}"`;
 
-  type Fields = R.ReadonlyRecord<string, unknown>;
+  type Fields = Record.ReadonlyRecord<string, unknown>;
   interface Stored {
     readonly type: string;
     readonly id: string;
@@ -6458,7 +6498,7 @@ describe("Conformance: atomic operations processing", () => {
       attributes: { firstName: "Dan", lastName: "Gebhardt" },
       relationships: {},
     },
-    ...Arr.map(["1", "2", "3"], (id) => ({
+    ...Array.map(["1", "2", "3"], (id) => ({
       type: "articles",
       id,
       attributes: { title: `seed ${id}`, body: "" },
@@ -6467,14 +6507,14 @@ describe("Conformance: atomic operations processing", () => {
   ];
 
   const seeded = (): Store => ({
-    current: HashMap.fromIterable(Arr.map(SEEDS, (seed) => [keyOf(seed.type, seed.id), seed])),
+    current: HashMap.fromIterable(Array.map(SEEDS, (seed) => [keyOf(seed.type, seed.id), seed])),
   });
 
   /** Every resource `store` holds beyond the seeds, as `type:id`. */
   const leftovers = (store: Store): ReadonlyArray<string> =>
-    Arr.filter(
-      Arr.fromIterable(HashMap.keys(store.current)),
-      (key) => !Arr.some(SEEDS, (seed) => keyOf(seed.type, seed.id) === key),
+    Array.filter(
+      Array.fromIterable(HashMap.keys(store.current)),
+      (key) => !Array.some(SEEDS, (seed) => keyOf(seed.type, seed.id) === key),
     );
 
   const resource = ({ type, id, attributes, relationships }: Stored) => ({
@@ -6532,7 +6572,7 @@ describe("Conformance: atomic operations processing", () => {
       if (faults.misresolvesLid === true)
         return Result.fromOption(
           Option.map(
-            Arr.findFirst(SEEDS, (seed) => seed.type === ref.type),
+            Array.findFirst(SEEDS, (seed) => seed.type === ref.type),
             (seed) => seed.id,
           ),
           () => `no ${ref.type}`,
@@ -6549,10 +6589,10 @@ describe("Conformance: atomic operations processing", () => {
       const one = (ref: Ref) =>
         Result.map(resolve(draft, ref), (id): Ref => ({ type: ref.type, id }));
       return Result.all(
-        R.map(relationships, ({ data }) => {
+        Record.map(relationships, ({ data }) => {
           if (data === null) return Result.succeed({ data });
           if ("type" in data) return Result.map(one(data), (linked) => ({ data: linked }));
-          return Result.map(Result.all(Arr.map(data, one)), (linked) => ({ data: linked }));
+          return Result.map(Result.all(Array.map(data, one)), (linked) => ({ data: linked }));
         }),
       );
     };
@@ -6622,7 +6662,7 @@ describe("Conformance: atomic operations processing", () => {
       lids: HashMap.empty(),
       results: [],
     });
-    return Arr.reduce(operations, start, (progress, operation) =>
+    return Array.reduce(operations, start, (progress, operation) =>
       Result.flatMap(progress, (draft) =>
         Result.mapError(step(draft, operation), (why) => [draft, why] as const),
       ),
@@ -6642,7 +6682,7 @@ describe("Conformance: atomic operations processing", () => {
           Result.match(apply(store.current, body["atomic:operations"], faults, next), {
             onSuccess: ({ store: made, results }) => {
               store.current = made;
-              const ordered = faults.reversesResults === true ? Arr.reverse(results) : results;
+              const ordered = faults.reversesResults === true ? Array.reverse(results) : results;
               return {
                 contentType: atomicType,
                 body: {
@@ -6669,13 +6709,13 @@ describe("Conformance: atomic operations processing", () => {
       });
     const onList = (type: string, request: CannedRequest): Canned => {
       const offset = Number(queryOf(request).get("offset") ?? "0");
-      const all = Arr.filter(
-        Arr.fromIterable(HashMap.values(store.current)),
+      const all = Array.filter(
+        Array.fromIterable(HashMap.values(store.current)),
         (held) => held.type === type,
       );
       return {
         body: {
-          data: Arr.map(all.slice(offset, offset + PAGE), resource),
+          data: Array.map(all.slice(offset, offset + PAGE), resource),
           links: {
             self: `/${type}?offset=${offset}`,
             next: offset + PAGE < all.length ? `/${type}?offset=${offset + PAGE}` : null,
@@ -6743,11 +6783,12 @@ describe("Conformance: atomic operations processing", () => {
         mutating: true,
         writes: writes(fixtures(store, cleaned)),
       });
+
       return { outcome: outcomeFor(report, only), store, cleaned, writes: report.writes ?? [] };
     });
 
   const findingsOf = (outcome: Conformance.Outcome) =>
-    P.isTagged(outcome, "Failed") ? outcome.findings : [];
+    Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
 
   describe("against a conformant server", () => {
     it.effect.each([
@@ -6990,7 +7031,7 @@ describe("Conformance: an atomic remove naming an absent resource", () => {
       const serve = (request: CannedRequest): Canned => {
         if (request.method !== "POST" || request.path !== "/operations") return { status: 405 };
         const operation = Option.flatMap(decodeOperations(request.body), (body) =>
-          Arr.head(body["atomic:operations"]),
+          Array.head(body["atomic:operations"]),
         );
         if (Option.isNone(operation)) return { status: 400, body: { errors: [{ status: "400" }] } };
         if (operation.value.op === "add") {
@@ -7025,6 +7066,7 @@ describe("Conformance: an atomic remove naming an absent resource", () => {
           },
         },
       });
+
       return { outcome: outcomeFor(report, RULE), posts, removals };
     });
 
@@ -7053,7 +7095,7 @@ describe("Conformance: an atomic remove naming an absent resource", () => {
     Effect.gen(function* () {
       const { outcome, posts } = yield* run("404");
       expect(outcome._tag).toBe("Failed");
-      expect(P.isTagged(outcome, "Failed") ? outcome.findings : []).toEqual([
+      expect(Predicate.isTagged(outcome, "Failed") ? outcome.findings : []).toEqual([
         expect.objectContaining({
           detail: expect.stringMatching(
             /^a `remove` from the `tags` of posts:100 naming tags:conformance-absent-id-0000, which does not exist, answered 404: /,
@@ -7169,10 +7211,9 @@ describe("Conformance: pagination links enumerate the collection", () => {
         limit: Number(query.get("page[limit]") ?? `${pager.defaultLimit ?? rows.length}`),
         total: rows.length,
       };
-      const ids = (pager.slice ?? ((all, w) => all.slice(w.offset, w.offset + w.limit)))(
-        rows,
-        window,
-      );
+      const ids = (
+        pager.slice ?? ((all, writer) => all.slice(writer.offset, writer.offset + writer.limit))
+      )(rows, window);
       return { body: { data: ids.map(tag), links: (pager.links ?? offsetLinks)(window) } };
     };
 
@@ -7198,9 +7239,10 @@ describe("Conformance: pagination links enumerate the collection", () => {
   const failure = (serve: (request: CannedRequest) => Canned) =>
     Effect.gen(function* () {
       const outcome = outcomeFor(yield* verifyPaged(serve, offsetApi), RULE);
+
       expect(outcome._tag).toBe("Failed");
-      const findings = P.isTagged(outcome, "Failed") ? outcome.findings : [];
-      Arr.forEach(findings, (found) => {
+      const findings = Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
+      Array.forEach(findings, (found) => {
         expect(found.expected).not.toBe("");
         expect(found.observed).not.toBe("");
       });
@@ -7213,8 +7255,9 @@ describe("Conformance: pagination links enumerate the collection", () => {
   ) =>
     Effect.gen(function* () {
       const outcome = outcomeFor(yield* verifyPaged(serve, target), RULE);
+
       expect(outcome._tag).toBe("Skipped");
-      return P.isTagged(outcome, "Skipped") ? outcome.reason : "";
+      return Predicate.isTagged(outcome, "Skipped") ? outcome.reason : "";
     });
   const skipReason = (serve: (request: CannedRequest) => Canned) =>
     skipReasonOver(serve, offsetApi);
@@ -7234,7 +7277,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
         "/tags?page[offset]=6&page[limit]=3",
         "/tags?page[offset]=0&page[limit]=3",
       ]);
-      expect(P.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(server.paths.length);
+      expect(Predicate.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(server.paths.length);
     }),
   );
 
@@ -7246,7 +7289,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
         const size = Number(query.get("page[size]") ?? `${ROWS.length}`);
         const number = Number(query.get("page[number]") ?? "1");
         const pages = Math.ceil(ROWS.length / size);
-        const at = (n: number) => `/tags?page[number]=${n}&page[size]=${size}`;
+        const at = (count: number) => `/tags?page[number]=${count}&page[size]=${size}`;
         return {
           body: {
             data: ROWS.slice((number - 1) * size, number * size).map(tag),
@@ -7361,7 +7404,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
       );
       const outcome = outcomeFor(yield* verifyPaged(server.serve, offsetApi), RULE);
       expect(outcome._tag).toBe("Failed");
-      const details = P.isTagged(outcome, "Failed")
+      const details = Predicate.isTagged(outcome, "Failed")
         ? outcome.findings.map((found) => found.detail).join("\n")
         : "";
       expect(details).toContain(
@@ -7383,7 +7426,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
       );
       const outcome = outcomeFor(yield* verifyPaged(server.serve, offsetApi), RULE);
       expect(outcome._tag).toBe("Failed");
-      const details = P.isTagged(outcome, "Failed")
+      const details = Predicate.isTagged(outcome, "Failed")
         ? outcome.findings.map((found) => found.detail).join("\n")
         : "";
       expect(details).toContain(
@@ -7406,7 +7449,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
       );
       const outcome = outcomeFor(yield* verifyPaged(server.serve, offsetApi), RULE);
       expect(outcome._tag).toBe("Failed");
-      const details = P.isTagged(outcome, "Failed")
+      const details = Predicate.isTagged(outcome, "Failed")
         ? outcome.findings.map((found) => found.detail).join("\n")
         : "";
       expect(details).toContain(
@@ -7871,7 +7914,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
       // Pages of three go on past the seventh resource with fresh ones, forever.
       const server = recording(
         offsetPager({
-          slice: (_, { offset, limit }) => Arr.makeBy(limit, (n) => `${offset + n + 1}`),
+          slice: (_, { offset, limit }) => Array.makeBy(limit, (index) => `${offset + index + 1}`),
           links: (window) => ({
             ...offsetLinks(window),
             next:
@@ -7892,9 +7935,9 @@ describe("Conformance: pagination links enumerate the collection", () => {
   // The request budget, pinned: ten collections ahead of `tags`, each a pager
   // that spends exactly the requests it is given and then leads off the
   // origin, leave `tags` exactly as many as a test chooses.
-  const BURNERS = Arr.makeBy(10, (n) => `burner${n}`);
+  const BURNERS = Array.makeBy(10, (index) => `burner${index}`);
   const crowdedApi = HttpApi.make("paged").add(
-    ...Arr.map(BURNERS, (type) => {
+    ...Array.map(BURNERS, (type) => {
       const Burner = Resource.make(type, { attributes: { name: Schema.String } });
       return Group.make(Burner, Endpoint.list(Burner, { page: Query.Page.Offset }));
     }),
@@ -8023,7 +8066,7 @@ describe("Conformance: pagination links enumerate the collection", () => {
     () =>
       Effect.gen(function* () {
         const server = recording(
-          offsetPager({ rows: Arr.makeBy(500, (n) => `${n}`), defaultLimit: 1 }),
+          offsetPager({ rows: Array.makeBy(500, (index) => `${index}`), defaultLimit: 1 }),
         );
         const reason = yield* skipReason(server.serve);
         expect(reason).toContain("did not end within its budget of 20 pages");
@@ -8288,8 +8331,8 @@ describe("Conformance: `self` and `related` links dereference", () => {
 
   const findingsOf = (outcome: Conformance.Outcome): ReadonlyArray<string> => {
     expect(outcome._tag).toBe("Failed");
-    const found = P.isTagged(outcome, "Failed") ? outcome.findings : [];
-    Arr.forEach(found, (finding) => {
+    const found = Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
+    Array.forEach(found, (finding) => {
       expect(finding.expected).not.toBe("");
       expect(finding.observed).not.toBe("");
     });
@@ -8302,15 +8345,17 @@ describe("Conformance: `self` and `related` links dereference", () => {
   const skipReasonOf = (id: string, serve: (request: CannedRequest) => Canned) =>
     Effect.gen(function* () {
       const outcome = outcomeFor(yield* run(serve), id);
+
       expect(outcome._tag).toBe("Skipped");
-      return P.isTagged(outcome, "Skipped") ? outcome.reason : "";
+      return Predicate.isTagged(outcome, "Skipped") ? outcome.reason : "";
     });
 
   const noteOf = (id: string, serve: (request: CannedRequest) => Canned) =>
     Effect.gen(function* () {
       const outcome = outcomeFor(yield* run(serve), id);
+
       expect(outcome._tag).toBe("Passed");
-      return P.isTagged(outcome, "Passed") ? outcome.note : undefined;
+      return Predicate.isTagged(outcome, "Passed") ? outcome.note : undefined;
     });
 
   it.effect("follows every resource's `self` link, once each, and passes", () =>
@@ -8323,7 +8368,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
       // has not already fetched: `/articles/1` is the get endpoint's own answer,
       // so it costs nothing.
       expect(server.paths()).toEqual(["/articles/1", "/articles", "/articles/2"]);
-      expect(P.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(3);
+      expect(Predicate.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(3);
     }),
   );
 
@@ -8351,7 +8396,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         "/articles/2/tags",
         "/articles/2/comments",
       ]);
-      expect(P.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(8);
+      expect(Predicate.isTagged(outcome, "Passed") ? outcome.probes : 0).toBe(8);
     }),
   );
 
@@ -8703,7 +8748,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
     "skips, naming the budget, a crawl the budget cannot finish — never a partial pass",
     () =>
       Effect.gen(function* () {
-        const ids = Arr.makeBy(250, (n) => `${n + 1}`);
+        const ids = Array.makeBy(250, (index) => `${index + 1}`);
         const server = recording(linked({ ids }));
         const report = yield* verifyCanned(server.serve, { only: [SELF] }, server.client);
         expect(server.urls).toHaveLength(200);
@@ -8717,7 +8762,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
 
   it.effect("still fails on what it found before the budget ran out", () =>
     Effect.gen(function* () {
-      const ids = Arr.makeBy(250, (n) => `${n + 1}`);
+      const ids = Array.makeBy(250, (index) => `${index + 1}`);
       const found = yield* failureOf(
         SELF,
         linked({ ids, self: (id) => (id === "3" ? "/articles/4" : `/articles/${id}`) }),
@@ -8795,7 +8840,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
           ),
         ]);
         const related = outcomeFor(report, RELATED);
-        expect(P.isTagged(related, "Failed") && related.findings[0]?.expected).toBe(
+        expect(Predicate.isTagged(related, "Failed") && related.findings[0]?.expected).toBe(
           "a 2xx response with the related resource data as primary data",
         );
         expect(outcomeFor(report, MATCHES)).toMatchObject({
@@ -8884,7 +8929,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
 
   it.effect("lists the first ten findings, counts the rest, and quotes the labels it names", () =>
     Effect.gen(function* () {
-      const ids = Arr.makeBy(25, (n) => `${n + 1}`);
+      const ids = Array.makeBy(25, (index) => `${index + 1}`);
       const found = yield* failureOf(SELF, linked({ ids, self: () => "/articles/1" }));
       expect(found).toHaveLength(11);
       expect(found[0]).toBe(
@@ -8954,9 +8999,9 @@ describe("Conformance: `self` and `related` links dereference", () => {
         // 201 list endpoints: the budget fetches 200 of them. The one link they
         // carry leads to a URL already fetched, so it costs nothing and holds —
         // but the last endpoint was never searched, so the crawl is partial.
-        const many = Arr.makeBy(201, (n) => Resource.make(`r${n}`, { attributes: {} }));
+        const many = Array.makeBy(201, (index) => Resource.make(`r${index}`, { attributes: {} }));
         const wide = HttpApi.make("wide").add(
-          ...Arr.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
+          ...Array.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
         );
         const seen: Array<string> = [];
         const report = yield* verifyOver(wide)(
@@ -8983,9 +9028,9 @@ describe("Conformance: `self` and `related` links dereference", () => {
     Effect.gen(function* () {
       // 202 list endpoints, one of them given a path that is no URL: the budget
       // fetches 200 of the other 201, so 200 were searched — not 201.
-      const many = Arr.makeBy(202, (n) => Resource.make(`r${n}`, { attributes: {} }));
+      const many = Array.makeBy(202, (index) => Resource.make(`r${index}`, { attributes: {} }));
       const wide = HttpApi.make("wide").add(
-        ...Arr.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
+        ...Array.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
       );
       const report = yield* verifyOver(wide)(() => ({ body: { data: [] } }), {
         only: [SELF],
@@ -9153,7 +9198,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         expect(hopped.urls.every((url) => url.startsWith("http://fixture.test/"))).toBe(true);
         // The hop is a request of its own, counted against the rule's budget.
         const probesOf = (outcome: Conformance.Outcome) =>
-          P.isTagged(outcome, "Passed") ? outcome.probes : -1;
+          Predicate.isTagged(outcome, "Passed") ? outcome.probes : -1;
         expect(probesOf(outcomeFor(report, SELF))).toBe(probesOf(outcomeFor(direct, SELF)) + 1);
         // What the redirect leads to is what is graded.
         expect(
@@ -9194,10 +9239,10 @@ describe("Conformance: `self` and `related` links dereference", () => {
           const match = /^\/hop\/(\d+)$/.exec(withoutQuery(request).path);
           if (match === null)
             return linked({ self: (id) => (id === "2" ? "/hop/1" : `/articles/${id}`) })(request);
-          const n = Number(match[1]);
+          const count = Number(match[1]);
           return {
             status: 307,
-            headers: { location: n === end ? "/articles/2" : `/hop/${n + 1}` },
+            headers: { location: count === end ? "/articles/2" : `/hop/${count + 1}` },
           };
         };
       // Five hops: /hop/1 … /hop/5, then the article.
@@ -9284,7 +9329,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         ),
         MATCHES,
       );
-      expect(P.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
+      expect(Predicate.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
         `${`people:${long}`.slice(0, 199)}… as primary data`,
       );
     }),
@@ -9409,6 +9454,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
   const linkageMismatches = (serve: (request: CannedRequest) => Canned) =>
     Effect.gen(function* () {
       const report = yield* run(serve);
+
       expect(outcomeFor(report, RELATIONSHIP_SELF)).toMatchObject({ _tag: "Passed" });
       return findingsOf(outcomeFor(report, RELATIONSHIP_MATCHES));
     });
@@ -9537,14 +9583,14 @@ describe("Conformance: `self` and `related` links dereference", () => {
       // The MUST holds the answer to being resource linkage, not to naming the
       // relationship's own identifiers, and says so whether the relationship
       // carries linkage (`tags`) or only links (`comments`).
-      expect(P.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
+      expect(Predicate.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
         "a 2xx response with resource linkage as primary data",
       );
       const linksOnly = outcomeFor(
         yield* run(at("/articles/2/relationships/comments", notFound)),
         RELATIONSHIP_SELF,
       );
-      expect(P.isTagged(linksOnly, "Failed") && linksOnly.findings).toEqual([
+      expect(Predicate.isTagged(linksOnly, "Failed") && linksOnly.findings).toEqual([
         expect.objectContaining({
           detail: expect.stringContaining("articles:2's `comments`"),
           expected: "a 2xx response with resource linkage as primary data",
@@ -9743,7 +9789,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         ]);
         const outcome = outcomeFor(report, RELATIONSHIP_SELF);
         expect(
-          P.isTagged(outcome, "Failed") && outcome.findings.map(({ expected }) => expected),
+          Predicate.isTagged(outcome, "Failed") && outcome.findings.map(({ expected }) => expected),
         ).toEqual([
           "`null` or a resource identifier as primary data, as the relationship's to-one linkage is",
           "an array of resource identifiers as primary data, as the relationship's to-many linkage is",
@@ -9832,7 +9878,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
           "the `self` link of articles:2's `comments` (in /articles, at /data/1) answers to-one linkage (`null` or a resource identifier) where the relationship is to-many, as the relationship endpoint `articles.commentsRelationship` (`GET /articles/:id/relationships/comments`) declares | comments:5",
         ]);
         expect(
-          P.isTagged(outcome, "Failed") && outcome.findings.map(({ expected }) => expected),
+          Predicate.isTagged(outcome, "Failed") && outcome.findings.map(({ expected }) => expected),
         ).toEqual([
           "`null` or a resource identifier as primary data, as the success schema of `articles.authorRelationship` (`GET /articles/:id/relationships/author`), the relationship endpoint the link resolves to, declares",
           "an array of resource identifiers as primary data, as the success schema of `articles.commentsRelationship` (`GET /articles/:id/relationships/comments`), the relationship endpoint the link resolves to, declares",
@@ -9910,7 +9956,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
 
   it.effect("skips, naming the budget, a relationship crawl the budget cannot finish", () =>
     Effect.gen(function* () {
-      const ids = Arr.makeBy(250, (n) => `${n + 1}`);
+      const ids = Array.makeBy(250, (index) => `${index + 1}`);
       const server = recording(linked({ ids }));
       const report = yield* verifyCanned(
         server.serve,
@@ -9938,7 +9984,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
     (path: string, self: Json, serve: (request: CannedRequest) => Canned = linked()) =>
     (request: CannedRequest): Canned => {
       const answer = serve(request);
-      if (withoutQuery(request).path !== path || !P.isObject(answer.body)) return answer;
+      if (withoutQuery(request).path !== path || !Predicate.isObject(answer.body)) return answer;
       return { ...answer, body: { ...answer.body, links: { self } } };
     };
 
@@ -9985,6 +10031,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
         const unanswered = (body: Json) =>
           Effect.gen(function* () {
             const report = yield* run(answering({ body }));
+
             expect(outcomeFor(report, TOP_MATCHES)).toMatchObject({
               _tag: "Passed",
               note: "1 link not decided: the top-level `self` link of /articles answers no resource data as primary data, which `spec/links/top-level-self-dereferences` reports — there is no answer to compare with the document carrying it",
@@ -10001,7 +10048,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
           finding('{"data":[{"id":"1"}]}'),
         ]);
         const outcome = outcomeFor(yield* run(answering({ body: { meta: {} } })), TOP_SELF);
-        expect(P.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
+        expect(Predicate.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
           "a resource object, an array of them or `null` as primary data",
         );
       }),
@@ -10013,7 +10060,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
       Effect.gen(function* () {
         const report = yield* run(selfAt("/articles/1", "/articles/one"));
         const outcome = outcomeFor(report, TOP_SELF);
-        expect(P.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
+        expect(Predicate.isTagged(outcome, "Failed") && outcome.findings[0]?.expected).toBe(
           "a 2xx response with resource data as primary data",
         );
         expect(outcomeFor(report, TOP_MATCHES)).toMatchObject({
@@ -10033,7 +10080,7 @@ describe("Conformance: `self` and `related` links dereference", () => {
       const documents = "no JSON:API read endpoint answering a document in this api";
       expect(
         report.outcomes.map((outcome) =>
-          P.isTagged(outcome, "Skipped") ? outcome.reason : outcome._tag,
+          Predicate.isTagged(outcome, "Skipped") ? outcome.reason : outcome._tag,
         ),
       ).toEqual([resources, resources, resources, resources, resources, documents, documents]);
       expect(report.outcomes.map(({ rule }) => rule.id)).toEqual(LINK_RULES);
@@ -10221,9 +10268,9 @@ describe("Conformance: `self` and `related` links dereference", () => {
     "skips the top-level `self` rule, naming the budget, when it cannot search every read endpoint",
     () =>
       Effect.gen(function* () {
-        const many = Arr.makeBy(201, (n) => Resource.make(`r${n}`, { attributes: {} }));
+        const many = Array.makeBy(201, (index) => Resource.make(`r${index}`, { attributes: {} }));
         const wide = HttpApi.make("wide").add(
-          ...Arr.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
+          ...Array.map(many, (resource) => Group.make(resource, Endpoint.list(resource))),
         );
         const seen: Array<string> = [];
         const report = yield* verifyOver(wide)(
@@ -10350,10 +10397,10 @@ describe("Conformance: in-process", () => {
 describe("Conformance: a target that redirects some read endpoints off its origin", () => {
   // Six list endpoints, `/r0` … `/r3` redirected to another origin, and a
   // `get` with no id to probe, which every read rule notes as not probed.
-  const lists = Arr.makeBy(6, (n) => Resource.make(`r${n}`, { attributes: {} }));
+  const lists = Array.makeBy(6, (index) => Resource.make(`r${index}`, { attributes: {} }));
   const Unprobed = Resource.make("unprobed", { attributes: {} });
   const partly = HttpApi.make("partly")
-    .add(...Arr.map(lists, (resource) => Group.make(resource, Endpoint.list(resource))))
+    .add(...Array.map(lists, (resource) => Group.make(resource, Endpoint.list(resource))))
     .add(Group.make(Unprobed, Endpoint.get(Unprobed)));
   const serve = (request: CannedRequest): Canned =>
     /^\/r[0-3]$/.test(request.path)
@@ -10717,7 +10764,7 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
       const report = yield* runRule(verifyIdempotent, idempotentServer("document", []));
       const outcome = outcomeFor(report, RULE);
       expect(outcome._tag).toBe("Failed");
-      expect(P.isTagged(outcome, "Failed") && outcome.findings[0]?.detail).toContain(
+      expect(Predicate.isTagged(outcome, "Failed") && outcome.findings[0]?.detail).toContain(
         "in `jsonapi.profile` only, not on its media type",
       );
     }),
@@ -11243,6 +11290,7 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
                 (request) => (request.method === "DELETE" ? answer : serve(request)),
                 { ...options, only: ["spec/status/delete-response"] },
               );
+
               return outcomeFor(report, "spec/status/delete-response")._tag;
             }),
           { concurrency: "unbounded" },
@@ -11432,6 +11480,7 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
                   seen.push(request.headers.get("idempotency-key") ?? "(no key)");
                   return keyError(Refusal);
                 }, atomicOptions("spec/atomic/malformed-operations-rejected"));
+
                 return {
                   outcome: outcomeFor(report, "spec/atomic/malformed-operations-rejected"),
                   seen,
@@ -11466,6 +11515,7 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
                   (request) => (request.method === "POST" ? missingKey(status) : serve(request)),
                   atomicOptions("spec/atomic/malformed-operations-rejected"),
                 );
+
                 return outcomeFor(report, "spec/atomic/malformed-operations-rejected")._tag;
               }),
             { concurrency: "unbounded" },
@@ -11559,7 +11609,7 @@ describe("Conformance: query parameters on writes", () => {
    */
   const run = (honours: boolean) =>
     Effect.gen(function* () {
-      const store = MutableHashMap.empty<string, R.ReadonlyRecord<string, unknown>>();
+      const store = MutableHashMap.empty<string, Record.ReadonlyRecord<string, unknown>>();
       const answer = (request: CannedRequest, id: string, status: number): Canned => {
         const query = queryOf(request);
         const attributes = Option.getOrElse(MutableHashMap.get(store, id), () => ({}));
@@ -11580,9 +11630,11 @@ describe("Conformance: query parameters on writes", () => {
       const report = yield* verify(
         (request) => {
           const path = withoutQuery(request).path;
-          const data: unknown = P.hasProperty(request.body, "data") ? request.body.data : undefined;
+          const data: unknown = Predicate.hasProperty(request.body, "data")
+            ? request.body.data
+            : undefined;
           const attributes =
-            P.hasProperty(data, "attributes") && P.isReadonlyObject(data.attributes)
+            Predicate.hasProperty(data, "attributes") && Predicate.isReadonlyObject(data.attributes)
               ? data.attributes
               : {};
           if (request.method === "POST" && path === "/articles") {
@@ -11615,6 +11667,7 @@ describe("Conformance: query parameters on writes", () => {
           },
         },
       );
+
       return report;
     });
 
@@ -11816,14 +11869,14 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
      */
     const absent = (method: string, data: Stored["author"] | ReadonlyArray<Identifier>): boolean =>
       (method === "DELETE" ? breakage.removesAbsent404 === true : breakage.linksAbsent !== true) &&
-      (Array.isArray(data) ? data : data === null ? [] : [data]).some(
+      (globalThis.Array.isArray(data) ? data : data === null ? [] : [data]).some(
         (item: Identifier) => !HashSet.has(linkable, `${item.type}:${item.id}`),
       );
     const onWrite = (request: CannedRequest, post: Stored, name: "author" | "tags"): Canned =>
       Option.match(decodeLinkage(request.body), {
         onNone: () => refused(400),
         onSome: ({ data }) => {
-          if (Array.isArray(data) !== (name === "tags")) return refused(400);
+          if (globalThis.Array.isArray(data) !== (name === "tags")) return refused(400);
           if (absent(request.method, data)) return refused(404);
           if (breakage.ignores?.includes(request.method) === true) return { status: 204 };
           const before = post[name];
@@ -11892,6 +11945,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
           },
         },
       );
+
       return { report, posts, seen, writes: report.writes ?? [] };
     });
 
@@ -11900,7 +11954,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
 
   const findingsOf = (report: Conformance.Report, id: string) => {
     const outcome = outcomeFor(report, id);
-    return P.isTagged(outcome, "Failed") ? outcome.findings : [];
+    return Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
   };
 
   it.effect(
@@ -11948,7 +12002,9 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
         expect(writes.map((write) => write.disposal)).toEqual(writes.map(() => "cleaned-up"));
         // The first create under a client id is the kit's under that id.
         expect(
-          writes.filter((write) => write.rule === "spec/status/create-client-id").map((w) => w.id),
+          writes
+            .filter((write) => write.rule === "spec/status/create-client-id")
+            .map((write) => write.id),
         ).toEqual([expect.stringMatching(/^client-\d+$/)]);
       }),
   );
@@ -12123,7 +12179,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
       Effect.gen(function* () {
         const { report, seen } = yield* run({}, "none");
         expect(tags(report, CLIENT_ID_RULES)).toEqual(["Skipped", "Skipped", "Skipped"]);
-        Arr.forEach(CLIENT_ID_RULES, (id) => {
+        Array.forEach(CLIENT_ID_RULES, (id) => {
           expect(outcomeFor(report, id)).toMatchObject({
             reason: expect.stringContaining('pass writes["posts"].clientId'),
           });
@@ -12143,7 +12199,7 @@ describe("Conformance: client-generated ids and relationship mutation", () => {
       expect(failed(report)).toEqual([id]);
       const findings = findingsOf(report, id);
       expect(findings).not.toEqual([]);
-      Arr.forEach(findings, (found) => {
+      Array.forEach(findings, (found) => {
         expect(found.probe?.method).toBe(method);
         expect(found.detail).toMatch(/reads back/);
       });
@@ -12548,6 +12604,7 @@ describe("Conformance: client-generated ids through atomic operations", () => {
           },
         },
       );
+
       return { report, posts, seen, writes: report.writes ?? [] };
     });
   const unsupported = { supported: false, id: () => `client-${++sequence}` };
@@ -12557,7 +12614,7 @@ describe("Conformance: client-generated ids through atomic operations", () => {
 
   const findingsOf = (report: Conformance.Report, id: string) => {
     const outcome = outcomeFor(report, id);
-    return P.isTagged(outcome, "Failed") ? outcome.findings : [];
+    return Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
   };
 
   it.effect("passes a server that honours the id, and leaves nothing behind", () =>
@@ -12570,7 +12627,9 @@ describe("Conformance: client-generated ids through atomic operations", () => {
       expect(MutableHashMap.size(posts)).toBe(0);
       expect(writes.map((write) => write.disposal)).toEqual(writes.map(() => "cleaned-up"));
       expect(
-        writes.filter((write) => write.rule === "spec/atomic/add-client-id").map((w) => w.id),
+        writes
+          .filter((write) => write.rule === "spec/atomic/add-client-id")
+          .map((write) => write.id),
       ).toEqual([expect.stringMatching(/^client-\d+$/)]);
     }),
   );
@@ -12776,8 +12835,8 @@ describe("Conformance: relationship and related reads", () => {
     Effect.gen(function* () {
       const report = yield* runRelated();
       expect(
-        R.fromEntries(report.outcomes.map((outcome) => [outcome.rule.id, outcome._tag])),
-      ).toEqual(R.fromEntries(RULES.map((id) => [id, "Passed"])));
+        Record.fromEntries(report.outcomes.map((outcome) => [outcome.rule.id, outcome._tag])),
+      ).toEqual(Record.fromEntries(RULES.map((id) => [id, "Passed"])));
     }),
   );
 
@@ -12834,7 +12893,7 @@ describe("Conformance: relationship and related reads", () => {
       );
       expect(failed(report)).toEqual(["spec/document/relationship-data-identifiers"]);
       const outcome = outcomeFor(report, "spec/document/relationship-data-identifiers");
-      assert(P.isTagged(outcome, "Failed"));
+      assert(Predicate.isTagged(outcome, "Failed"));
       expect(outcome.findings[0]?.observed).toBe("people:9 carrying attributes");
     }),
   );

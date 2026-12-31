@@ -5,15 +5,15 @@
  *
  * @since 0.34.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as JsonPatch from "effect/JsonPatch";
 import * as Layer from "effect/Layer";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -189,7 +189,7 @@ export interface Options<
    * Required with `writes`: `Idempotency.layer` keeps one caller's keys apart
    * from another's by the credentials it finds here, unless given a `scope`.
    */
-  readonly headers?: Effect.Effect<R.ReadonlyRecord<string, string>, never, HeaderServices>;
+  readonly headers?: Effect.Effect<Record.ReadonlyRecord<string, string>, never, HeaderServices>;
   /**
    * Gives every write tool a `dryRun` argument, which runs the write inside
    * this and reports its result and changes. `SqlService.rollback` is one for a
@@ -208,7 +208,7 @@ export interface Options<
    * template, with `{id}` where the id goes: `{ articles:
    * "https://example.com/articles/{id}" }`.
    */
-  readonly templates?: R.ReadonlyRecord<string, string>;
+  readonly templates?: Record.ReadonlyRecord<string, string>;
 }
 
 /**
@@ -219,7 +219,7 @@ export interface Options<
  */
 export interface McpTools<E, R, RequestServices> {
   /** The tools alone, for `LanguageModel` or a server of your own. */
-  readonly toolkit: Toolkit.Toolkit<R.ReadonlyRecord<string, DerivedTool<RequestServices>>>;
+  readonly toolkit: Toolkit.Toolkit<Record.ReadonlyRecord<string, DerivedTool<RequestServices>>>;
   /** The handlers of {@link McpTools.toolkit}. */
   readonly handlers: Layer.Layer<Tool.Handler<string>, E, R>;
   /** The tools and resource templates, registered with an `McpServer`. */
@@ -234,7 +234,7 @@ export interface McpTools<E, R, RequestServices> {
 // The api, read
 // ---------------------------------------------------------------------------
 
-type Headers = R.ReadonlyRecord<string, string>;
+type Headers = Record.ReadonlyRecord<string, string>;
 
 // The options with their group names erased.
 interface Choices {
@@ -242,9 +242,9 @@ interface Choices {
   readonly list?: "byType" | "combined";
   readonly maxPageSize?: number;
   readonly include?: { readonly maxDepth: number };
-  readonly writes?: Partial<R.ReadonlyRecord<string, ReadonlyArray<string>>>;
+  readonly writes?: Partial<Record.ReadonlyRecord<string, ReadonlyArray<string>>>;
   readonly scope?: Options<HttpApiGroup.Top>["scope"];
-  readonly templates?: R.ReadonlyRecord<string, string>;
+  readonly templates?: Record.ReadonlyRecord<string, string>;
 }
 
 interface ErasedOptions<HeaderServices, E, RollbackServices> extends Choices {
@@ -265,7 +265,7 @@ interface Served {
 }
 
 const servedIn = (group: HttpApiGroup.Top): ReadonlyArray<Served> =>
-  Arr.filterMap(R.values(group.endpoints), (endpoint) =>
+  Array.filterMap(Record.values(group.endpoints), (endpoint) =>
     Result.fromOption(
       Option.map(Context.getOption(endpoint.annotations, Operation), (operation) => ({
         endpoint,
@@ -276,7 +276,7 @@ const servedIn = (group: HttpApiGroup.Top): ReadonlyArray<Served> =>
   );
 
 const pathParameters = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<string> =>
-  Arr.fromIterable(endpoint.path.matchAll(/:(\w+)/g)).map(([, name]) => name ?? "");
+  Array.fromIterable(endpoint.path.matchAll(/:(\w+)/g)).map(([, name]) => name ?? "");
 
 // The read tools take an `id` alone, so they leave out a resource nested
 // under another path parameter.
@@ -296,23 +296,23 @@ const jsonCodec = (
   schemas: ReadonlyArray<Schema.Top>,
 ): Option.Option<Schema.Codec<unknown, unknown>> => {
   // A response with declared headers is read by its body.
-  const bodies = Arr.map(schemas, (schema) =>
+  const bodies = Array.map(schemas, (schema) =>
     HttpApiSchema.isWithHeaders(schema) ? schema.schema : schema,
   );
-  const [first, ...rest] = Arr.dedupe(Arr.filter(bodies, (schema) => !isEmptyBody(schema)));
+  const [first, ...rest] = Array.dedupe(Array.filter(bodies, (schema) => !isEmptyBody(schema)));
   return first === undefined
     ? Option.none()
     : Option.some(
-        serviceFree(Arr.isReadonlyArrayEmpty(rest) ? first : Schema.Union([first, ...rest])),
+        serviceFree(Array.isReadonlyArrayEmpty(rest) ? first : Schema.Union([first, ...rest])),
       );
 };
 
 const successCodec = (endpoint: HttpApiEndpoint.Top) =>
-  jsonCodec(Arr.fromIterable(endpoint.success));
+  jsonCodec(Array.fromIterable(endpoint.success));
 
 const payloadCodec = (endpoint: HttpApiEndpoint.Top) =>
   jsonCodec(
-    Arr.flatMap(Arr.fromIterable(endpoint.payload.values()), ({ schemas }) => [...schemas]),
+    Array.flatMap(Array.fromIterable(endpoint.payload.values()), ({ schemas }) => [...schemas]),
   );
 
 // ---------------------------------------------------------------------------
@@ -332,7 +332,10 @@ const resourceOf = ({ annotations }: HttpApiEndpoint.Top): Option.Option<Resourc
   ]);
 
 const descriptionOf = (resource: Resource.Any): Option.Option<string> =>
-  Option.filter(Option.fromNullishOr(Resource.annotations(resource)["description"]), P.isString);
+  Option.filter(
+    Option.fromNullishOr(Resource.annotations(resource)["description"]),
+    Predicate.isString,
+  );
 
 const describe = (...parts: ReadonlyArray<string>): string => parts.map(sentenceOf).join(" ");
 
@@ -411,8 +414,8 @@ const summarise = ({ dryRun, document, nextCursor, replayed }: Success): string 
     Option.match(primaryOf(document), {
       onNone: () => "Done.",
       onSome: ({ data }) => {
-        const rows = data === null ? [] : Arr.ensure(data);
-        return Arr.isReadonlyArrayEmpty(rows)
+        const rows = data === null ? [] : Array.ensure(data);
+        return Array.isReadonlyArrayEmpty(rows)
           ? "Nothing found."
           : `${rows.map(({ id, type }) => `${type}/${id}`).join(", ")}.`;
       },
@@ -469,12 +472,12 @@ const includeField = (
   { include }: Choices,
 ): Schema.Struct.Fields => {
   const maxDepth = include?.maxDepth ?? 0;
-  const paths = Arr.dedupe(
-    Arr.flatMap(endpoints, (endpoint) =>
+  const paths = Array.dedupe(
+    Array.flatMap(endpoints, (endpoint) =>
       Option.getOrElse(Option.flatMap(queryOf(endpoint), includeValues), () => []),
     ).filter((path) => path.split(".").length <= maxDepth),
   );
-  return Arr.isReadonlyArrayEmpty(paths)
+  return Array.isReadonlyArrayEmpty(paths)
     ? {}
     : {
         include: Schema.optionalKey(
@@ -513,10 +516,10 @@ const filterFields = (endpoint: HttpApiEndpoint.Top): Schema.Struct.Fields => {
       ? field(Schema.String, `An expression over ${values.join(", ")} in the api's own syntax.`)
       : field(
           Schema.Struct(
-            R.map(operators, (names) =>
+            Record.map(operators, (names) =>
               Schema.optionalKey(
                 Schema.Struct(
-                  R.fromIterableWith(names, (name) => [name, Schema.optionalKey(FilterValue)]),
+                  Record.fromIterableWith(names, (name) => [name, Schema.optionalKey(FilterValue)]),
                 ),
               ),
             ),
@@ -524,15 +527,15 @@ const filterFields = (endpoint: HttpApiEndpoint.Top): Schema.Struct.Fields => {
           "Conditions that must all hold, by field and operator.",
         );
   }
-  const declared = Arr.flatMap(keys, (key) => {
+  const declared = Array.flatMap(keys, (key) => {
     const name = FILTER_KEY.exec(key)?.[1];
     return name === undefined ? [] : [name];
   });
-  return Arr.isReadonlyArrayEmpty(declared)
+  return Array.isReadonlyArrayEmpty(declared)
     ? {}
     : field(
         Schema.Struct(
-          R.fromIterableWith(declared, (name) => [name, Schema.optionalKey(Schema.String)]),
+          Record.fromIterableWith(declared, (name) => [name, Schema.optionalKey(Schema.String)]),
         ),
         "Conditions that must all hold.",
       );
@@ -540,11 +543,11 @@ const filterFields = (endpoint: HttpApiEndpoint.Top): Schema.Struct.Fields => {
 
 const sortField = (endpoint: HttpApiEndpoint.Top): Schema.Struct.Fields => {
   const fields = Option.getOrElse(Option.flatMap(queryOf(endpoint), sortValues), () => []);
-  return Arr.isReadonlyArrayEmpty(fields)
+  return Array.isReadonlyArrayEmpty(fields)
     ? {}
     : {
         sort: Schema.optionalKey(
-          Schema.Array(literals(Arr.flatMap(fields, (field) => [field, `-${field}`]))).annotate({
+          Schema.Array(literals(Array.flatMap(fields, (field) => [field, `-${field}`]))).annotate({
             description: "Fields to sort by, most significant first; `-` sorts descending.",
           }),
         ),
@@ -601,7 +604,7 @@ const Paged = Schema.Struct({
 const sizeQuery = (
   endpoint: HttpApiEndpoint.Top,
   limit: number,
-): Effect.Effect<R.ReadonlyRecord<string, string>> =>
+): Effect.Effect<Record.ReadonlyRecord<string, string>> =>
   Effect.gen(function* () {
     const key = yield* Effect.fromOption(sizeKey(endpoint));
     const query = yield* Effect.fromOption(Option.fromUndefinedOr(endpoint.query));
@@ -610,6 +613,7 @@ const sizeQuery = (
     const { page } = yield* Schema.decodeUnknownEffect(Paged)(decoded);
     const strategy = strategyOf(endpoint);
     if (Option.isSome(strategy)) yield* strategy.value.resolve({ ...definedMember("page", page) });
+
     return size;
   }).pipe(Effect.orElseSucceed(() => ({})));
 
@@ -640,6 +644,7 @@ const readPage =
         successCodec(endpoint),
         Option.map(page, (cut) => cut.document),
       );
+
       return {
         ...document,
         ...definedMember("nextCursor", Option.getOrUndefined(page)?.nextCursor),
@@ -702,7 +707,7 @@ const byType =
   <A extends Served>(served: ReadonlyArray<A>, run: (entry: A) => Run): Run =>
   (runtime, args) =>
     Option.match(
-      Arr.findFirst(served, ({ operation }) => operation.type === args.type),
+      Array.findFirst(served, ({ operation }) => operation.type === args.type),
       {
         onNone: () => Effect.fail(refusal(404, "Not Found", "No such type")),
         onSome: (entry) => run(entry)(runtime, args),
@@ -710,7 +715,7 @@ const byType =
     );
 
 const typesDescription = (served: ReadonlyArray<Served>): string =>
-  `Types: ${Arr.dedupe(
+  `Types: ${Array.dedupe(
     served.map(({ endpoint, operation }) =>
       Option.match(Option.flatMap(resourceOf(endpoint), descriptionOf), {
         onNone: () => `\`${operation.type}\``,
@@ -728,14 +733,14 @@ const sharedTool = (
     readonly success: Schema.Struct.Fields;
   },
 ): DerivedTool => {
-  const types = Arr.dedupe(served.map(({ operation }) => operation.type));
+  const types = Array.dedupe(served.map(({ operation }) => operation.type));
   return readTool({
     name: spec.name,
     description: describe(spec.description, typesDescription(served)),
     parameters: { type: literals(types), ...spec.parameters },
     success: {
       ...documentField(
-        jsonCodec(served.flatMap(({ endpoint }) => Arr.fromIterable(endpoint.success))),
+        jsonCodec(served.flatMap(({ endpoint }) => Array.fromIterable(endpoint.success))),
         false,
       ),
       ...spec.success,
@@ -797,19 +802,19 @@ const relationshipOf = ({ operation }: Served): string =>
   "relationship" in operation ? operation.relationship : "";
 
 const followTool = (served: ReadonlyArray<Served>, reading: Reading): Definition => {
-  const relationships = Arr.groupBy(served, ({ operation }) => operation.type);
+  const relationships = Array.groupBy(served, ({ operation }) => operation.type);
   return {
     tool: sharedTool(served, reading, {
       name: "follow_relationship",
       description: describe(
         "Fetch the resources one relationship of a resource links to",
-        `Relationships: ${R.toEntries(relationships)
+        `Relationships: ${Record.toEntries(relationships)
           .map(([type, entries]) => `\`${type}\` has ${entries.map(relationshipOf).join(", ")}`)
           .join("; ")}`,
       ),
       parameters: {
         id: Id,
-        relationship: literals(Arr.dedupe(served.map(relationshipOf))),
+        relationship: literals(Array.dedupe(served.map(relationshipOf))),
         ...includeField(
           served.map(({ endpoint }) => endpoint),
           reading.options,
@@ -820,7 +825,7 @@ const followTool = (served: ReadonlyArray<Served>, reading: Reading): Definition
     }),
     run: (runtime, args) =>
       Option.match(
-        Arr.findFirst(
+        Array.findFirst(
           served,
           (entry) =>
             entry.operation.type === args.type && relationshipOf(entry) === args.relationship,
@@ -846,7 +851,7 @@ const reads = (
   tag: Kind["_tag"],
   parameters: ReadonlyArray<string>,
 ): ReadonlyArray<Served> =>
-  Arr.dedupeWith(
+  Array.dedupeWith(
     served.filter(
       ({ endpoint, operation }) => operation._tag === tag && readableBy(endpoint, parameters),
     ),
@@ -861,19 +866,19 @@ const readDefinitions = (
   reading: Reading,
 ): ReadonlyArray<Definition> => {
   const lists = served.filter(
-    ({ endpoint, operation }) => P.isTagged(operation, "list") && readableBy(endpoint, []),
+    ({ endpoint, operation }) => Predicate.isTagged(operation, "list") && readableBy(endpoint, []),
   );
   const gets = reads(served, "get", ["id"]);
   const related = reads(served, "related", ["id"]);
   return [
     ...(reading.options.list === "combined"
-      ? Arr.match(reads(served, "list", []), {
+      ? Array.match(reads(served, "list", []), {
           onEmpty: () => [],
           onNonEmpty: (all) => [combinedList(all, reading)],
         })
       : lists.map((entry) => listTool(entry, reading))),
-    ...(Arr.isReadonlyArrayEmpty(gets) ? [] : [getTool(gets, reading)]),
-    ...(Arr.isReadonlyArrayEmpty(related) ? [] : [followTool(related, reading)]),
+    ...(Array.isReadonlyArrayEmpty(gets) ? [] : [getTool(gets, reading)]),
+    ...(Array.isReadonlyArrayEmpty(related) ? [] : [followTool(related, reading)]),
   ];
 };
 
@@ -942,6 +947,7 @@ const dryRun = <E, R>(
         idempotencyKey: SecureRandom.uuidV4Unsafe(),
       });
       const after = yield* stored;
+
       return {
         answer,
         changes: JsonPatch.get(
@@ -980,8 +986,8 @@ const writeTool = (
   const rehearsable = !readOnly && reading.undoable;
   const parameters = {
     ...fieldsWhen(pathParameters(endpoint).includes("id"), { id: Id }),
-    ...fieldsWhen(Arr.isReadonlyArrayNonEmpty(others), {
-      path: Schema.Struct(R.fromIterableWith(others, (name) => [name, Schema.String])),
+    ...fieldsWhen(Array.isReadonlyArrayNonEmpty(others), {
+      path: Schema.Struct(Record.fromIterableWith(others, (name) => [name, Schema.String])),
     }),
     ...documentField(payload, false),
     ...fieldsWhen(preconditions !== false, {
@@ -1028,6 +1034,7 @@ const writeTool = (
           ...definedMember("idempotencyKey", args.idempotencyKey),
         });
         const document = yield* decoded(codec, answer.document);
+
         return {
           ...document,
           ...etagOf(answer),
@@ -1045,7 +1052,7 @@ const writeDefinitions = (
   const { writes = {} } = reading.options;
   if (
     !reading.identified &&
-    R.values(writes)
+    Record.values(writes)
       .flatMap((names) => names ?? [])
       .some(() => true)
   ) {
@@ -1053,21 +1060,21 @@ const writeDefinitions = (
       "`writes` needs `headers`, which tell one caller's idempotency keys from another's; pass `Effect.succeed({})` if `Idempotency.layer` has a `scope` that doesn't read them",
     );
   }
-  const unknown = Arr.findFirst(
-    R.keys(writes),
+  const unknown = Array.findFirst(
+    Record.keys(writes),
     (id) => !groups.some((group) => group.identifier === id),
   );
   if (Option.isSome(unknown)) fail(`\`writes\` names no group of the api: "${unknown.value}"`);
-  return Arr.flatMap(groups, (group) =>
+  return Array.flatMap(groups, (group) =>
     (writes[group.identifier] ?? []).map((name) => {
-      const endpoint = Option.getOrElse(R.get(group.endpoints, name), () =>
+      const endpoint = Option.getOrElse(Record.get(group.endpoints, name), () =>
         fail(`group "${group.identifier}" has no endpoint "${name}"`),
       );
       const type = Option.match(Context.getOption(endpoint.annotations, Operation), {
         onNone: () => group.identifier,
         onSome: (operation) => operation.type,
       });
-      const get = Arr.findFirst(gets, ({ operation }) => operation.type === type);
+      const get = Array.findFirst(gets, ({ operation }) => operation.type === type);
       return writeTool(
         endpoint,
         type,
@@ -1219,8 +1226,8 @@ export function fromApi<A, E, R, HeaderServices, RollbackError, RollbackServices
   if (!Number.isInteger(maxPageSize) || maxPageSize < 1) {
     fail(`\`maxPageSize\` must be a positive integer, got ${String(maxPageSize)}`);
   }
-  const groups = R.values(api.groups);
-  const unknown = Arr.findFirst(
+  const groups = Record.values(api.groups);
+  const unknown = Array.findFirst(
     options.groups ?? [],
     (id) => !groups.some((group) => group.identifier === id),
   );
@@ -1242,16 +1249,16 @@ export function fromApi<A, E, R, HeaderServices, RollbackError, RollbackServices
     ...writeDefinitions(groups, gets, reading),
   ];
   const names = MutableHashSet.empty<string>();
-  Arr.forEach(definitions, ({ tool }) => {
+  Array.forEach(definitions, ({ tool }) => {
     if (MutableHashSet.has(names, tool.name)) {
       fail(`two endpoints give the tool "${tool.name}"; rename one with its \`identifier\``);
     }
     MutableHashSet.add(names, tool.name);
   });
-  const templates = R.toEntries(options.templates ?? {}).map(([type, uri]) => ({
+  const templates = Record.toEntries(options.templates ?? {}).map(([type, uri]) => ({
     segments: templateSegments(uri),
     entry: Option.getOrElse(
-      Arr.findFirst(gets, ({ operation }) => operation.type === type),
+      Array.findFirst(gets, ({ operation }) => operation.type === type),
       () => fail(`no endpoint gets "${type}" by its id alone, for its template`),
     ),
   }));
@@ -1274,6 +1281,7 @@ export function fromApi<A, E, R, HeaderServices, RollbackError, RollbackServices
     Live,
     Effect.gen(function* () {
       const rollback = options.rollback === undefined ? undefined : yield* options.rollback;
+
       return {
         app: yield* app,
         headers: options.headers ?? Effect.succeed({}),
@@ -1286,7 +1294,7 @@ export function fromApi<A, E, R, HeaderServices, RollbackError, RollbackServices
   );
   const handlers = toolkit.toLayer(
     Effect.map(Live, (runtime) =>
-      R.fromIterableWith(definitions, ({ run, tool }) => [
+      Record.fromIterableWith(definitions, ({ run, tool }) => [
         tool.name,
         (args: Arguments) => run(runtime, args),
       ]),

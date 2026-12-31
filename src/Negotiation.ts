@@ -38,8 +38,8 @@
  * @since 0.16.0
  */
 import * as HashSet from "effect/HashSet";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as ApiError from "./ApiError.js";
@@ -304,7 +304,7 @@ const routePattern = (path: string): Option.Option<RegExp> => {
     .replace(/\/+$/, "")
     .split("/")
     .filter((segment) => segment !== "");
-  if (Arr.isReadonlyArrayEmpty(segments)) return Option.none();
+  if (Array.isReadonlyArrayEmpty(segments)) return Option.none();
   const body = segments
     .map((segment) => (segment.startsWith(":") ? "[^/]+" : escapeRegExp(segment)))
     .join("/");
@@ -312,7 +312,7 @@ const routePattern = (path: string): Option.Option<RegExp> => {
 };
 
 const groupsOf = (api: Options["api"]): ReadonlyArray<GroupLike> =>
-  "groups" in api ? R.values(api.groups) : api;
+  "groups" in api ? Record.values(api.groups) : api;
 
 /**
  * A matcher for the detail page of each listed URL segment — `/posts/<id>`,
@@ -393,7 +393,7 @@ const maxWeight = (entries: ReadonlyArray<AcceptEntry>): number =>
  */
 const wins = (entries: ReadonlyArray<AcceptEntry>, predicate: (entry: AcceptEntry) => boolean) => {
   const selected = entries.filter((entry) => predicate(entry) && entry.clean && entry.weight > 0);
-  if (Arr.isReadonlyArrayEmpty(selected)) return false;
+  if (Array.isReadonlyArrayEmpty(selected)) return false;
   return maxWeight(selected) >= maxWeight(entries.filter((entry) => !predicate(entry)));
 };
 
@@ -485,7 +485,9 @@ export const make = (options: Options): Negotiator => {
   const refuseExplicitly = options.onExplicitRefusal === "notAcceptable";
   const clean = cleanParameters(Option.fromUndefinedOr(options.extensions));
   const patterns = groupsOf(options.api).flatMap((group) =>
-    R.values(group.endpoints).flatMap((endpoint) => Arr.fromOption(routePattern(endpoint.path))),
+    Record.values(group.endpoints).flatMap((endpoint) =>
+      Array.fromOption(routePattern(endpoint.path)),
+    ),
   );
   const isApiPath = (pathname: string): boolean =>
     patterns.some((pattern) => pattern.test(pathname));
@@ -498,16 +500,17 @@ export const make = (options: Options): Negotiator => {
     const entries = acceptEntries(Option.fromNullOr(request.headers.get("accept")), clean);
     // Alternates are negotiated first: they apply to their own paths, an
     // orthogonal media type / path set from the JSON:API surface.
-    const alternate = Arr.findFirst(
+    const alternate = Array.findFirst(
       alternates,
       (candidate) =>
-        candidate.matches(pathname) && wins(entries, (e) => e.base === candidate.mediaType),
+        candidate.matches(pathname) &&
+        wins(entries, (acceptEntry) => acceptEntry.base === candidate.mediaType),
     );
     if (Option.isSome(alternate)) {
       return { representation: alternate.value.mediaType, dispatch: false };
     }
     const jsonapi = entries.filter((entry) => entry.base === MEDIA_TYPE);
-    if (Arr.isReadonlyArrayEmpty(jsonapi) || !isApiPath(pathname)) return html;
+    if (Array.isReadonlyArrayEmpty(jsonapi) || !isApiPath(pathname)) return html;
     return Option.match(readError(entries, jsonapi, refuseExplicitly), {
       onSome: (error) => ({ ...html, error }),
       onNone: () => (wins(entries, (entry) => entry.base === MEDIA_TYPE) ? dispatch : html),

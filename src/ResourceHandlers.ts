@@ -36,12 +36,12 @@
  * @since 0.16.0
  */
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
@@ -534,8 +534,8 @@ const numberMember = (
   query: ListQuery<unknown>["Type"],
   key: "limit" | "offset",
 ): Option.Option<number> => {
-  const value = P.hasProperty(query, key) ? query[key] : undefined;
-  return P.isNumber(value) ? Option.some(value) : Option.none();
+  const value = Predicate.hasProperty(query, key) ? query[key] : undefined;
+  return Predicate.isNumber(value) ? Option.some(value) : Option.none();
 };
 
 /**
@@ -615,9 +615,9 @@ export const readOnly = <
     );
     const offset = Option.getOrElse(numberMember(query, "offset"), () => 0);
     const include =
-      P.hasProperty(query, "include") &&
-      Array.isArray(query.include) &&
-      query.include.every(P.isString)
+      Predicate.hasProperty(query, "include") &&
+      globalThis.Array.isArray(query.include) &&
+      query.include.every(Predicate.isString)
         ? query.include
         : undefined;
     return yield* Assemble.collection(
@@ -894,17 +894,17 @@ type Committed<HType extends string, TId extends string, Version extends string>
  * rejects keeps the whole cause propagating.
  */
 const isHidden = <E>(cause: Cause.Cause<E>, when: (error: E) => boolean): boolean =>
-  Arr.isReadonlyArrayNonEmpty(cause.reasons) &&
-  Arr.every(cause.reasons, (reason) => Cause.isFailReason(reason) && when(reason.error));
+  Array.isReadonlyArrayNonEmpty(cause.reasons) &&
+  Array.every(cause.reasons, (reason) => Cause.isFailReason(reason) && when(reason.error));
 
 /**
  * The `meta.version` a write result's `version` becomes: a string or a finite
  * number as is, a `bigint` as its decimal string, anything else none.
  */
 const wireVersion = ({ version }: WriteResult<string>): Option.Option<string | number> =>
-  P.isString(version) || (P.isNumber(version) && Number.isFinite(version))
+  Predicate.isString(version) || (Predicate.isNumber(version) && Number.isFinite(version))
     ? Option.some(version)
-    : P.isBigInt(version)
+    : Predicate.isBigInt(version)
       ? Option.some(version.toString())
       : Option.none();
 
@@ -1024,7 +1024,7 @@ function loadRefs<E, R>(
   concurrency: number,
 ): Effect.Effect<ReadonlyArray<Handlers.ResourceIdentifierValue>, E, R> {
   const byType = MutableHashMap.empty<string, Array<string>>();
-  Arr.forEach(refs, (ref) => {
+  Array.forEach(refs, (ref) => {
     // An own entry only, as `Handlers` loads: a ref typed `constructor` or
     // `toString` names no target, not an `Object.prototype` member.
     if (!Object.hasOwn(targets, ref.type)) return;
@@ -1032,8 +1032,8 @@ function loadRefs<E, R>(
     if (!ids.includes(ref.id)) ids.push(ref.id);
     MutableHashMap.set(byType, ref.type, ids);
   });
-  const pairs = Arr.getSomes(
-    Arr.map(Arr.fromIterable(byType), ([type, ids]) => {
+  const pairs = Array.getSomes(
+    Array.map(Array.fromIterable(byType), ([type, ids]) => {
       const load = targets[type];
       return load === undefined ? Option.none() : Option.some([load, ids] as const);
     }),
@@ -1043,14 +1043,14 @@ function loadRefs<E, R>(
   }).pipe(
     Effect.map((batches) => {
       const loaded = MutableHashMap.empty<string, Handlers.ResourceValue>();
-      Arr.forEach(batches, (batch) => {
-        Arr.forEach(batch, (resource) => {
+      Array.forEach(batches, (batch) => {
+        Array.forEach(batch, (resource) => {
           MutableHashMap.set(loaded, `${resource.type}\0${resource.id}`, resource);
         });
       });
       // In linkage order, dropping a ref that didn't resolve.
       return refs.flatMap((ref) => {
-        return Arr.fromOption(MutableHashMap.get(loaded, `${ref.type}\0${ref.id}`));
+        return Array.fromOption(MutableHashMap.get(loaded, `${ref.type}\0${ref.id}`));
       });
     }),
   );

@@ -29,11 +29,11 @@
  *
  * @since 0.1.0
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type * as Cause from "effect/Cause";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Types from "effect/Types";
@@ -114,7 +114,7 @@ export interface Any extends Cause.YieldableError {
  * @category guards
  */
 export const isApiError = (input: unknown): input is Any =>
-  P.hasProperty(input, TypeId) && input[TypeId] === TypeId;
+  Predicate.hasProperty(input, TypeId) && input[TypeId] === TypeId;
 
 /**
  * The endpoint error schema of an error class: decodes a JSON:API error
@@ -242,7 +242,9 @@ export interface Config<Fields extends Schema.Struct.Fields> {
    */
   readonly meta?: (
     fields: Schema.Struct.Encoded<NoInfer<Fields>>,
-  ) => R.ReadonlyRecord<string, unknown> | Option.Option<R.ReadonlyRecord<string, unknown>>;
+  ) =>
+    | Record.ReadonlyRecord<string, unknown>
+    | Option.Option<Record.ReadonlyRecord<string, unknown>>;
   /**
    * The inverse of `meta`: the error's encoded fields from a decoded error
    * object's `meta`, for a client to reconstruct the error. Defaults to
@@ -251,8 +253,8 @@ export interface Config<Fields extends Schema.Struct.Fields> {
    * @since 0.23.0
    */
   readonly fromMeta?: (
-    meta: R.ReadonlyRecord<string, unknown>,
-  ) => R.ReadonlyRecord<string, unknown>;
+    meta: Record.ReadonlyRecord<string, unknown>,
+  ) => Record.ReadonlyRecord<string, unknown>;
 }
 
 // A concrete `Self` for the base class below: `Schema.TaggedError`'s `Self`
@@ -290,13 +292,13 @@ const wireStruct = (options: {
   readonly id: (fields: Encoded) => Option.Option<string>;
   readonly links: (fields: Encoded) => Option.Option<ErrorLinks>;
   readonly meta: Option.Option<
-    (fields: Encoded) => Option.Option<R.ReadonlyRecord<string, unknown>>
+    (fields: Encoded) => Option.Option<Record.ReadonlyRecord<string, unknown>>
   >;
   readonly fromMeta: Option.Option<
-    (meta: R.ReadonlyRecord<string, unknown>) => R.ReadonlyRecord<string, unknown>
+    (meta: Record.ReadonlyRecord<string, unknown>) => Record.ReadonlyRecord<string, unknown>
   >;
 }) => {
-  const fieldKeys = R.keys(options.fields);
+  const fieldKeys = Record.keys(options.fields);
 
   // The wire document only decodes error documents carrying *this* error's
   // status and code, so unions of error schemas stay discriminated — e.g. an
@@ -317,13 +319,13 @@ const wireStruct = (options: {
   const defaultMeta = (fields: Encoded, detail: Option.Option<string>) =>
     definedMember(
       "meta",
-      Arr.match(
+      Array.match(
         fieldKeys.flatMap((key) =>
           fields[key] === undefined || (key === "detail" && Option.contains(detail, fields[key]))
             ? []
             : [[key, fields[key]] as const],
         ),
-        { onEmpty: () => undefined, onNonEmpty: R.fromEntries },
+        { onEmpty: () => undefined, onNonEmpty: Record.fromEntries },
       ),
     );
 
@@ -348,8 +350,8 @@ const wireStruct = (options: {
             onNone: () => first?.meta ?? {},
             onSome: (fromMeta) => fromMeta(first?.meta ?? {}),
           });
-          const fields: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-          Arr.forEach(fieldKeys, (key) => {
+          const fields: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
+          Array.forEach(fieldKeys, (key) => {
             if (key in meta) fields[key] = meta[key];
             else if (key === "detail" && first?.detail !== undefined) fields[key] = first.detail;
           });
@@ -467,11 +469,12 @@ function makeClass(
   // encoded fields: `None` when this occurrence carries none.
   const detailOf = config.detail;
   const detail = (encoded: Schema.Struct.Encoded<Schema.Struct.Fields>): Option.Option<string> =>
-    maybe(P.isFunction(detailOf) ? detailOf(encoded) : detailOf);
+    maybe(Predicate.isFunction(detailOf) ? detailOf(encoded) : detailOf);
   const sourceOf = config.source;
   const source = (
     encoded: Schema.Struct.Encoded<Schema.Struct.Fields>,
-  ): Option.Option<ErrorSource> => maybe(P.isFunction(sourceOf) ? sourceOf(encoded) : sourceOf);
+  ): Option.Option<ErrorSource> =>
+    maybe(Predicate.isFunction(sourceOf) ? sourceOf(encoded) : sourceOf);
   const title = Option.fromUndefinedOr(config.title);
   const idOf = config.id;
   const id = (encoded: Schema.Struct.Encoded<Schema.Struct.Fields>): Option.Option<string> =>
@@ -480,7 +483,7 @@ function makeClass(
   const decodeLinks = Schema.decodeUnknownSync(ErrorLinks);
   const linksOf = config.links;
   const links = (encoded: Schema.Struct.Encoded<Schema.Struct.Fields>): Option.Option<ErrorLinks> =>
-    Option.map(maybe(P.isFunction(linksOf) ? linksOf(encoded) : linksOf), decodeLinks);
+    Option.map(maybe(Predicate.isFunction(linksOf) ? linksOf(encoded) : linksOf), decodeLinks);
   const meta = Option.map(
     Option.fromUndefinedOr(config.meta),
     (metaOf) => (encoded: Schema.Struct.Encoded<Schema.Struct.Fields>) => maybe(metaOf(encoded)),
@@ -571,7 +574,9 @@ function makeClass(
  * @category utils
  */
 export const toDocument = (error: Any): typeof WireDocument.Type => {
-  const wire = P.hasProperty(error.constructor, "wire") ? error.constructor.wire : undefined;
+  const wire = Predicate.hasProperty(error.constructor, "wire")
+    ? error.constructor.wire
+    : undefined;
   if (!Schema.isSchema(wire)) {
     throw declarationError(
       "ApiError.toDocument expects an instance of an ApiError.make(...) class (with a static `wire` schema)",
@@ -603,7 +608,7 @@ export class BadRequest extends make<BadRequest>()("BadRequest", {
   code: "bad_request",
   title: "Bad Request",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -617,7 +622,7 @@ export class Unauthorized extends make<Unauthorized>()("Unauthorized", {
   code: "unauthorized",
   title: "Unauthorized",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -631,7 +636,7 @@ export class Forbidden extends make<Forbidden>()("Forbidden", {
   code: "forbidden",
   title: "Forbidden",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -660,8 +665,8 @@ export class ForbiddenField extends make<ForbiddenField>()("ForbiddenField", {
   code: "forbidden_field",
   title: "Forbidden Field",
   fields: { field: Schema.String, pointer: Schema.String },
-  detail: (e) => `The field "${e.field}" may not be written or read in this request`,
-  source: (e) => ({ pointer: e.pointer }),
+  detail: (entry) => `The field "${entry.field}" may not be written or read in this request`,
+  source: (entry) => ({ pointer: entry.pointer }),
 }) {}
 
 /**
@@ -686,7 +691,7 @@ export class NotFound extends make<NotFound>()("NotFound", {
   code: "not_found",
   title: "Not Found",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -700,7 +705,7 @@ export class MethodNotAllowed extends make<MethodNotAllowed>()("MethodNotAllowed
   code: "method_not_allowed",
   title: "Method Not Allowed",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -715,7 +720,7 @@ export class NotAcceptable extends make<NotAcceptable>()("NotAcceptable", {
   code: "not_acceptable",
   title: "Not Acceptable",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -729,7 +734,7 @@ export class RequestTimeout extends make<RequestTimeout>()("RequestTimeout", {
   code: "request_timeout",
   title: "Request Timeout",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -744,7 +749,7 @@ export class Conflict extends make<Conflict>()("Conflict", {
   code: "conflict",
   title: "Conflict",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -770,8 +775,8 @@ export class DuplicateId extends make<DuplicateId>()("DuplicateId", {
   code: "duplicate_id",
   title: "Conflict",
   fields: { id: Schema.String, pointer: Schema.optionalKey(Schema.String) },
-  detail: (e) => `A resource with id "${e.id}" already exists`,
-  source: (e) => ({ pointer: e.pointer ?? "/data/id" }),
+  detail: (entry) => `A resource with id "${entry.id}" already exists`,
+  source: (entry) => ({ pointer: entry.pointer ?? "/data/id" }),
 }) {}
 
 /**
@@ -785,7 +790,7 @@ export class Gone extends make<Gone>()("Gone", {
   code: "gone",
   title: "Gone",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -800,7 +805,7 @@ export class PreconditionFailed extends make<PreconditionFailed>()("Precondition
   code: "precondition_failed",
   title: "Precondition Failed",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => e.detail ?? "The If-Match precondition failed",
+  detail: (entry) => entry.detail ?? "The If-Match precondition failed",
   source: { header: "if-match" },
 }) {}
 
@@ -816,7 +821,7 @@ export class UnsupportedMediaType extends make<UnsupportedMediaType>()("Unsuppor
   code: "unsupported_media_type",
   title: "Unsupported Media Type",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -830,7 +835,7 @@ export class UnprocessableEntity extends make<UnprocessableEntity>()("Unprocessa
   code: "unprocessable_entity",
   title: "Unprocessable Entity",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -845,7 +850,7 @@ export class PreconditionRequired extends make<PreconditionRequired>()("Precondi
   code: "precondition_required",
   title: "Precondition Required",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => e.detail ?? "This endpoint requires an If-Match header",
+  detail: (entry) => entry.detail ?? "This endpoint requires an If-Match header",
   source: { header: "if-match" },
 }) {}
 
@@ -860,7 +865,7 @@ export class InternalServerError extends make<InternalServerError>()("InternalSe
   code: "internal_server_error",
   title: "Internal Server Error",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -874,7 +879,7 @@ export class NotImplemented extends make<NotImplemented>()("NotImplemented", {
   code: "not_implemented",
   title: "Not Implemented",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -888,7 +893,7 @@ export class ServiceUnavailable extends make<ServiceUnavailable>()("ServiceUnava
   code: "service_unavailable",
   title: "Service Unavailable",
   fields: { detail: Schema.optionalKey(Schema.String) },
-  detail: (e) => Option.fromUndefinedOr(e.detail),
+  detail: (entry) => Option.fromUndefinedOr(entry.detail),
 }) {}
 
 /**
@@ -949,11 +954,14 @@ export class UnsupportedIncludePath extends make<UnsupportedIncludePath>()(
       path: Schema.String,
       includablePaths: Schema.Array(Schema.String),
     },
-    detail: (e) =>
-      `Include path "${e.path}" is not supported; supported paths: ${Arr.match(e.includablePaths, {
-        onEmpty: () => "(none)",
-        onNonEmpty: (paths) => paths.join(", "),
-      })}`,
+    detail: (entry) =>
+      `Include path "${entry.path}" is not supported; supported paths: ${Array.match(
+        entry.includablePaths,
+        {
+          onEmpty: () => "(none)",
+          onNonEmpty: (paths) => paths.join(", "),
+        },
+      )}`,
     source: { parameter: "include" },
   },
 ) {}
@@ -1005,9 +1013,9 @@ export class UnsupportedIncludeDepth extends make<UnsupportedIncludeDepth>()(
       maxDepth: Schema.Int,
       includablePaths: Schema.Array(Schema.String),
     },
-    detail: (e) =>
-      `Include path "${e.path}" exceeds the maximum include depth of ${e.maxDepth}; supported paths: ${Arr.match(
-        e.includablePaths,
+    detail: (entry) =>
+      `Include path "${entry.path}" exceeds the maximum include depth of ${entry.maxDepth}; supported paths: ${Array.match(
+        entry.includablePaths,
         { onEmpty: () => "(none)", onNonEmpty: (paths) => paths.join(", ") },
       )}`,
     source: { parameter: "include" },
@@ -1051,11 +1059,14 @@ export class UnsupportedSortField extends make<UnsupportedSortField>()("Unsuppor
     field: Schema.String,
     sortableFields: Schema.Array(Schema.String),
   },
-  detail: (e) =>
-    `Sort field "${e.field}" is not supported; supported fields: ${Arr.match(e.sortableFields, {
-      onEmpty: () => "(none)",
-      onNonEmpty: (fields) => fields.join(", "),
-    })}`,
+  detail: (entry) =>
+    `Sort field "${entry.field}" is not supported; supported fields: ${Array.match(
+      entry.sortableFields,
+      {
+        onEmpty: () => "(none)",
+        onNonEmpty: (fields) => fields.join(", "),
+      },
+    )}`,
   source: { parameter: "sort" },
 }) {}
 
@@ -1100,15 +1111,15 @@ export class UnsupportedFieldsetMember extends make<UnsupportedFieldsetMember>()
       field: Schema.String,
       attributes: Schema.Array(Schema.String),
     },
-    detail: (e) =>
-      `Field "${e.field}" is not a supported attribute of "${e.type}"; supported attributes: ${Arr.match(
-        e.attributes,
+    detail: (entry) =>
+      `Field "${entry.field}" is not a supported attribute of "${entry.type}"; supported attributes: ${Array.match(
+        entry.attributes,
         {
           onEmpty: () => "(none)",
           onNonEmpty: (attributes) => attributes.join(", "),
         },
       )}`,
-    source: (e) => ({ parameter: `fields[${e.type}]` }),
+    source: (entry) => ({ parameter: `fields[${entry.type}]` }),
   },
 ) {}
 
@@ -1138,8 +1149,9 @@ export class HiddenFieldParameter extends make<HiddenFieldParameter>()("HiddenFi
   code: "hidden_field_parameter",
   title: "Hidden Field Parameter",
   fields: { field: Schema.String, parameter: Schema.String },
-  detail: (e) => `The field "${e.field}" is not readable, so "${e.parameter}" may not name it`,
-  source: (e) => ({ parameter: e.parameter }),
+  detail: (entry) =>
+    `The field "${entry.field}" is not readable, so "${entry.parameter}" may not name it`,
+  source: (entry) => ({ parameter: entry.parameter }),
 }) {}
 
 /**

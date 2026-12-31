@@ -35,11 +35,11 @@
 import * as Context from "effect/Context";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
 import * as Endpoint from "./Endpoint.js";
@@ -108,14 +108,14 @@ import type {
  */
 export function make<
   const Type extends string,
-  const Endpoints extends Arr.NonEmptyReadonlyArray<HttpApiEndpoint.Top>,
+  const Endpoints extends Array.NonEmptyReadonlyArray<HttpApiEndpoint.Top>,
 >(
   resource: { readonly type: Type },
   ...endpoints: Endpoints
 ): HttpApiGroup.HttpApiGroup<Type, Endpoints[number]>;
 export function make<
   const Name extends string,
-  const Endpoints extends Arr.NonEmptyReadonlyArray<HttpApiEndpoint.Top>,
+  const Endpoints extends Array.NonEmptyReadonlyArray<HttpApiEndpoint.Top>,
 >(name: Name, ...endpoints: Endpoints): HttpApiGroup.HttpApiGroup<Name, Endpoints[number]>;
 export function make<const Type extends string, const TopLevel extends boolean = false>(
   resource: { readonly type: Type },
@@ -129,7 +129,7 @@ export function make(
   nameOrResource: string | { readonly type: string },
   ...rest: ReadonlyArray<HttpApiEndpoint.Top> | readonly [options?: MakeOptions<boolean>]
 ): HttpApiGroup.Top | HttpApiGroup.HttpApiGroup<string, never, boolean> {
-  const identifier = P.isString(nameOrResource) ? nameOrResource : nameOrResource.type;
+  const identifier = Predicate.isString(nameOrResource) ? nameOrResource : nameOrResource.type;
   const [first, ...others] = rest;
   if (HttpApiEndpoint.isHttpApiEndpoint(first)) {
     const endpoints: ReadonlyArray<HttpApiEndpoint.Top> = others.filter(
@@ -727,7 +727,7 @@ type ErasedOperationsOptions = Endpoint.OperationsOptions<
 
 // The endpoints a group holds, with the annotations its type leaves out.
 const endpointsOf = (group: HttpApiGroup.Constraint): ReadonlyArray<HttpApiEndpoint.Top> =>
-  Arr.filter(R.values(group.endpoints), HttpApiEndpoint.isHttpApiEndpoint);
+  Array.filter(Record.values(group.endpoints), HttpApiEndpoint.isHttpApiEndpoint);
 
 // One correspondence's key: two endpoints for the same operation (a write
 // served under two paths) are one operation.
@@ -739,12 +739,12 @@ const keyOf = (kind: AtomicKind): string =>
 // The operation schema of one correspondence, as `OperationOf` names it.
 const operationOf = (kind: AtomicKind): Schema.Top => {
   if ("relationship" in kind) {
-    const operations: R.ReadonlyRecord<
+    const operations: Record.ReadonlyRecord<
       string,
-      R.ReadonlyRecord<string, Schema.Top>
+      Record.ReadonlyRecord<string, Schema.Top>
     > = Atomic.operationsFor(kind.resource).relationships;
     return Option.getOrThrowWith(
-      Option.flatMap(R.get(operations, kind.relationship), R.get(kind.op)),
+      Option.flatMap(Record.get(operations, kind.relationship), Record.get(kind.op)),
       () =>
         declarationError(
           `Group.operations: "${kind.resource.type}" has no "${kind.op}" operation on "${kind.relationship}"`,
@@ -820,7 +820,7 @@ const operationOf = (kind: AtomicKind): Schema.Top => {
  * @category constructors
  */
 export function operations<
-  const Groups extends Arr.NonEmptyReadonlyArray<HttpApiGroup.Constraint>,
+  const Groups extends Array.NonEmptyReadonlyArray<HttpApiGroup.Constraint>,
   const Errors extends Endpoint.ErrorOption = readonly [],
   const Name extends string = "operations",
   const Path extends `/${string}` = "/operations",
@@ -867,36 +867,36 @@ export function operations(
   groups: ReadonlyArray<HttpApiGroup.Constraint>,
   options?: ErasedOperationsOptions,
 ): HttpApiGroup.Constraint {
-  const corresponding = Arr.flatMap(groups, (group) =>
-    Arr.flatMap(
+  const corresponding = Array.flatMap(groups, (group) =>
+    Array.flatMap(
       endpointsOf(group),
       (endpoint): ReadonlyArray<{ readonly kind: AtomicOperation["Service"] }> =>
-        Arr.map(
-          Arr.fromOption(Context.getOption(endpoint.annotations, AtomicOperation)),
+        Array.map(
+          Array.fromOption(Context.getOption(endpoint.annotations, AtomicOperation)),
           (kind) => ({
             kind,
           }),
         ),
     ),
   );
-  const kinds = Arr.dedupeWith(
-    Arr.map(corresponding, ({ kind }) => kind),
-    (a: AtomicKind, b: AtomicKind) => keyOf(a) === keyOf(b),
+  const kinds = Array.dedupeWith(
+    Array.map(corresponding, ({ kind }) => kind),
+    (left: AtomicKind, right: AtomicKind) => keyOf(left) === keyOf(right),
   );
-  if (!Arr.isReadonlyArrayNonEmpty(kinds)) {
+  if (!Array.isReadonlyArrayNonEmpty(kinds)) {
     throw declarationError(
       "Group.operations: the groups declare no write endpoint with an atomic operation",
     );
   }
   // Relationship operations first: their refs carry a `relationship` member,
   // which a resource operation's ref forbids, so decoding is unambiguous.
-  const relationshipKinds = Arr.filter(kinds, (kind) => "relationship" in kind);
-  const resourceKinds = Arr.filter(kinds, (kind) => !("relationship" in kind));
+  const relationshipKinds = Array.filter(kinds, (kind) => "relationship" in kind);
+  const resourceKinds = Array.filter(kinds, (kind) => !("relationship" in kind));
   const payload = named(
     Schema.Struct({
       ...atomicMembers({
         operations: Schema.Array(
-          Schema.Union(Arr.map([...resourceKinds, ...relationshipKinds], operationOf)),
+          Schema.Union(Array.map([...resourceKinds, ...relationshipKinds], operationOf)),
         ).check(Schema.isMinLength(1)),
       }),
       meta: Schema.optionalKey(AnyMeta),
@@ -904,12 +904,12 @@ export function operations(
     }),
     Option.some("AtomicRequestDocument"),
   );
-  const derived = Arr.flatMap(corresponding, ({ kind }) => kind.errors);
-  const error = Arr.dedupe([
-    ...Arr.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),
+  const derived = Array.flatMap(corresponding, ({ kind }) => kind.errors);
+  const error = Array.dedupe([
+    ...Array.ensure<Endpoint.ErrorClass>(options?.error ?? options?.errors ?? []),
     ...derived,
   ]);
-  const resources = Arr.dedupe(Arr.map(kinds, (kind) => kind.resource));
+  const resources = Array.dedupe(Array.map(kinds, (kind) => kind.resource));
   const { errors: _errors, ...rest } = options ?? {};
   return make("operations", Endpoint.operations(resources, { ...rest, error, payload }));
 }

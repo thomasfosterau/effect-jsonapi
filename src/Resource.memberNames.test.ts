@@ -2,8 +2,8 @@
  * `memberNames`: members carry their wire names everywhere on the wire, and
  * their keys everywhere decoded.
  */
-import * as Arr from "effect/Array";
-import * as R from "effect/Record";
+import * as Array from "effect/Array";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -57,7 +57,11 @@ describe("memberNames", () => {
     expect(decoded.attributes).toEqual({ title: "Hi", createdAt: "2026-11-27" });
     expect(decoded.relationships?.blogAuthor).toEqual({ data: { type: "people", id: "9" } });
     expect(Schema.encodeSync(Article)(decoded)).toEqual(wireArticle);
-    expect(R.keys(Article.fields.attributes.fields)).toEqual(["title", "createdAt", "wordCount"]);
+    expect(Record.keys(Article.fields.attributes.fields)).toEqual([
+      "title",
+      "createdAt",
+      "wordCount",
+    ]);
   });
 
   it("types the encoded side with the wire names and the decoded side with the keys", () => {
@@ -222,14 +226,14 @@ describe("memberNames", () => {
     });
 
     it("reject a member sent under its key", () => {
-      Arr.forEach(
+      Array.forEach(
         [
           { include: "blogAuthor" },
           { "fields[articles]": "createdAt" },
           { sort: "createdAt" },
           { "filter[createdAt]": "x" },
         ],
-        (input, i) => assert(Result.isFailure(decode(input)), `input ${i}`),
+        (input, index) => assert(Result.isFailure(decode(input)), `input ${index}`),
       );
     });
 

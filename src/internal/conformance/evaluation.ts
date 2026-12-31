@@ -37,16 +37,16 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as HashSet from "effect/HashSet";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Filter from "../../Filter.js";
 import { PROFILE_URI } from "../../Filter.js";
@@ -146,7 +146,7 @@ interface Position {
 
 /** The resources a document carries under `member`'s pointer prefix. */
 const locatedUnder = (body: Body, prefix: string): ReadonlyArray<ResourceObject> =>
-  Arr.filterMap(resourcesOf(body), ({ pointer, resource }) =>
+  Array.filterMap(resourcesOf(body), ({ pointer, resource }) =>
     pointer.startsWith(prefix) ? Result.succeed(resource) : Result.failVoid,
   );
 
@@ -171,7 +171,7 @@ const nextOf = (
   if (!Link.$is("Href")(next)) return Result.fail(`${on} is not a link`);
   const step = stepTo(next.href, at.target, baseUrl);
   if (!Step.$is("Follow")(step)) return Result.fail(`${on} is not one the kit follows`);
-  return Arr.contains(at.visited, step.target.href)
+  return Array.contains(at.visited, step.target.href)
     ? Result.fail(`${on} leads back to a page already walked`)
     : Result.succeed(Option.some(step.target));
 };
@@ -186,7 +186,7 @@ const arrive = (
   at: Position,
   observation: Observation,
 ): Result.Result<Position, Walked> => {
-  const page = Arr.length(at.visited);
+  const page = Array.length(at.visited);
   if (observation.status !== 200) {
     return Result.fail(
       Option.isNone(at.first)
@@ -202,8 +202,8 @@ const arrive = (
         : Walked.Undecided({ why: `${at.target.url} answered no collection document` }),
     );
   const first = Option.getOrElse(at.first, () => observation);
-  const resources = Arr.appendAll(at.resources, data.value);
-  const included = Arr.appendAll(at.included, locatedUnder(observation.body, "/included/"));
+  const resources = Array.appendAll(at.resources, data.value);
+  const included = Array.appendAll(at.included, locatedUnder(observation.body, "/included/"));
   return Result.match(nextOf(baseUrl, at, observation), {
     onFailure: (why) => Result.fail(Walked.Undecided({ why })),
     onSuccess: Option.match({
@@ -213,7 +213,7 @@ const arrive = (
           ? Result.fail(Walked.Undecided({ why: `${url} has more than ${PAGE_BUDGET} pages` }))
           : Result.succeed({
               target,
-              visited: Arr.append(at.visited, target.href),
+              visited: Array.append(at.visited, target.href),
               resources,
               included,
               first: Option.some(first),
@@ -283,7 +283,9 @@ const linkageOf = (relationship: ResourceObject): Option.Option<Json | Null> => 
   if (!("data" in relationship)) return Option.none();
   const data = relationship["data"];
   if (data === null) return Option.some(NULL);
-  return isJsonObject(data) && P.isString(data["id"]) ? Option.some(data["id"]) : Option.none();
+  return isJsonObject(data) && Predicate.isString(data["id"])
+    ? Option.some(data["id"])
+    : Option.none();
 };
 
 /**
@@ -294,7 +296,7 @@ const linkageOf = (relationship: ResourceObject): Option.Option<Json | Null> => 
 const candidateOf = (resource: ResourceObject): Option.Option<Candidate> =>
   Option.map(identity(resource), (key) => {
     const attributes = objectIn(resource["attributes"]);
-    const relationships = R.filterMap(
+    const relationships = Record.filterMap(
       objectIn(resource["relationships"]),
       (relationship, name): Result.Result<Json | Null, void> =>
         name in attributes || !isJsonObject(relationship)
@@ -306,11 +308,11 @@ const candidateOf = (resource: ResourceObject): Option.Option<Candidate> =>
     );
     return {
       key,
-      type: P.isString(resource["type"]) ? resource["type"] : "",
+      type: Predicate.isString(resource["type"]) ? resource["type"] : "",
       label: resourceLabel(resource),
       resource,
       row: {
-        ...R.filterMap(attributes, (value): Result.Result<Json | Null, void> =>
+        ...Record.filterMap(attributes, (value): Result.Result<Json | Null, void> =>
           value === null
             ? Result.succeed(NULL)
             : isJson(value)
@@ -319,9 +321,11 @@ const candidateOf = (resource: ResourceObject): Option.Option<Candidate> =>
         ),
         ...relationships,
       },
-      members: R.keys(attributes),
-      composite: R.keys(R.filter(attributes, (value) => value !== null && !isJson(value))),
-      toOne: R.keys(relationships),
+      members: Record.keys(attributes),
+      composite: Record.keys(
+        Record.filter(attributes, (value) => value !== null && !isJson(value)),
+      ),
+      toOne: Record.keys(relationships),
     };
   });
 
@@ -331,9 +335,12 @@ const candidateOf = (resource: ResourceObject): Option.Option<Candidate> =>
  * its JavaScript spelling (`1e21`).
  */
 const spell = (value: Json): Option.Option<string> => {
-  if (P.isString(value)) return Option.some(value.replace(/[\\,]/g, (c) => `\\${c}`));
+  if (Predicate.isString(value))
+    return Option.some(value.replace(/[\\,]/g, (character) => `\\${character}`));
   const text = String(value);
-  return P.isBoolean(value) || /^-?\d+(\.\d+)?$/.test(text) ? Option.some(text) : Option.none();
+  return Predicate.isBoolean(value) || /^-?\d+(\.\d+)?$/.test(text)
+    ? Option.some(text)
+    : Option.none();
 };
 
 /**
@@ -352,23 +359,23 @@ const spell = (value: Json): Option.Option<string> => {
 interface Discriminating {
   readonly field: string;
   readonly nullable: boolean;
-  readonly literals: Arr.NonEmptyReadonlyArray<Json>;
+  readonly literals: Array.NonEmptyReadonlyArray<Json>;
   readonly pivot: Json;
 }
 
 /** The JSON type of a non-NULL value: F-ORD-1's domain. */
 const domainOf = (value: Json): string =>
-  P.isString(value) ? "string" : P.isNumber(value) ? "number" : "boolean";
+  Predicate.isString(value) ? "string" : Predicate.isNumber(value) ? "number" : "boolean";
 
 /** F-ORD-1's order on two values of one JSON type. */
-const jsonOrder: Order.Order<Json> = (a, b) => {
-  const order = compare(a, b);
+const jsonOrder: Order.Order<Json> = (left, right) => {
+  const order = compare(left, right);
   return order < 0 ? -1 : order > 0 ? 1 : 0;
 };
 
 /** A field's non-NULL values across the candidates. */
 const presentIn = (candidates: ReadonlyArray<Candidate>, field: string): ReadonlyArray<Json> =>
-  Arr.filterMap(candidates, ({ row }) => {
+  Array.filterMap(candidates, ({ row }) => {
     const value = row[field];
     return value === undefined || value === NULL ? Result.failVoid : Result.succeed(value);
   });
@@ -383,31 +390,31 @@ const discriminatingOf = (
   field: string,
 ): Option.Option<Discriminating> => {
   const present = presentIn(candidates, field);
-  const spellable = Arr.filter(Arr.dedupe(present), (value) => Option.isSome(spell(value)));
-  const nullable = Arr.length(present) < Arr.length(candidates);
+  const spellable = Array.filter(Array.dedupe(present), (value) => Option.isSome(spell(value)));
+  const nullable = Array.length(present) < Array.length(candidates);
   if (
-    Arr.length(Arr.dedupe(Arr.map(present, domainOf))) !== 1 ||
-    !Arr.isReadonlyArrayNonEmpty(spellable) ||
-    (!nullable && Arr.length(spellable) < 2)
+    Array.length(Array.dedupe(Array.map(present, domainOf))) !== 1 ||
+    !Array.isReadonlyArrayNonEmpty(spellable) ||
+    (!nullable && Array.length(spellable) < 2)
   )
     return Option.none();
   // F-ORD-1's order; `compare` cannot throw, the values sharing one JSON type.
-  const ordered = Arr.sort(spellable, jsonOrder);
+  const ordered = Array.sort(spellable, jsonOrder);
   return Option.some({
     field,
     nullable,
-    literals: [Arr.headNonEmpty(spellable), ...Arr.take(Arr.tailNonEmpty(spellable), 1)],
-    pivot: ordered[Math.floor(Arr.length(ordered) / 2)] ?? Arr.headNonEmpty(spellable),
+    literals: [Array.headNonEmpty(spellable), ...Array.take(Array.tailNonEmpty(spellable), 1)],
+    pivot: ordered[Math.floor(Array.length(ordered) / 2)] ?? Array.headNonEmpty(spellable),
   });
 };
 
 /** Every attribute member some candidate carries, never one composite on any (§2.3). */
 const attributeFields = (candidates: ReadonlyArray<Candidate>): ReadonlyArray<Discriminating> =>
-  Arr.getSomes(
-    Arr.map(
-      Arr.filter(
-        Arr.dedupe(Arr.flatMap(candidates, ({ members }) => members)),
-        (field) => !Arr.some(candidates, ({ composite }) => Arr.contains(composite, field)),
+  Array.getSomes(
+    Array.map(
+      Array.filter(
+        Array.dedupe(Array.flatMap(candidates, ({ members }) => members)),
+        (field) => !Array.some(candidates, ({ composite }) => Array.contains(composite, field)),
       ),
       (field) => discriminatingOf(candidates, field),
     ),
@@ -420,17 +427,17 @@ const attributeFields = (candidates: ReadonlyArray<Candidate>): ReadonlyArray<Di
 const relationshipFields = (
   candidates: ReadonlyArray<Candidate>,
 ): ReadonlyArray<Discriminating> => {
-  const fields = Arr.getSomes(
-    Arr.map(
-      Arr.filter(Arr.dedupe(Arr.flatMap(candidates, ({ toOne }) => toOne)), (field) =>
-        Arr.every(candidates, ({ toOne }) => Arr.contains(toOne, field)),
+  const fields = Array.getSomes(
+    Array.map(
+      Array.filter(Array.dedupe(Array.flatMap(candidates, ({ toOne }) => toOne)), (field) =>
+        Array.every(candidates, ({ toOne }) => Array.contains(toOne, field)),
       ),
       (field) => discriminatingOf(candidates, field),
     ),
   );
   return [
-    ...Arr.filter(fields, (field) => field.nullable),
-    ...Arr.filter(fields, (field) => !field.nullable),
+    ...Array.filter(fields, (field) => field.nullable),
+    ...Array.filter(fields, (field) => !field.nullable),
   ];
 };
 
@@ -469,7 +476,7 @@ const probe = (rules: string, node: Tree): Probe => ({
 
 /** The NULL cases over an attribute NULL on some candidates and not on others. */
 const nullableProbes = ({ field, literals, pivot }: Discriminating): ReadonlyArray<Probe> => {
-  const value = Arr.headNonEmpty(literals);
+  const value = Array.headNonEmpty(literals);
   const eq: Tree = { _tag: "Compare", op: "eq", field, value };
   const ordering = "F-CMP-1 / F-CMP-2 / F-ORD-1";
   return [
@@ -510,7 +517,7 @@ const relationshipProbes = ({
   nullable,
   literals,
 }: Discriminating): ReadonlyArray<Probe> => {
-  const value = Arr.headNonEmpty(literals);
+  const value = Array.headNonEmpty(literals);
   const valued = "F-EVAL-4 / F-ORD-5";
   return [
     probe(valued, { _tag: "Compare", op: "eq", field, value }),
@@ -541,18 +548,18 @@ const relationshipProbes = ({
  *   second spelling of the same canonical form (F-CONS-7).
  */
 const corollaryProbes = ({ field, literals }: Discriminating): ReadonlyArray<Probe> => {
-  const a: Tree = { _tag: "Compare", op: "eq", field, value: Arr.headNonEmpty(literals) };
-  const b: Tree = { _tag: "IsNull", field, negated: false };
+  const firstTree: Tree = { _tag: "Compare", op: "eq", field, value: Array.headNonEmpty(literals) };
+  const secondTree: Tree = { _tag: "IsNull", field, negated: false };
   const not = (member: Tree): Tree => ({ _tag: "Not", member });
   return [
-    probe("F-CONS-2", not({ _tag: "And", members: [a, b] })),
-    probe("F-CONS-2", { _tag: "Or", members: [not(a), not(b)] }),
-    probe("F-CONS-2", not({ _tag: "Or", members: [a, b] })),
-    probe("F-CONS-2", { _tag: "And", members: [not(a), not(b)] }),
+    probe("F-CONS-2", not({ _tag: "And", members: [firstTree, secondTree] })),
+    probe("F-CONS-2", { _tag: "Or", members: [not(firstTree), not(secondTree)] }),
+    probe("F-CONS-2", not({ _tag: "Or", members: [firstTree, secondTree] })),
+    probe("F-CONS-2", { _tag: "And", members: [not(firstTree), not(secondTree)] }),
     probe("F-CONS-3", not({ _tag: "In", field, values: literals })),
-    probe("F-CONS-4", not(not(a))),
+    probe("F-CONS-4", not(not(firstTree))),
     {
-      ...probe("F-CONS-7", { _tag: "Or", members: [not(b), not(a)] }),
+      ...probe("F-CONS-7", { _tag: "Or", members: [not(secondTree), not(firstTree)] }),
       respelled: true,
     },
   ];
@@ -578,9 +585,9 @@ const conditionOf = (node: Tree): Option.Option<Condition> =>
   Match.valueTags(node, {
     Compare: ({ op, field, value }) => Option.some({ field, operator: op, value: wire(value) }),
     In: ({ field, values }) =>
-      Option.some({ field, operator: "in", value: Arr.map(values, wire).join(",") }),
+      Option.some({ field, operator: "in", value: Array.map(values, wire).join(",") }),
     NotIn: ({ field, values }) =>
-      Option.some({ field, operator: "nin", value: Arr.map(values, wire).join(",") }),
+      Option.some({ field, operator: "nin", value: Array.map(values, wire).join(",") }),
     IsNull: ({ field, negated }) =>
       Option.some({ field, operator: "isnull", value: String(!negated) }),
     And: () => Option.none(),
@@ -632,7 +639,7 @@ const groupForm = (
 ): Emitted => {
   const id = `${prefix}${index}`;
   const memberOf = (kind: string): Pairs =>
-    Arr.fromOption(
+    Array.fromOption(
       Option.map(parent, (group) => [`filter[${id}][${kind}][memberOf]`, group] as const),
     );
   return Option.match(conditionOf(node), {
@@ -646,7 +653,7 @@ const groupForm = (
       next: index + 1,
     }),
     onNone: (): Emitted =>
-      Arr.reduce(
+      Array.reduce(
         membersOf(node),
         {
           pairs: [[`filter[${id}][group][conjunction]`, conjunctionOf(node)], ...memberOf("group")],
@@ -676,20 +683,21 @@ const pairsOf = (root: Tree): Pairs =>
  * before the group it names in `memberOf`.
  */
 const respelledPairsOf = (root: Tree): Pairs =>
-  Arr.reverse(groupForm(root, 0, Option.none(), "r").pairs);
+  Array.reverse(groupForm(root, 0, Option.none(), "r").pairs);
 
 /** A literal as a finding names it: a string quoted, so `"1"` is not `1`. */
-const shown = (value: Json): string => (P.isString(value) ? `"${quote(value)}"` : String(value));
+const shown = (value: Json): string =>
+  Predicate.isString(value) ? `"${quote(value)}"` : String(value);
 
 /** A tree as a finding names it, in the AST's own vocabulary. */
 const show = (node: Tree): string =>
   Match.valueTags(node, {
     Compare: ({ op, field, value }) => `${op}(${field}, ${shown(value)})`,
-    In: ({ field, values }) => `In(${field}, [${Arr.map(values, shown).join(", ")}])`,
-    NotIn: ({ field, values }) => `NotIn(${field}, [${Arr.map(values, shown).join(", ")}])`,
+    In: ({ field, values }) => `In(${field}, [${Array.map(values, shown).join(", ")}])`,
+    NotIn: ({ field, values }) => `NotIn(${field}, [${Array.map(values, shown).join(", ")}])`,
     IsNull: ({ field, negated }) => `IsNull(${field}, negated: ${String(negated)})`,
-    And: ({ members }) => `And([${Arr.map(members, show).join(", ")}])`,
-    Or: ({ members }) => `Or([${Arr.map(members, show).join(", ")}])`,
+    And: ({ members }) => `And([${Array.map(members, show).join(", ")}])`,
+    Or: ({ members }) => `Or([${Array.map(members, show).join(", ")}])`,
     Not: ({ member }) => `Not(${show(member)})`,
   });
 
@@ -698,22 +706,24 @@ const described = ({ node, fieldset, include, respelled }: Probe): string =>
   [
     show(node),
     ...(respelled ? ["respelled (group ids renamed, keys reversed)"] : []),
-    ...Arr.fromOption(Option.map(fieldset, ({ type, names }) => `with fields[${type}]=${names}`)),
-    ...Arr.fromOption(Option.map(include, (name) => `with include=${name}`)),
+    ...Array.fromOption(Option.map(fieldset, ({ type, names }) => `with fields[${type}]=${names}`)),
+    ...Array.fromOption(Option.map(include, (name) => `with include=${name}`)),
   ].join(" ");
 
 /** A probe's query: its tree's `filter[…]` pairs, then its fieldset's and its `include`. */
 const queryOf = ({ node, fieldset, include, respelled }: Probe): Pairs => [
   ...(respelled ? respelledPairsOf(node) : pairsOf(node)),
-  ...Arr.fromOption(Option.map(fieldset, ({ type, names }) => [`fields[${type}]`, names] as const)),
-  ...Arr.fromOption(Option.map(include, (name) => ["include", name] as const)),
+  ...Array.fromOption(
+    Option.map(fieldset, ({ type, names }) => [`fields[${type}]`, names] as const),
+  ),
+  ...Array.fromOption(Option.map(include, (name) => ["include", name] as const)),
 ];
 
 /** The fields a tree reads. */
 const fieldsOf = (node: Tree): ReadonlyArray<string> =>
   Option.match(conditionOf(node), {
     onSome: ({ field }) => [field],
-    onNone: () => Arr.dedupe(Arr.flatMap(membersOf(node), fieldsOf)),
+    onNone: () => Array.dedupe(Array.flatMap(membersOf(node), fieldsOf)),
   });
 
 // ---------------------------------------------------------------------------
@@ -729,7 +739,7 @@ const Judged = Data.taggedEnum<Judged>();
 
 /** Labels as one line, or `none`. */
 const named = (labels: ReadonlyArray<string>): string =>
-  Arr.isReadonlyArrayEmpty(labels) ? "none" : listed(labels);
+  Array.isReadonlyArrayEmpty(labels) ? "none" : listed(labels);
 
 /** What a tree read on a candidate's field, as a finding names it. */
 const readOn = (candidate: Candidate, field: string): string => {
@@ -740,19 +750,21 @@ const readOn = (candidate: Candidate, field: string): string => {
 
 /** A candidate as a finding names it, with each value the tree read on it. */
 const labelled = (candidate: Candidate, node: Tree): string => {
-  const values = Arr.map(fieldsOf(node), (field) => readOn(candidate, field));
-  return Arr.isReadonlyArrayEmpty(values)
+  const values = Array.map(fieldsOf(node), (field) => readOn(candidate, field));
+  return Array.isReadonlyArrayEmpty(values)
     ? candidate.label
     : `${candidate.label} (${values.join(", ")})`;
 };
 
 /** The resources a filtered answer lists, each once, by the identity the kit compares on. */
 const answeredOf = (answered: ReadonlyArray<ResourceObject>) =>
-  Arr.dedupeWith(
-    Arr.getSomes(
-      Arr.map(answered, (resource) => Option.map(identity(resource), (key) => ({ key, resource }))),
+  Array.dedupeWith(
+    Array.getSomes(
+      Array.map(answered, (resource) =>
+        Option.map(identity(resource), (key) => ({ key, resource })),
+      ),
     ),
-    (a, b) => a.key === b.key,
+    (left, right) => left.key === right.key,
   );
 
 /** A filtered answer's resources, each once, keyed. */
@@ -760,7 +772,7 @@ type Answered = ReturnType<typeof answeredOf>;
 
 /** The candidates the fold says a probe's tree matches. */
 const expectedOf = (candidates: ReadonlyArray<Candidate>, probe: Probe) =>
-  Arr.filter(candidates, ({ row }) => matches(probe.node, row));
+  Array.filter(candidates, ({ row }) => matches(probe.node, row));
 
 /** The finding for a match set that is not the oracle's, if it is not. */
 const compared = (
@@ -771,28 +783,28 @@ const compared = (
   got: Answered,
 ): ReadonlyArray<Finding> => {
   const expected = expectedOf(candidates, probe);
-  const wanted = HashSet.fromIterable(Arr.map(expected, ({ key }) => key));
-  const gotKeys = HashSet.fromIterable(Arr.map(got, ({ key }) => key));
-  const included = Arr.map(
-    Arr.filter(got, ({ key }) => !HashSet.has(wanted, key)),
+  const wanted = HashSet.fromIterable(Array.map(expected, ({ key }) => key));
+  const gotKeys = HashSet.fromIterable(Array.map(got, ({ key }) => key));
+  const included = Array.map(
+    Array.filter(got, ({ key }) => !HashSet.has(wanted, key)),
     ({ key, resource }) =>
       Option.match(
-        Arr.findFirst(candidates, (candidate) => candidate.key === key),
+        Array.findFirst(candidates, (candidate) => candidate.key === key),
         {
           onNone: () => `${resourceLabel(resource)} (not in the unfiltered collection)`,
           onSome: (candidate) => labelled(candidate, probe.node),
         },
       ),
   );
-  const excluded = Arr.map(
-    Arr.filter(expected, ({ key }) => !HashSet.has(gotKeys, key)),
+  const excluded = Array.map(
+    Array.filter(expected, ({ key }) => !HashSet.has(gotKeys, key)),
     (candidate) => labelled(candidate, probe.node),
   );
-  if (Arr.isReadonlyArrayEmpty(included) && Arr.isReadonlyArrayEmpty(excluded)) return [];
+  if (Array.isReadonlyArrayEmpty(included) && Array.isReadonlyArrayEmpty(excluded)) return [];
   return [
     finding(rule, {
       detail: `${probe.rules}: ${described(probe)} on ${path} answered the wrong resources`,
-      expected: `${counted(Arr.length(expected), "resource")} of the ${counted(Arr.length(candidates), "resource")} the collection serves unfiltered: ${named(Arr.map(expected, ({ label }) => label))}`,
+      expected: `${counted(Array.length(expected), "resource")} of the ${counted(Array.length(candidates), "resource")} the collection serves unfiltered: ${named(Array.map(expected, ({ label }) => label))}`,
       observed: `wrongly included: ${named(included)}; wrongly excluded: ${named(excluded)}`,
       probe: first.probe,
     }),
@@ -816,24 +828,24 @@ const representationChanged = (
   got: Answered,
 ): ReadonlyArray<Finding> => {
   if (Option.isSome(probe.fieldset) || Option.isSome(probe.include)) return [];
-  const changed = Arr.filterMap(got, ({ key, resource }) =>
+  const changed = Array.filterMap(got, ({ key, resource }) =>
     Option.match(
-      Arr.findFirst(candidates, (candidate) => candidate.key === key),
+      Array.findFirst(candidates, (candidate) => candidate.key === key),
       {
         onNone: () => Result.failVoid,
         onSome: (candidate) => {
-          const members = Arr.filter(
+          const members = Array.filter(
             REPRESENTATION,
-            (member) => !Eq.equals(candidate.resource[member], resource[member]),
+            (member) => !Equal.equals(candidate.resource[member], resource[member]),
           );
-          return Arr.isReadonlyArrayEmpty(members)
+          return Array.isReadonlyArrayEmpty(members)
             ? Result.failVoid
             : Result.succeed(`${candidate.label} (${members.join(", ")})`);
         },
       },
     ),
   );
-  if (Arr.isReadonlyArrayEmpty(changed)) return [];
+  if (Array.isReadonlyArrayEmpty(changed)) return [];
   return [
     finding(rule, {
       detail: `F-CONS-5: ${described(probe)} on ${path} changed the representation of resources it answered`,
@@ -850,7 +862,7 @@ const linkedThrough = (resource: ResourceObject, name: string): ReadonlyArray<Re
   const relationships = resource["relationships"];
   const relationship = isJsonObject(relationships) ? relationships[name] : null;
   const data = isJsonObject(relationship) ? relationship["data"] : null;
-  return Arr.filter(isJsonArray(data) ? data : [data], isJsonObject);
+  return Array.filter(isJsonArray(data) ? data : [data], isJsonObject);
 };
 
 /**
@@ -865,14 +877,14 @@ const unincluded = (
   got: Answered,
   included: ReadonlyArray<ResourceObject>,
 ): ReadonlyArray<Finding> =>
-  Arr.flatMap(Arr.fromOption(probe.include), (name) => {
+  Array.flatMap(Array.fromOption(probe.include), (name) => {
     const carried = HashSet.fromIterable([
-      ...Arr.map(got, ({ key }) => key),
-      ...Arr.getSomes(Arr.map(included, identity)),
+      ...Array.map(got, ({ key }) => key),
+      ...Array.getSomes(Array.map(included, identity)),
     ]);
-    const missing = Arr.dedupe(
-      Arr.filterMap(
-        Arr.flatMap(got, ({ resource }) => linkedThrough(resource, name)),
+    const missing = Array.dedupe(
+      Array.filterMap(
+        Array.flatMap(got, ({ resource }) => linkedThrough(resource, name)),
         (linked) => {
           return Option.match(identity(linked), {
             onNone: () => Result.failVoid,
@@ -882,7 +894,7 @@ const unincluded = (
         },
       ),
     );
-    return Arr.isReadonlyArrayEmpty(missing)
+    return Array.isReadonlyArrayEmpty(missing)
       ? []
       : [
           finding(rule, {
@@ -908,7 +920,7 @@ const collectionMismatch = (
   notACollection: boolean,
 ): Option.Option<Finding> =>
   notACollection ||
-  (observation.status === 404 && Arr.isReadonlyArrayEmpty(expectedOf(candidates, probe)))
+  (observation.status === 404 && Array.isReadonlyArrayEmpty(expectedOf(candidates, probe)))
     ? Option.some(
         finding(rule, {
           detail: `F-CONS-5 / F-ERR-2: ${described(probe)} on ${path} did not answer a collection document`,
@@ -941,7 +953,9 @@ const judge = (
         }),
       NotACollection: ({ observation }) =>
         Judged.Decided({
-          findings: Arr.fromOption(collectionMismatch(path, candidates, probe, observation, true)),
+          findings: Array.fromOption(
+            collectionMismatch(path, candidates, probe, observation, true),
+          ),
         }),
       Walked: ({ first, resources, included }) => {
         const got = answeredOf(resources);
@@ -979,12 +993,12 @@ const judgeFields = (
   fields: ReadonlyArray<Discriminating>,
   probesOf: (field: Discriminating) => ReadonlyArray<Probe>,
 ): Effect.Effect<ReadonlyArray<Judged>> =>
-  Arr.matchLeft(fields, {
+  Array.matchLeft(fields, {
     onEmpty: () => Effect.succeed<ReadonlyArray<Judged>>([]),
     onNonEmpty: (field, rest) =>
       Effect.filterOrElse(
         judgeAll(io, ctx, path, candidates, probesOf(field)),
-        (judged) => Arr.some(judged, Judged.$is("Decided")),
+        (judged) => Array.some(judged, Judged.$is("Decided")),
         (judged): Effect.Effect<ReadonlyArray<Judged>> =>
           Effect.map(judgeFields(io, ctx, path, candidates, rest, probesOf), (after) => [
             ...judged,
@@ -1007,8 +1021,8 @@ interface Family {
 /** Whether an answer's media type names the filter profile (§5). */
 const negotiated = (observation: Observation): boolean =>
   Option.exists(observation.contentType, (header) =>
-    Arr.contains(
-      Arr.flatMap(parseMediaType(header).parameters, ([name, value]) =>
+    Array.contains(
+      Array.flatMap(parseMediaType(header).parameters, ([name, value]) =>
         name === "profile" ? value.split(" ") : [],
       ),
       PROFILE_URI,
@@ -1026,8 +1040,8 @@ const sparseProbe =
   (candidates: ReadonlyArray<Candidate>, type: string) =>
   ({ field, literals }: Discriminating): Option.Option<Probe> =>
     Option.map(
-      Arr.findFirst(
-        Arr.dedupe(Arr.flatMap(candidates, ({ members, toOne }) => [...members, ...toOne])),
+      Array.findFirst(
+        Array.dedupe(Array.flatMap(candidates, ({ members, toOne }) => [...members, ...toOne])),
         (name) => name !== field,
       ),
       (names) => ({
@@ -1035,7 +1049,7 @@ const sparseProbe =
           _tag: "Compare",
           op: "eq",
           field,
-          value: Arr.headNonEmpty(literals),
+          value: Array.headNonEmpty(literals),
         }),
         fieldset: Option.some({ type, names }),
       }),
@@ -1052,13 +1066,13 @@ const sparseFamily = (
   candidates: ReadonlyArray<Candidate>,
   fields: ReadonlyArray<Discriminating>,
 ): Family => {
-  const types = Arr.dedupe(Arr.map(candidates, ({ type }) => type));
-  const type = Arr.length(types) === 1 ? Arr.head(types) : Option.none<string>();
+  const types = Array.dedupe(Array.map(candidates, ({ type }) => type));
+  const type = Array.length(types) === 1 ? Array.head(types) : Option.none<string>();
   const declared = Option.filter(
     type,
     (name) =>
-      Arr.contains(endpoint.queryKeys, `fields[${name}]`) ||
-      Arr.contains(endpoint.queryPrefixes, "fields["),
+      Array.contains(endpoint.queryKeys, `fields[${name}]`) ||
+      Array.contains(endpoint.queryPrefixes, "fields["),
   );
   const none = `F-EVAL-6 on ${path}: ${Option.match(declared, {
     onSome: () => "no discriminating field has another field beside it to request in its place",
@@ -1073,8 +1087,8 @@ const sparseFamily = (
     onSome: (name) => {
       const probeOf = sparseProbe(candidates, name);
       return {
-        fields: Arr.filter(fields, (field) => Option.isSome(probeOf(field))),
-        probesOf: (field) => Arr.fromOption(probeOf(field)),
+        fields: Array.filter(fields, (field) => Option.isSome(probeOf(field))),
+        probesOf: (field) => Array.fromOption(probeOf(field)),
         none,
       };
     },
@@ -1083,13 +1097,13 @@ const sparseFamily = (
 
 /** The relationships some candidate shows linkage through, in the order they first appear. */
 const linkedRelationships = (candidates: ReadonlyArray<Candidate>): ReadonlyArray<string> =>
-  Arr.filter(
-    Arr.dedupe(
-      Arr.flatMap(candidates, ({ resource }) => R.keys(objectIn(resource["relationships"]))),
+  Array.filter(
+    Array.dedupe(
+      Array.flatMap(candidates, ({ resource }) => Record.keys(objectIn(resource["relationships"]))),
     ),
     (name) =>
-      Arr.some(candidates, ({ resource }) =>
-        Arr.isReadonlyArrayNonEmpty(linkedThrough(resource, name)),
+      Array.some(candidates, ({ resource }) =>
+        Array.isReadonlyArrayNonEmpty(linkedThrough(resource, name)),
       ),
   );
 
@@ -1105,8 +1119,10 @@ const includeFamily = (
   candidates: ReadonlyArray<Candidate>,
   fields: ReadonlyArray<Discriminating>,
 ): Family => {
-  const declared = Arr.contains(endpoint.queryKeys, "include");
-  const relationship = declared ? Arr.head(linkedRelationships(candidates)) : Option.none<string>();
+  const declared = Array.contains(endpoint.queryKeys, "include");
+  const relationship = declared
+    ? Array.head(linkedRelationships(candidates))
+    : Option.none<string>();
   const none = `F-CONS-6 on ${path}: ${
     declared
       ? "no discriminating field matches a resource that shows linkage to include"
@@ -1120,14 +1136,14 @@ const includeFamily = (
           _tag: "Compare",
           op: "eq",
           field,
-          value: Arr.headNonEmpty(literals),
+          value: Array.headNonEmpty(literals),
         }),
         include: Option.some(name),
       });
       return {
-        fields: Arr.filter(fields, (field) =>
-          Arr.some(expectedOf(candidates, probeOf(field)), ({ resource }) =>
-            Arr.isReadonlyArrayNonEmpty(linkedThrough(resource, name)),
+        fields: Array.filter(fields, (field) =>
+          Array.some(expectedOf(candidates, probeOf(field)), ({ resource }) =>
+            Array.isReadonlyArrayNonEmpty(linkedThrough(resource, name)),
           ),
         ),
         probesOf: (field) => [probeOf(field)],
@@ -1149,12 +1165,12 @@ const judgeFamilies = (
     Effect.forEach(
       families,
       ({ fields, probesOf, none }) =>
-        Arr.isReadonlyArrayEmpty(fields)
+        Array.isReadonlyArrayEmpty(fields)
           ? Effect.succeed(undecided(none))
-          : judgeFields(io, ctx, path, candidates, Arr.take(fields, FIELD_CAP), probesOf),
+          : judgeFields(io, ctx, path, candidates, Array.take(fields, FIELD_CAP), probesOf),
       { concurrency: 1 },
     ),
-    Arr.flatten,
+    Array.flatten,
   );
 
 /** Every tree judged on one collection, given its unfiltered walk. */
@@ -1172,17 +1188,17 @@ const judgeWalked = (
         `${path} does not advertise the filter profile on its media type, so it has not negotiated §6 (\`profile/filter/advertises-profile-uri\` reports that)`,
       ),
     );
-  const candidates = Arr.getSomes(Arr.map(resources, candidateOf));
-  if (Arr.length(candidates) < Arr.length(resources))
+  const candidates = Array.getSomes(Array.map(resources, candidateOf));
+  if (Array.length(candidates) < Array.length(resources))
     return Effect.succeed(undecided(`${path} serves resources without a usable \`(type, id)\``));
-  if (Arr.isReadonlyArrayEmpty(candidates))
+  if (Array.isReadonlyArrayEmpty(candidates))
     return Effect.succeed(
       undecided(`${path} serves no resources unfiltered, so no filter can discriminate`),
     );
-  const served = counted(Arr.length(candidates), "resource");
+  const served = counted(Array.length(candidates), "resource");
   const attributes = attributeFields(candidates);
-  const nullable = Arr.filter(attributes, (field) => field.nullable);
-  const total = Arr.filter(attributes, (field) => !field.nullable);
+  const nullable = Array.filter(attributes, (field) => field.nullable);
+  const total = Array.filter(attributes, (field) => !field.nullable);
   const relationships = relationshipFields(candidates);
   const families: ReadonlyArray<Family> = [
     {
@@ -1205,9 +1221,9 @@ const judgeWalked = (
       // a field never NULL holds under two-valued evaluation too.
       fields: [
         ...nullable,
-        ...Arr.filter(relationships, (field) => field.nullable),
+        ...Array.filter(relationships, (field) => field.nullable),
         ...total,
-        ...Arr.filter(relationships, (field) => !field.nullable),
+        ...Array.filter(relationships, (field) => !field.nullable),
       ],
       probesOf: corollaryProbes,
       none: `F-CONS-2 to F-CONS-4 and F-CONS-7 on ${path}: no attribute or to-one relationship of the ${served} it serves has a value to filter by`,
@@ -1250,11 +1266,11 @@ export const evaluation: RuleImpl = {
   rule,
   run: (ctx) =>
     Effect.fn(rule.id)(function* () {
-      const targets = Arr.filter(
+      const targets = Array.filter(
         probeable(ctx, ["collection"]).resolved,
         ({ endpoint }) => endpoint.filterGrammar,
       );
-      if (Arr.isReadonlyArrayEmpty(targets))
+      if (Array.isReadonlyArrayEmpty(targets))
         return yield* Effect.succeed(
           skip(
             rule,
@@ -1267,16 +1283,18 @@ export const evaluation: RuleImpl = {
           concurrency: 1,
         }),
         (perCollection) => {
-          const judged = Arr.flatten(perCollection);
-          const decided = Arr.filter(judged, Judged.$is("Decided"));
-          const why = Arr.map(Arr.filter(judged, Judged.$is("Undecided")), ({ why }) => why).join(
-            "; ",
-          );
-          if (Arr.isReadonlyArrayEmpty(decided)) return skip(rule, `no filter was decided: ${why}`);
+          const judged = Array.flatten(perCollection);
+          const decided = Array.filter(judged, Judged.$is("Decided"));
+          const why = Array.map(
+            Array.filter(judged, Judged.$is("Undecided")),
+            ({ why }) => why,
+          ).join("; ");
+          if (Array.isReadonlyArrayEmpty(decided))
+            return skip(rule, `no filter was decided: ${why}`);
           return settle(
             rule,
-            Arr.length(decided),
-            Arr.flatMap(decided, ({ findings }) => findings),
+            Array.length(decided),
+            Array.flatMap(decided, ({ findings }) => findings),
             why === "" ? Option.none() : Option.some(`not decided: ${why}`),
           );
         },

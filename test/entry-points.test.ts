@@ -18,9 +18,9 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Order from "effect/Order";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import ts from "typescript";
 import { assert, describe, expect, it } from "vite-plus/test";
@@ -209,7 +209,7 @@ const parseSpecifiers = (file: string): ReadonlyArray<string> => {
     } else if (
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      Arr.isReadonlyArrayNonEmpty(node.arguments) &&
+      Array.isReadonlyArrayNonEmpty(node.arguments) &&
       ts.isStringLiteral(node.arguments[0])
     ) {
       found.push(node.arguments[0].text);
@@ -248,7 +248,7 @@ const resolveRelative = (from: string, specifier: string): Option.Option<string>
   const candidates = from.endsWith(".d.ts")
     ? [base.replace(/\.js$/, ".d.ts")]
     : [base.replace(/\.js$/, ".ts"), `${base}.ts`, path.join(base, "index.ts"), base];
-  return Arr.findFirst(
+  return Array.findFirst(
     candidates,
     (candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
   );
@@ -269,7 +269,7 @@ const graphFrom = (entry: string, dir: string): Graph => {
     if (MutableHashSet.has(modules, file)) return;
     MutableHashSet.add(modules, file);
     const here = [...trail, path.relative(dir, file)];
-    Arr.forEach(specifiersOf(file), (specifier) => {
+    Array.forEach(specifiersOf(file), (specifier) => {
       if (specifier.startsWith(".")) {
         const resolved = resolveRelative(file, specifier);
         // An unresolvable relative import is a broken graph, not a pass.
@@ -285,8 +285,8 @@ const graphFrom = (entry: string, dir: string): Graph => {
   };
   walk(entry, []);
   return {
-    modules: Arr.sort(
-      Arr.fromIterable(modules).map((file) => path.relative(dir, file)),
+    modules: Array.sort(
+      Array.fromIterable(modules).map((file) => path.relative(dir, file)),
       Order.String,
     ),
     externals,
@@ -328,8 +328,8 @@ const isPermitted = (specifier: string): boolean =>
 
 /** Externals of `graph` that are not permitted, each with the chain that reached it. */
 const foreign = (graph: Graph): ReadonlyArray<string> =>
-  Arr.sort(
-    Arr.fromIterable(graph.externals)
+  Array.sort(
+    Array.fromIterable(graph.externals)
       .filter(([specifier]) => !isPermitted(specifier))
       .map(([specifier, trail]) => `${specifier} via ${trail.join(" -> ")}`),
     Order.String,
@@ -340,7 +340,7 @@ const foreign = (graph: Graph): ReadonlyArray<string> =>
  * effect-ext subpaths, labelled with `label`.
  */
 const beyondEffect = (label: string, graph: Graph): ReadonlyArray<string> =>
-  Arr.fromIterable(MutableHashMap.keys(graph.externals))
+  Array.fromIterable(MutableHashMap.keys(graph.externals))
     .filter((specifier) => !isEffect(specifier) && !SCHEMA_TIER_EFFECT_EXT.includes(specifier))
     .map((specifier) => `${label}: ${specifier}`);
 
@@ -394,8 +394,8 @@ const SCHEMA_MODULES = namespacesOf(path.join(SRC, "schema.ts"));
 const HTTP_MODULES = PUBLIC_MODULES.filter((module) => !SCHEMA_MODULES.includes(module));
 
 const httpSurface = (graph: Graph): ReadonlyArray<string> =>
-  Arr.sort(
-    Arr.fromIterable(graph.externals)
+  Array.sort(
+    Array.fromIterable(graph.externals)
       .filter(([specifier]) => isHttpSurface(specifier))
       .map(([specifier, trail]) => `${specifier} via ${trail.join(" -> ")}`),
     Order.String,
@@ -422,15 +422,15 @@ describe("schema-only entry point", () => {
   });
 
   it("declares `effect` and the schema tier's effect-ext subpaths as its only externals", () => {
-    const externals = Arr.fromIterable(MutableHashMap.keys(schema.externals));
+    const externals = Array.fromIterable(MutableHashMap.keys(schema.externals));
     expect(externals.filter((specifier) => !isEffect(specifier))).toEqual(
-      Arr.sort([...SCHEMA_TIER_EFFECT_EXT], Order.String),
+      Array.sort([...SCHEMA_TIER_EFFECT_EXT], Order.String),
     );
     expect(externals.some(isEffect)).toBe(true);
   });
 
   it("reaches exactly the modules assigned to the schema tier", () => {
-    expect(schema.modules).toEqual(Arr.sort([...SCHEMA_TIER], Order.String));
+    expect(schema.modules).toEqual(Array.sort([...SCHEMA_TIER], Order.String));
   });
 
   /**
@@ -464,7 +464,7 @@ describe("schema-only entry point", () => {
     // are peers, so the root reaches the modules, not the other entry point.
     const tierModules = SCHEMA_TIER.filter((module) => module !== "schema.ts");
     expect(root.modules).toEqual(
-      Arr.sort([...tierModules, ...HTTP_TIER, "index.ts"], Order.String),
+      Array.sort([...tierModules, ...HTTP_TIER, "index.ts"], Order.String),
     );
   });
 });
@@ -491,7 +491,7 @@ describe("module subpaths", () => {
       .readdirSync(SRC)
       .filter((file) => /^[A-Z]\w*\.ts$/.test(file))
       .map((file) => path.basename(file, ".ts"));
-    expect(Arr.sort(SUBPATH_MODULES, Order.String)).toEqual(Arr.sort(files, Order.String));
+    expect(Array.sort(SUBPATH_MODULES, Order.String)).toEqual(Array.sort(files, Order.String));
     expect(PUBLIC_MODULES.length).toBeGreaterThan(SCHEMA_MODULES.length);
   });
 
@@ -550,7 +550,7 @@ describe("effect-ext subpaths", () => {
     });
     expect(
       graphs.flatMap(([file, graph]) =>
-        Arr.fromIterable(MutableHashMap.keys(graph.externals))
+        Array.fromIterable(MutableHashMap.keys(graph.externals))
           .filter((specifier) => !isEffect(specifier) || isHttpSurface(specifier))
           .map((specifier) => `${file}: ${specifier}`),
       ),
@@ -563,7 +563,7 @@ describe("effect-ext subpaths", () => {
 describe("root entry point", { timeout: LOAD_TIMEOUT }, () => {
   it("still exports every namespace, unchanged", async () => {
     const index = await import("@thomasfosterau/effect-jsonapi");
-    expect(Arr.sort(R.keys(index), Order.String)).toEqual([
+    expect(Array.sort(Record.keys(index), Order.String)).toEqual([
       "Annotations",
       "ApiError",
       "Assemble",
@@ -599,10 +599,11 @@ describe("root entry point", { timeout: LOAD_TIMEOUT }, () => {
   });
 
   it("exposes the same module objects the subpath does", async () => {
-    const index: R.ReadonlyRecord<string, unknown> = await import("@thomasfosterau/effect-jsonapi");
+    const index: Record.ReadonlyRecord<string, unknown> =
+      await import("@thomasfosterau/effect-jsonapi");
     const schema = await import("@thomasfosterau/effect-jsonapi/schema");
     // Not a second API: same modules, fewer of them.
-    Arr.forEach(R.keys(schema), (name) => {
+    Array.forEach(Record.keys(schema), (name) => {
       expect(index[name], `${name} differs between entry points`).toBe(schema[name]);
     });
   });
@@ -615,8 +616,8 @@ describe("module subpaths, from source", { timeout: LOAD_TIMEOUT }, () => {
         Promise.all(
           PUBLIC_MODULES.map((module) =>
             import(`@thomasfosterau/effect-jsonapi/${module}`).then((subpath) =>
-              Arr.some(
-                R.toEntries(index),
+              Array.some(
+                Record.toEntries(index),
                 ([name, namespace]) => name === module && namespace === subpath,
               )
                 ? []
@@ -656,7 +657,7 @@ describe("package exports map", () => {
       ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
       "./schema": { types: "./dist/schema.d.ts", default: "./dist/schema.js" },
       "./skeleton": { types: "./dist/skeleton.d.ts", default: "./dist/skeleton.js" },
-      ...R.fromEntries(
+      ...Record.fromEntries(
         SUBPATH_MODULES.map(
           (module) =>
             [
@@ -669,7 +670,7 @@ describe("package exports map", () => {
   });
 
   it("points every declared subpath at a real source module", () => {
-    Arr.forEach(R.toEntries(manifest.exports), ([subpath, target]) => {
+    Array.forEach(Record.toEntries(manifest.exports), ([subpath, target]) => {
       const source = path.join(SRC, `${path.basename(target.default, ".js")}.ts`);
       expect(fs.existsSync(source), `${subpath} -> ${target.default} has no source`).toBe(true);
     });
@@ -735,7 +736,7 @@ describe("built artifact", () => {
   it.skipIf(!hasDist)("ships declarations that never name effect-ext", () => {
     expect(
       ["index", "schema", ...SUBPATH_MODULES].flatMap((entry) =>
-        Arr.fromIterable(
+        Array.fromIterable(
           MutableHashMap.keys(graphFrom(path.join(DIST, `${entry}.d.ts`), DIST).externals),
         )
           .filter((specifier) => specifier.startsWith("@thomasfosterau/effect-ext"))

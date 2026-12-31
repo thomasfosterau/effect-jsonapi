@@ -1,6 +1,6 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -314,7 +314,7 @@ describe("relationship operation schemas", () => {
   });
 
   it("decodes `many` relationship add / update / remove", () => {
-    Arr.forEach(["add", "update", "remove"], (op) => {
+    Array.forEach(["add", "update", "remove"], (op) => {
       const operation = decodeOperation({
         op,
         ref: { type: "articles", id: "1", relationship: "comments" },
@@ -332,7 +332,7 @@ describe("relationship operation schemas", () => {
   it("decodes `paginated` relationship add / update / remove", () => {
     // paginated relationships have no inline linkage, but they ARE manageable
     // through relationship operations
-    Arr.forEach(["add", "update", "remove"], (op) => {
+    Array.forEach(["add", "update", "remove"], (op) => {
       const operation = decodeOperation({
         op,
         ref: { type: "articles", id: "1", relationship: "subscribers" },
@@ -568,15 +568,15 @@ describe("operationsFor", () => {
     const operations = Atomic.operationsFor(Article);
 
     // resource-level operations
-    expect(R.keys(operations)).toEqual(["add", "update", "remove", "relationships"]);
+    expect(Record.keys(operations)).toEqual(["add", "update", "remove", "relationships"]);
     // relationship operations, by relationship key and kind
-    expect(R.keys(operations.relationships)).toEqual(["author", "comments", "subscribers"]);
+    expect(Record.keys(operations.relationships)).toEqual(["author", "comments", "subscribers"]);
     // `optional` to-one → update only
-    expect(R.keys(operations.relationships.author)).toEqual(["update"]);
+    expect(Record.keys(operations.relationships.author)).toEqual(["update"]);
     // `many` to-many → add / update / remove
-    expect(R.keys(operations.relationships.comments)).toEqual(["add", "update", "remove"]);
+    expect(Record.keys(operations.relationships.comments)).toEqual(["add", "update", "remove"]);
     // `paginated` to-many → add / update / remove (managed through operations, not inline)
-    expect(R.keys(operations.relationships.subscribers)).toEqual(["add", "update", "remove"]);
+    expect(Record.keys(operations.relationships.subscribers)).toEqual(["add", "update", "remove"]);
   });
 
   it("the record's schemas decode their wire forms", () => {
@@ -600,7 +600,7 @@ describe("operationsFor", () => {
 
   it("resources without relationships derive only resource operations", () => {
     const operations = Atomic.operationsFor(Person);
-    expect(R.keys(operations.relationships)).toEqual([]);
+    expect(Record.keys(operations.relationships)).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { HttpApi, OpenApi } from "effect/http-api";
@@ -45,9 +45,9 @@ describe("an operation's text", () => {
   );
 
   it("derives a summary from the operation and the resource", () => {
-    const summaries = R.map(spec.paths, ({ delete: remove, get, patch, post }) =>
-      R.map(
-        R.filter({ get, post, patch, delete: remove }, P.isNotUndefined),
+    const summaries = Record.map(spec.paths, ({ delete: remove, get, patch, post }) =>
+      Record.map(
+        Record.filter({ get, post, patch, delete: remove }, Predicate.isNotUndefined),
         (operation) => operation.summary,
       ),
     );
@@ -101,7 +101,7 @@ describe("a query parameter", () => {
     memberNames: { wordCount: "word-count" },
   });
   const parametersOf = (endpoint: ReturnType<typeof listing>) =>
-    R.fromIterableWith(
+    Record.fromIterableWith(
       OpenApi.fromApi(HttpApi.make("query").add(Group.make(Post, endpoint))).paths["/posts"]?.get
         ?.parameters ?? [],
       (parameter) => [parameter.name, parameter],
@@ -127,8 +127,12 @@ describe("a query parameter", () => {
   });
 
   it("spells out each condition the filter grammar admits", () => {
-    const filters = R.filter(parametersOf(listing(true)), (_, name) => name.startsWith("filter"));
-    expect(R.map(filters, ({ schema }) => ("type" in schema ? schema.type : undefined))).toEqual({
+    const filters = Record.filter(parametersOf(listing(true)), (_, name) =>
+      name.startsWith("filter"),
+    );
+    expect(
+      Record.map(filters, ({ schema }) => ("type" in schema ? schema.type : undefined)),
+    ).toEqual({
       "filter[title]": "string",
       "filter[title][eq]": "string",
       "filter[title][in]": "string",
@@ -145,8 +149,10 @@ describe("a query parameter", () => {
       decode: () => Result.fail([{ key: "filter", message: "unused" }]),
       encode: () => ({}),
     });
-    const filters = R.filter(parametersOf(listing(colon)), (_, name) => name.startsWith("filter"));
-    expect(R.keys(filters)).toEqual(["filter"]);
+    const filters = Record.filter(parametersOf(listing(colon)), (_, name) =>
+      name.startsWith("filter"),
+    );
+    expect(Record.keys(filters)).toEqual(["filter"]);
     expect(filters["filter"]).toMatchObject({
       description: expect.stringContaining("`title`, `word-count`"),
     });
@@ -155,7 +161,7 @@ describe("a query parameter", () => {
 
 describe("a component", () => {
   const componentsOf = (first: Resource.Any, ...rest: ReadonlyArray<Resource.Any>) =>
-    R.keys(
+    Record.keys(
       OpenApi.fromApi(
         HttpApi.make("names").add(
           Group.make(

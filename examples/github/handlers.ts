@@ -22,18 +22,18 @@
  * other reads declare no `fields`, so their clients read every attribute as
  * required.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import { HttpApiBuilder } from "effect/http-api";
 import { Document, Filter, Handlers, Middleware, Query } from "@thomasfosterau/effect-jsonapi";
@@ -71,9 +71,9 @@ function definedAttributes<A extends Record<string, unknown>>(
 ): { readonly [K in keyof A]: Exclude<A[K], undefined> };
 // Erased: the overload names the members the filter keeps.
 function definedAttributes<V>(
-  attributes: R.ReadonlyRecord<string, V>,
-): R.ReadonlyRecord<string, Exclude<V, undefined>> {
-  return R.filter(attributes, P.isNotUndefined);
+  attributes: Record.ReadonlyRecord<string, V>,
+): Record.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return Record.filter(attributes, Predicate.isNotUndefined);
 }
 
 /**
@@ -395,7 +395,7 @@ const loadPull = (id: string): Effect.Effect<PullRequest, PullRequestNotFound> =
 type DefinedMember<K extends string, A> = { readonly [Prop in K]?: Exclude<A, undefined> };
 const definedMember = <const K extends string, A>(key: K, value: A): DefinedMember<K, A> => {
   const member: { [Prop in K]?: Exclude<A, undefined> } = {};
-  if (P.isNotUndefined(value)) member[key] = value;
+  if (Predicate.isNotUndefined(value)) member[key] = value;
   return member;
 };
 
@@ -403,7 +403,7 @@ const definedMember = <const K extends string, A>(key: K, value: A): DefinedMemb
 
 // The stored user a linkage names, if the store holds one.
 const usersFor = (ref: Option.Option<{ readonly id: string }>): Array<User> =>
-  Arr.fromOption(
+  Array.fromOption(
     Option.flatMap(ref, ({ id }) =>
       Option.fromNullishOr(Option.getOrUndefined(MutableHashMap.get(store.users, id))),
     ),
@@ -440,14 +440,14 @@ const resolveIssueIncluded = (
       }
     }
   }
-  Arr.forEach(["author", "assignee"] as const, (key) => {
+  Array.forEach(["author", "assignee"] as const, (key) => {
     if (include.includes(key)) {
       const ref = issue.relationships?.[key].data;
       included.push(...usersFor(Option.fromNullishOr(ref)));
     }
   });
   if (include.includes("labels")) {
-    Arr.forEach(issue.relationships?.labels.data ?? [], (ref) => {
+    Array.forEach(issue.relationships?.labels.data ?? [], (ref) => {
       const label = Option.getOrUndefined(MutableHashMap.get(store.labels, ref.id));
       if (label !== undefined) included.push(label);
     });
@@ -479,7 +479,7 @@ const resolvePullIncluded = (
     included.push(...usersFor(Option.fromNullishOr(ref)));
   }
   if (include.includes("reviewers")) {
-    Arr.forEach(pull.relationships?.reviewers.data ?? [], (ref) => {
+    Array.forEach(pull.relationships?.reviewers.data ?? [], (ref) => {
       const reviewer = Option.getOrUndefined(MutableHashMap.get(store.users, ref.id));
       if (reviewer !== undefined) included.push(reviewer);
     });
@@ -496,19 +496,19 @@ const sortBy = <
   items: Array<A>,
   sort?: ReadonlyArray<{ readonly field: string; readonly direction: "asc" | "desc" }>,
 ): Array<A> => {
-  Arr.forEach((sort ?? []).toReversed(), (term) => {
-    const ascending = Order.make<A>((a, b) => {
-      const left = a.attributes[term.field];
-      const right = b.attributes[term.field];
+  Array.forEach((sort ?? []).toReversed(), (term) => {
+    const ascending = Order.make<A>((value, second) => {
+      const left = value.attributes[term.field];
+      const right = second.attributes[term.field];
       // An absent attribute compares equal to anything, as `undefined < x` is false both ways.
-      if (P.isUndefined(left) || P.isUndefined(right)) return 0;
+      if (Predicate.isUndefined(left) || Predicate.isUndefined(right)) return 0;
       return left < right ? -1 : left > right ? 1 : 0;
     });
     // In place, as callers expect: each pass is a stable sort by one term.
     items.splice(
       0,
       items.length,
-      ...Arr.sort(items, term.direction === "desc" ? Order.flip(ascending) : ascending),
+      ...Array.sort(items, term.direction === "desc" ? Order.flip(ascending) : ascending),
     );
   });
   return items;
@@ -554,7 +554,8 @@ type IssueFilter = Query.FilterAst<typeof Issue>;
 type IssueField = Extract<IssueFilter, { readonly _tag: "Compare" }>["field"];
 
 /** A value in its JSON form, the one F-ORD-1 compares on: a `Date` as its ISO-8601 text. */
-const toJson = (value: Scalar | Date): Scalar => (P.isDate(value) ? value.toISOString() : value);
+const toJson = (value: Scalar | Date): Scalar =>
+  Predicate.isDate(value) ? value.toISOString() : value;
 
 /**
  * §6.1 F-EVAL-4: an attribute's JSON value, or a to-one relationship's related
@@ -566,13 +567,13 @@ const valueOf = (issue: Issue, field: IssueField): Option.Option<Scalar> =>
     : Option.some(toJson(issue.attributes[field]));
 
 /** F-ORD-2: strings in code-point order — no locale, no case folding. */
-const codePointOrder = Order.mapInput(Arr.makeOrder(Order.Number), (text: string) =>
-  Arr.map(Array.from(text), (char) => char.codePointAt(0) ?? 0),
+const codePointOrder = Order.mapInput(Array.makeOrder(Order.Number), (text: string) =>
+  Array.map(globalThis.Array.from(text), (char) => char.codePointAt(0) ?? 0),
 );
 
 /** F-ORD-1: numbers numerically, `false < true`, strings by code point. */
 const compareJson = (value: Scalar, literal: Scalar): number =>
-  P.isString(value) && P.isString(literal)
+  Predicate.isString(value) && Predicate.isString(literal)
     ? codePointOrder(value, literal)
     : Number(value) - Number(literal);
 
@@ -607,7 +608,7 @@ const fold = (
   table: { readonly [A in Truth]: { readonly [B in Truth]: Truth } },
   identity: Truth,
   truths: ReadonlyArray<Truth>,
-): Truth => Arr.reduce(truths, identity, (acc, next) => table[acc][next]);
+): Truth => Array.reduce(truths, identity, (acc, next) => table[acc][next]);
 
 /** F-LOGIC-1: Kleene's strong connectives. */
 const AND = {
@@ -629,7 +630,7 @@ const membership = (value: Option.Option<Scalar>, literals: ReadonlyArray<Scalar
   fold(
     OR,
     "FALSE",
-    Arr.map(literals, (literal) => comparison("eq", value, literal)),
+    Array.map(literals, (literal) => comparison("eq", value, literal)),
   );
 
 /** §6.3: a filter tree's truth value for one issue. */
@@ -646,13 +647,13 @@ const evaluate = (node: IssueFilter, issue: Issue): Truth =>
       fold(
         AND,
         "TRUE",
-        Arr.map(members, (member) => evaluate(member, issue)),
+        Array.map(members, (member) => evaluate(member, issue)),
       ),
     Or: ({ members }) =>
       fold(
         OR,
         "FALSE",
-        Arr.map(members, (member) => evaluate(member, issue)),
+        Array.map(members, (member) => evaluate(member, issue)),
       ),
     // F-NOT-1.
     Not: ({ member }) => NOT[evaluate(member, issue)],
@@ -665,7 +666,7 @@ const evaluate = (node: IssueFilter, issue: Issue): Truth =>
 const matching = (issues: ReadonlyArray<Issue>, filter: Option.Option<IssueFilter>) =>
   Option.match(filter, {
     onNone: () => [...issues],
-    onSome: (tree) => Arr.filter(issues, (issue) => evaluate(tree, issue) === "TRUE"),
+    onSome: (tree) => Array.filter(issues, (issue) => evaluate(tree, issue) === "TRUE"),
   });
 
 // ---------------------------------------------------------------------------
@@ -682,7 +683,7 @@ export const UsersLive = HttpApiBuilder.group(Api, "users", (handlers) =>
       ),
     )
     .handle("list", ({ query }) => {
-      const users = sortBy(Arr.fromIterable(MutableHashMap.values(store.users)), query.sort);
+      const users = sortBy(Array.fromIterable(MutableHashMap.values(store.users)), query.sort);
       const { number, page, size, total } = paginate(users, query.page);
       return Effect.succeed(
         Handlers.collection(page, {
@@ -720,7 +721,7 @@ export const RepositoriesLive = HttpApiBuilder.group(Api, "repositories", (handl
       ),
     )
     .handle("list", ({ query }) => {
-      let repositories = Arr.fromIterable(MutableHashMap.values(store.repositories));
+      let repositories = Array.fromIterable(MutableHashMap.values(store.repositories));
 
       // filter[owner]=<user id>
       const owner = query.filter?.owner;
@@ -768,8 +769,8 @@ export const RepositoriesLive = HttpApiBuilder.group(Api, "repositories", (handl
       // `owner` is a required (`one`) relationship — the payload always carries it.
       const owner = payload.data.relationships.owner.data.id;
       if (
-        Arr.some(
-          Arr.fromIterable(MutableHashMap.values(store.repositories)),
+        Array.some(
+          Array.fromIterable(MutableHashMap.values(store.repositories)),
           (existing) =>
             existing.attributes.name === name && existing.relationships?.owner.data.id === owner,
         )
@@ -865,7 +866,7 @@ export const IssuesLive = HttpApiBuilder.group(Api, "issues", (handlers) =>
       // filter[state]=open&filter[repository]=1, filter[assignee][isnull]=true,
       // filter[number][gt]=1000, an `OR` group, … — the grammar, evaluated per §6.
       const issues = matching(
-        Arr.fromIterable(MutableHashMap.values(store.issues)),
+        Array.fromIterable(MutableHashMap.values(store.issues)),
         Option.fromUndefinedOr(query.filter),
       );
 
@@ -1110,7 +1111,7 @@ export const PullsLive = HttpApiBuilder.group(Api, "pulls", (handlers) =>
       ),
     )
     .handle("list", ({ query }) => {
-      let pulls = Arr.fromIterable(MutableHashMap.values(store.pulls));
+      let pulls = Array.fromIterable(MutableHashMap.values(store.pulls));
 
       const repository = query.filter?.repository;
       if (repository !== undefined) {
@@ -1151,24 +1152,30 @@ const matches = (haystack: ReadonlyArray<Option.Option<string>>, needle: string)
 
 export const SearchLive = HttpApiBuilder.group(Api, "search", (handlers) =>
   handlers.handle("search", ({ query }) => {
-    const q = query.filter?.q ?? "";
+    const filterQ = query.filter?.q ?? "";
 
     // search across all three resource types; results stay discriminated by `type`
-    const repositories = Arr.fromIterable(MutableHashMap.values(store.repositories)).filter(
+    const repositories = Array.fromIterable(MutableHashMap.values(store.repositories)).filter(
       (repository) =>
         matches(
-          Arr.map(
+          Array.map(
             [repository.attributes.name, repository.attributes.description],
             Option.fromUndefinedOr,
           ),
-          q,
+          filterQ,
         ),
     );
-    const issues = Arr.fromIterable(MutableHashMap.values(store.issues)).filter((issue) =>
-      matches(Arr.map([issue.attributes.title, issue.attributes.body], Option.fromUndefinedOr), q),
+    const issues = Array.fromIterable(MutableHashMap.values(store.issues)).filter((issue) =>
+      matches(
+        Array.map([issue.attributes.title, issue.attributes.body], Option.fromUndefinedOr),
+        filterQ,
+      ),
     );
-    const users = Arr.fromIterable(MutableHashMap.values(store.users)).filter((user) =>
-      matches(Arr.map([user.attributes.login, user.attributes.name], Option.fromUndefinedOr), q),
+    const users = Array.fromIterable(MutableHashMap.values(store.users)).filter((user) =>
+      matches(
+        Array.map([user.attributes.login, user.attributes.name], Option.fromUndefinedOr),
+        filterQ,
+      ),
     );
     const results = [...repositories, ...issues, ...users];
 

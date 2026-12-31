@@ -6,7 +6,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -239,7 +239,7 @@ describe("a to-one relationship by default", () => {
   });
 
   it("gets no generated updateRelationship endpoint", () => {
-    const names = R.keys(Group.resource(Post).endpoints);
+    const names = Record.keys(Group.resource(Post).endpoints);
     expect(names).not.toContain("updateOwnerRelationship");
     expect(names).toContain("ownerRelationship");
     expect(names).toContain("updateCategoryRelationship");

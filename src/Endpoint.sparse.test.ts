@@ -15,12 +15,12 @@
  */
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiClient, OpenApi } from "effect/http-api";
@@ -113,12 +113,12 @@ const wire = {
 } as const;
 
 // A wire resource object with only the named attributes.
-const only = <O extends { readonly attributes: R.ReadonlyRecord<string, unknown> }>(
+const only = <O extends { readonly attributes: Record.ReadonlyRecord<string, unknown> }>(
   object: O,
   ...names: ReadonlyArray<keyof O["attributes"] & string>
 ) => ({
   ...object,
-  attributes: R.fromEntries(names.map((name) => [name, object.attributes[name]] as const)),
+  attributes: Record.fromEntries(names.map((name) => [name, object.attributes[name]] as const)),
 });
 
 // A wire resource as `Handlers.project` answers a fieldset naming `names`:
@@ -126,19 +126,19 @@ const only = <O extends { readonly attributes: R.ReadonlyRecord<string, unknown>
 // when it names none of them.
 const projected = <
   O extends {
-    readonly attributes: R.ReadonlyRecord<string, unknown>;
-    readonly relationships?: R.ReadonlyRecord<string, unknown>;
+    readonly attributes: Record.ReadonlyRecord<string, unknown>;
+    readonly relationships?: Record.ReadonlyRecord<string, unknown>;
   },
 >(
   object: O,
   ...names: ReadonlyArray<(keyof O["attributes"] | keyof NonNullable<O["relationships"]>) & string>
 ) => {
   const { relationships, ...rest } = object;
-  const kept = R.filter(relationships ?? {}, (_, name) => names.includes(name));
+  const kept = Record.filter(relationships ?? {}, (_, name) => names.includes(name));
   return {
     ...rest,
-    attributes: R.filter(object.attributes, (_, name) => names.includes(name)),
-    ...definedMember("relationships", R.isEmptyRecord(kept) ? undefined : kept),
+    attributes: Record.filter(object.attributes, (_, name) => names.includes(name)),
+    ...definedMember("relationships", Record.isEmptyRecord(kept) ? undefined : kept),
   };
 };
 
@@ -154,7 +154,7 @@ const successOf = (endpoint: {
 };
 
 // A wire resource object or document, as a client receives it.
-type Wire = R.ReadonlyRecord<string, unknown>;
+type Wire = Record.ReadonlyRecord<string, unknown>;
 
 // Whether an endpoint's success document decodes `document`.
 const decodes = (endpoint: { readonly success: Iterable<Schema.Top> }, document: Wire) =>
@@ -414,7 +414,7 @@ describe("the default document of an endpoint declaring `fields` is partial", ()
       primary: Wire,
       collection: boolean,
     ) =>
-      Arr.filter(endpoints, (endpoint) => endpoint.identifier === name).map((endpoint) =>
+      Array.filter(endpoints, (endpoint) => endpoint.identifier === name).map((endpoint) =>
         admitsPartial(endpoint, primary, collection, collection ? [partialPerson] : []),
       );
     const endpoints = Endpoint.resource(Article);
@@ -834,6 +834,7 @@ describe("a projected answer over HTTP", () => {
         try: () => fetchApp(web),
         catch: (cause) => new Cause.UnknownError(cause),
       });
+
       return HttpClientResponse.fromWeb(request, response);
     }).pipe(Effect.orDie),
   );
@@ -842,6 +843,7 @@ describe("a projected answer over HTTP", () => {
     Effect.gen(function* () {
       const [single, many, related] = yield* Effect.gen(function* () {
         const client = yield* HttpApiClient.make(Api, { baseUrl: "http://localhost" });
+
         return [
           yield* client.articles.get({
             params: { id: Article.Id.make("1") },
