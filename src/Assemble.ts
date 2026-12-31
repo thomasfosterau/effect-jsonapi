@@ -162,7 +162,7 @@ export const JSONAPI_MEMBER = { version: "1.1" } as const;
  * A single-resource document as {@link resource} assembles it, with the
  * `jsonapi` member always present. `I` is the `included` members' type:
  * {@link resource} sets it to what the include registry's loaders return
- * ({@link TargetsIncluded}), so a document is assignable to a success schema
+ * ({@link TargetsIncluded}) and the members the caller resolved itself, so a document is assignable to a success schema
  * whose `included` is the include surface's precise union. Written by
  * hand, it defaults to the loose {@link ResourceLike}.
  *
@@ -432,9 +432,8 @@ export interface Options<V = unknown, Targets extends Handlers.IncludeTargets = 
   /**
    * The registry the walk loads through, keyed by target type
    * (`Handlers.IncludeTargets`). Omit it and no walk runs — `include` is
-   * validated, and `included` holds only what the caller resolved itself
-   * (`[]` for {@link resource}): a request carrying `include` always gets the
-   * key, empty when nothing remains (JSON:API 1.1 §Fetching Includes).
+   * validated, and `included` holds only what the caller resolved itself: a
+   * request carrying `include` always gets the key, empty when nothing remains (JSON:API 1.1 §Fetching Includes).
    */
   readonly targets?: Targets;
   /** The maximum number of hops. Defaults to {@link MAX_INCLUDE_DEPTH}. */
@@ -463,7 +462,7 @@ export interface Options<V = unknown, Targets extends Handlers.IncludeTargets = 
 /**
  * {@link collection}'s options: the shared {@link Options} plus compound
  * members the caller already resolved (every one must be reachable from the
- * page's primary data through resource linkage — directly, or through other
+ * primary data through resource linkage — directly, or through other
  * included members; the full-linkage check raises otherwise).
  *
  * @since 0.16.0
@@ -477,6 +476,19 @@ export interface CollectionOptions<
   /** Members the caller already resolved; `X` is their type, part of the document's `included` type. */
   readonly included?: ReadonlyArray<X>;
 }
+
+/**
+ * {@link resource}'s options: the same as a collection's, `included` for the
+ * members the caller already resolved among them.
+ *
+ * @since 0.37.0
+ * @category models
+ */
+export type ResourceOptions<
+  V = undefined,
+  Targets extends Handlers.IncludeTargets = never,
+  X extends ResourceLike = never,
+> = CollectionOptions<V, Targets, X>;
 
 /**
  * {@link unpaginatedCollection}'s options: {@link CollectionOptions} plus the
@@ -978,11 +990,35 @@ function walk<E, R>(
  */
 export type IncludeError = ApiError.UnsupportedIncludeDepth | ApiError.UnsupportedIncludePath;
 
+// A document answering a request that carried no `include` keeps `included`
+// only when something is in it: the caller may have resolved no members of
+// its own, or only members that are primary data, which the builders' dedupe
+// then drops, leaving their empty array.
+const withoutEmptyIncluded = <T extends { readonly included?: ReadonlyArray<unknown> }>(
+  document: T,
+): Omit<T, "included"> | T => {
+  if (document.included === undefined || Array.isReadonlyArrayNonEmpty(document.included))
+    return document;
+  const { included: _included, ...rest } = document;
+  return rest;
+};
+
+// The members of `included` before the builders' dedupe: the caller's own, then
+// the walk's (`Some` exactly when the request carried `include`).
+const includedMembers = (
+  options: { readonly included?: ReadonlyArray<ResourceLike> },
+  resolved: Option.Option<ReadonlyArray<ResourceLike>>,
+): ReadonlyArray<Handlers.ResourceValue> =>
+  [...(options.included ?? []), ...Option.getOrElse(resolved, () => [])].map((result) =>
+    asValue(stringifyLinks(result)),
+  );
+
 /**
  * Assembles a JSON:API document around a single primary resource: capability
  * `meta` stamped, links stringified, sparse fieldsets projected, the
  * requested `include` paths validated and walked (when `targets` is given)
- * into `included`, the `jsonapi` member set.
+ * into `included`, the `jsonapi` member set. Members the caller resolved
+ * itself (`included`) are emitted alongside.
  *
  * @example
  * ```ts
@@ -1008,59 +1044,44 @@ export type IncludeError = ApiError.UnsupportedIncludeDepth | ApiError.Unsupport
  * // → https://example.test/people/1 { canEdit: true, canDelete: true } 1
  * ```
  *
- * @since 0.16.0
+ * @since 0.16.0 (`included` since 0.37.0)
  * @category constructors
  */
 export function resource<
   Res extends ResourceLike,
   V = undefined,
   Targets extends Handlers.IncludeTargets = never,
+  X extends ResourceLike = never,
 >(
   resource: Res,
-  options?: Options<V, Targets>,
+  options?: ResourceOptions<V, Targets, X>,
 ): Effect.Effect<
-  ResourceDocument<Res, TargetsIncluded<Targets>>,
+  ResourceDocument<Res, TargetsIncluded<Targets> | X>,
   IncludeError | Handlers.IncludeTargetError<Targets>,
   Handlers.IncludeTargetServices<Targets>
 >;
 // The implementation is typed over the erased resource and registry: the document
-// is the wired, stamped resource, the walk's `included` and the `jsonapi` member,
+// is the wired, stamped resource, its `included` and the `jsonapi` member,
 // which `ResourceDocument` spells.
 export function resource<E, R>(
   resource: ResourceLike,
-  options: Options<unknown, Handlers.IncludeTargets<E, R>> = {},
+  options: ResourceOptions<unknown, Handlers.IncludeTargets<E, R>, ResourceLike> = {},
 ): Effect.Effect<AssembledDocument, IncludeError | E, R> {
   const wired = stringifyLinks(resource);
   return walk([wired], options).pipe(
-    Effect.map((included) => {
+    Effect.map((resolved) => {
       const built = Handlers.data(asValue(wired), {
         ...definedMember("self", wired.links?.self),
-        // An empty walk keeps the key: the request carried `include`.
-        ...someMember(
-          "included",
-          Option.map(included, (resources) =>
-            resources.map((result) => asValue(stringifyLinks(result))),
-          ),
-        ),
+        included: includedMembers(options, resolved),
         onResource: onResourceFor(options, [wired]),
       });
-      return { ...built, jsonapi: JSONAPI_MEMBER };
+      return {
+        ...(Option.isSome(resolved) ? built : withoutEmptyIncluded(built)),
+        jsonapi: JSONAPI_MEMBER,
+      };
     }),
   );
 }
-
-// A document answering a request that carried no `include` keeps `included`
-// only when something is in it: the caller may have resolved no members of
-// its own, or only members that are primary data, which the builders' dedupe
-// then drops, leaving their empty array.
-const withoutEmptyIncluded = <T extends { readonly included?: ReadonlyArray<unknown> }>(
-  document: T,
-): Omit<T, "included"> | T => {
-  if (document.included === undefined || Array.isReadonlyArrayNonEmpty(document.included))
-    return document;
-  const { included: _included, ...rest } = document;
-  return rest;
-};
 
 /** The top-level members a collection document adds to its builder's. */
 interface CollectionTop {
@@ -1099,10 +1120,9 @@ function assembleCollection<E, R>(
     Effect.map((resolved) => {
       // `resolved` is `Some` exactly when the request carried `include`.
       const requested = Option.isSome(resolved);
-      const included = [...(options.included ?? []), ...Option.getOrElse(resolved, () => [])];
       const built = Handlers.collection(wired.map(asValue), {
         ...top,
-        included: included.map((result) => asValue(stringifyLinks(result))),
+        included: includedMembers(options, resolved),
         onResource: onResourceFor(options, wired),
       });
       // The value is the caller's `D` by construction: the wired, stamped

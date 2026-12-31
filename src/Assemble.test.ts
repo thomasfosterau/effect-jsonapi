@@ -290,6 +290,64 @@ describe("Assemble.resource", () => {
     }),
   );
 
+  it.effect("emits members the caller resolved beside the walk's, shaped as they are", () =>
+    Effect.gen(function* () {
+      const own = {
+        ...place,
+        attributes: { name: "London", population: 9 },
+        links: { self: new URL("https://example.test/places/place-1") },
+      };
+      const options = {
+        viewer: ADMIN,
+        capabilities: familyCapabilities,
+        fields: { places: ["name"] },
+        included: [own],
+      };
+      const document = yield* Assemble.resource(person("p1"), options);
+      expect(document.included).toEqual([
+        {
+          type: "places",
+          id: "place-1",
+          attributes: { name: "London" },
+          links: { self: "https://example.test/places/place-1" },
+          meta: { canEdit: true, canDelete: true },
+        },
+      ]);
+      const unstamped = yield* Assemble.resource(person("p1"), {
+        ...options,
+        capabilitiesOnIncluded: false,
+      });
+      expect(unstamped.included?.[0]).not.toHaveProperty("meta");
+      // The walk loads the same place; the document holds one.
+      const { targets } = registry([place]);
+      const walked = yield* Assemble.resource(person("p1"), {
+        ...options,
+        include: ["birthPlace"],
+        includable: ["birthPlace"],
+        targets,
+      });
+      expect(ids(walked.included)).toEqual(["places:place-1"]);
+    }),
+  );
+
+  it.effect(
+    "leaves `included` out when the caller resolved nothing new and none was requested",
+    () =>
+      Effect.gen(function* () {
+        const primary = person("p1");
+        expect(yield* Assemble.resource(primary, { included: [] })).not.toHaveProperty("included");
+        expect(yield* Assemble.resource(primary, { included: [primary] })).not.toHaveProperty(
+          "included",
+        );
+        const requested = yield* Assemble.resource(primary, {
+          included: [primary],
+          include: ["birthPlace"],
+          includable: ["birthPlace"],
+        });
+        expect(requested.included).toEqual([]);
+      }),
+  );
+
   it.effect("resolves a to-many include in one loader call per level", () =>
     Effect.gen(function* () {
       const { calls, targets } = registry([candidate("c-1"), candidate("c-2")]);
