@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { recommended } from "@effect/tsgo/oxlint-presets";
 import effect from "@enfect/oxlint";
 import { defineConfig } from "vite-plus";
+import { pureCalls } from "./scripts/pure-calls.ts";
 
 // Auto tracking minus node_modules churn, with the lockfile back so a
 // dependency upgrade still invalidates a cached task.
@@ -160,7 +161,11 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["scripts/verify-release-artifact.ts"],
+        files: [
+          "scripts/bundle-budgets.ts",
+          "scripts/pure-calls.ts",
+          "scripts/verify-release-artifact.ts",
+        ],
         rules: {
           "effect/avoid-direct-json": "off",
           "effect/avoid-native-fetch": "off",
@@ -272,6 +277,7 @@ export default defineConfig({
           "vp check",
           "vp run --concurrency-limit 2 check",
           "vp run -r test:unit",
+          "vp run bundle:budgets",
           "vp run docgen",
           "pnpm audit --audit-level high",
           "vp run typecheck:floor",
@@ -329,6 +335,14 @@ export default defineConfig({
           input: cacheInputs,
           output: ["dist/**"],
         },
+      },
+      // What each public entry costs an app, against bundle-budgets.json:
+      // fails when one outgrows its budget or stops tree-shaking. `-- --write`
+      // resets the budgets to today's sizes plus 10%.
+      "bundle:budgets": {
+        command: "node scripts/bundle-budgets.ts",
+        dependsOn: ["build", "@thomasfosterau/effect-jsonapi-domain#build"],
+        cache: false,
       },
       "test:unit": {
         command: "vp test run --silent=passed-only",
@@ -420,9 +434,9 @@ export default defineConfig({
     },
     ...workerOptions,
   },
-  // One ESM entry per export, shared code in chunks. No `dts`: bundled
-  // declarations put types in hashed chunks a consumer's declaration emit
-  // cannot name, so `build` emits them per module with `tsc`.
+  // One ESM file per source module: bundled, `export * as X` becomes an object
+  // holding the whole module, which no bundler can drop parts of. No `dts`:
+  // `build` emits the declarations per module with `tsc`.
   pack: {
     deps: {
       // tsdown <0.23 compatibility: resolve external dependency subpaths.
@@ -443,5 +457,7 @@ export default defineConfig({
     sourcemap: false,
     clean: true,
     fixedExtension: false,
+    unbundle: true,
+    plugins: [pureCalls()],
   },
 });

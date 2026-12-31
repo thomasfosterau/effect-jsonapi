@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
+import { pureCalls } from "../../scripts/pure-calls.ts";
 
 /**
  * Input fingerprint for this package's cached tasks: auto tracking minus
@@ -59,7 +60,7 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.test.ts"],
   },
-  // One ESM entry per export, as the library's own config has it.
+  // One ESM file per source module, as the library's own config has it.
   pack: {
     entry: ["src/*.ts"],
     format: "esm",
@@ -68,5 +69,7 @@ export default defineConfig({
     sourcemap: false,
     clean: true,
     fixedExtension: false,
+    unbundle: true,
+    plugins: [pureCalls()],
   },
 });

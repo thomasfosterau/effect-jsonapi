@@ -1,0 +1,166 @@
+{
+  "@thomasfosterau/effect-jsonapi": {
+    "gzip": 156000,
+    "unused": 246100
+  },
+  "@thomasfosterau/effect-jsonapi/schema": {
+    "gzip": 21600,
+    "unused": 900
+  },
+  "@thomasfosterau/effect-jsonapi/skeleton": {
+    "gzip": 26400,
+    "unused": 8200
+  },
+  "@thomasfosterau/effect-jsonapi/Annotations": {
+    "gzip": 400,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-jsonapi/ApiError": {
+    "gzip": 3700,
+    "unused": 700
+  },
+  "@thomasfosterau/effect-jsonapi/Assemble": {
+    "gzip": 7300,
+    "unused": 1400
+  },
+  "@thomasfosterau/effect-jsonapi/Atomic": {
+    "gzip": 5400,
+    "unused": 1000
+  },
+  "@thomasfosterau/effect-jsonapi/Client": {
+    "gzip": 7200,
+    "unused": 1200
+  },
+  "@thomasfosterau/effect-jsonapi/Conformance": {
+    "gzip": 79400,
+    "unused": 243900
+  },
+  "@thomasfosterau/effect-jsonapi/CursorPagination": {
+    "gzip": 3700,
+    "unused": 800
+  },
+  "@thomasfosterau/effect-jsonapi/Document": {
+    "gzip": 3000,
+    "unused": 400
+  },
+  "@thomasfosterau/effect-jsonapi/Endpoint": {
+    "gzip": 28000,
+    "unused": 8700
+  },
+  "@thomasfosterau/effect-jsonapi/Extension": {
+    "gzip": 900,
+    "unused": 200
+  },
+  "@thomasfosterau/effect-jsonapi/Filter": {
+    "gzip": 6200,
+    "unused": 400
+  },
+  "@thomasfosterau/effect-jsonapi/FlatQuery": {
+    "gzip": 2600,
+    "unused": 900
+  },
+  "@thomasfosterau/effect-jsonapi/Group": {
+    "gzip": 27700,
+    "unused": 8700
+  },
+  "@thomasfosterau/effect-jsonapi/Handlers": {
+    "gzip": 4800,
+    "unused": 300
+  },
+  "@thomasfosterau/effect-jsonapi/Idempotency": {
+    "gzip": 4300,
+    "unused": 7000
+  },
+  "@thomasfosterau/effect-jsonapi/Include": {
+    "gzip": 1800,
+    "unused": 900
+  },
+  "@thomasfosterau/effect-jsonapi/JsonApiConfig": {
+    "gzip": 600,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-jsonapi/Lid": {
+    "gzip": 800,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-jsonapi/McpTools": {
+    "gzip": 12700,
+    "unused": 7800
+  },
+  "@thomasfosterau/effect-jsonapi/MediaType": {
+    "gzip": 500,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-jsonapi/Middleware": {
+    "gzip": 17400,
+    "unused": 8000
+  },
+  "@thomasfosterau/effect-jsonapi/Negotiation": {
+    "gzip": 4400,
+    "unused": 700
+  },
+  "@thomasfosterau/effect-jsonapi/Pagination": {
+    "gzip": 4900,
+    "unused": 1400
+  },
+  "@thomasfosterau/effect-jsonapi/Query": {
+    "gzip": 14700,
+    "unused": 1400
+  },
+  "@thomasfosterau/effect-jsonapi/Registry": {
+    "gzip": 18300,
+    "unused": 8100
+  },
+  "@thomasfosterau/effect-jsonapi/Relationship": {
+    "gzip": 2300,
+    "unused": 400
+  },
+  "@thomasfosterau/effect-jsonapi/Resource": {
+    "gzip": 11700,
+    "unused": 900
+  },
+  "@thomasfosterau/effect-jsonapi/ResourceHandlers": {
+    "gzip": 8800,
+    "unused": 1400
+  },
+  "@thomasfosterau/effect-jsonapi/ResourceService": {
+    "gzip": 17300,
+    "unused": 1900
+  },
+  "@thomasfosterau/effect-jsonapi/SqlService": {
+    "gzip": 8700,
+    "unused": 1300
+  },
+  "@thomasfosterau/effect-jsonapi/ServerErrors": {
+    "gzip": 2700,
+    "unused": 800
+  },
+  "@thomasfosterau/effect-jsonapi/Sort": {
+    "gzip": 200,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-jsonapi-domain": {
+    "gzip": 6500,
+    "unused": 500
+  },
+  "@thomasfosterau/effect-jsonapi-domain/Commands": {
+    "gzip": 1600,
+    "unused": 500
+  },
+  "@thomasfosterau/effect-jsonapi-domain/Encoding": {
+    "gzip": 2000,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-jsonapi-domain/Filter": {
+    "gzip": 1100,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-jsonapi-domain/Locale": {
+    "gzip": 1100,
+    "unused": 100
+  },
+  "@thomasfosterau/effect-jsonapi-domain/Service": {
+    "gzip": 3400,
+    "unused": 300
+  }
+}
