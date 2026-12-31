@@ -17,8 +17,10 @@
  * lids.assign(operation.data.type, operation.data.lid, createdId)
  *
  * // when a later operation references it:
- * const ref = lids.identifier(Article, operation.ref)          // { type, id }
- * const linkage = lids.resolveLinkage(Article, operation.data.relationships)
+ * const ref = yield* Effect.fromResult(lids.identifier(Article, operation.ref)) // { type, id }
+ * const linkage = yield* Effect.fromResult(
+ *   lids.resolveLinkage(Article, operation.data.relationships)
+ * )
  * ```
  *
  * @since 0.1.0
@@ -27,59 +29,66 @@ import * as Option from "effect/Option";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Record from "effect/Record";
 import * as Array from "effect/Array";
-import type * as Schema from "effect/Schema";
-import * as Types from "effect/Types";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import type { MetaValue } from "./Handlers.js";
 import type * as Relationship from "./Relationship.js";
 import type { Any, RefValue } from "./Resource.js";
 import { declarationError } from "./internal/errors.js";
 
 /**
- * Thrown when resolving a ref whose `lid` was never assigned an id — the
- * client referenced a local id that no earlier operation declared.
+ * A ref names a `lid` that was never assigned an id: no earlier operation in
+ * the request created a resource of that type with it. {@link LidMap} fails
+ * with it; map it to the 4xx your endpoint declares.
  *
  * @example
  * ```ts
+ * import { strictEqual } from "node:assert"
  * import { Effect, Schema } from "effect"
- * import { Lid, Resource } from "@thomasfosterau/effect-jsonapi"
+ * import { ApiError, Lid, Resource } from "@thomasfosterau/effect-jsonapi"
  *
  * const Article = Resource.make("articles", {
  *   attributes: { title: Schema.NonEmptyString, body: Schema.String }
  * })
  *
+ * class UnknownLocalId extends ApiError.make<UnknownLocalId>()("UnknownLocalId", {
+ *   status: 422
+ * }) {}
+ *
  * const lids = Lid.make()
  *
- * // converting the thrown error into an Effect failure
- * const program = Effect.try({
- *   try: () => lids.identifier(Article, { type: "articles", lid: "never-created" }),
- *   catch: (error) =>
- *     error instanceof Lid.UnknownLidError ? error : new Error(String(error))
- * })
+ * const program = Effect.fromResult(
+ *   lids.identifier(Article, { type: "articles", lid: "never-created" })
+ * ).pipe(
+ *   Effect.catchTag("UnknownLidError", (error) => {
+ *     strictEqual(error.lid, "never-created")
+ *     return Effect.fail(new UnknownLocalId())
+ *   })
+ * )
+ *
+ * strictEqual(Effect.runSync(Effect.flip(program))._tag, "UnknownLocalId")
  * ```
  *
  * @since 0.1.0
  * @category errors
  */
-export class UnknownLidError extends Error {
+export class UnknownLidError extends Schema.TaggedError<
+  UnknownLidError,
+  { readonly brand: unique symbol }
+>()("UnknownLidError", {
+  /** The resource type the ref names. */
+  type: Schema.String,
+  /** The unresolved local id. */
+  lid: Schema.String,
+}) {
   /**
-   * The error name (`"UnknownLidError"`).
+   * Names the type and local id that did not resolve.
    *
    * @since 0.1.0
    * @category models
    */
-  override readonly name = "UnknownLidError";
-  /**
-   * The unresolved local id that no earlier operation in the request created.
-   *
-   * @since 0.1.0
-   * @category models
-   */
-  readonly lid: string;
-  constructor(lid: string) {
-    super(
-      `Unknown lid "${lid}": no resource with this local id was created by an earlier operation in the request`,
-    );
-    this.lid = lid;
+  override get message(): string {
+    return `Unknown lid "${this.lid}": no "${this.type}" resource with this local id was created by an earlier operation in the request`;
   }
 }
 
@@ -131,8 +140,9 @@ export type ResolvedLinkage<Res extends Any> = {
  * keyed by `(type, lid)`: the same `lid` string may name an article and a
  * person in one request, and a ref resolves only against its own type.
  *
- * Resolution throws {@link UnknownLidError} for lids no earlier operation
- * assigned — convert it to your 4xx error of choice with `Effect.try`.
+ * Resolution is a `Result` that fails with {@link UnknownLidError} for a lid no
+ * earlier operation assigned: `yield* Effect.fromResult(…)` in a handler, and
+ * `Effect.catchTag` to answer it with a 4xx error of your own.
  *
  * @since 0.1.0
  * @category models
@@ -144,19 +154,23 @@ export interface LidMap {
   readonly id: (type: string, lid: string) => Option.Option<string>;
   /**
    * Resolves a ref (id- or lid-based) to the resource's typed identifier.
-   * Throws {@link UnknownLidError} for unassigned lids.
+   * Fails with {@link UnknownLidError} for an unassigned lid. A ref of another
+   * type than the resource's is a mistake in the calling code, and throws.
    */
-  readonly identifier: <Res extends Any>(resource: Res, ref: RefValue) => Res["identifier"]["Type"];
+  readonly identifier: <Res extends Any>(
+    resource: Res,
+    ref: RefValue,
+  ) => Result.Result<Res["identifier"]["Type"], UnknownLidError>;
   /**
    * Resolves every lid-based identifier inside relationship linkage to an
    * id-based identifier — the shape the resource's own relationship schemas
-   * expect. Absent linkage resolves to an empty record. Throws
-   * {@link UnknownLidError} for unassigned lids.
+   * expect. Absent linkage resolves to an empty record. Fails with
+   * {@link UnknownLidError} for the first unassigned lid.
    */
   readonly resolveLinkage: <Res extends Any>(
     resource: Res,
     relationships?: RefLinkageValue,
-  ) => ResolvedLinkage<Res>;
+  ) => Result.Result<ResolvedLinkage<Res>, UnknownLidError>;
 }
 
 // A reference with its `lid` swapped for the server-assigned `id`.
@@ -170,7 +184,8 @@ interface ResolvedRef {
  *
  * @example
  * ```ts
- * import { Schema } from "effect"
+ * import { deepStrictEqual } from "node:assert"
+ * import { Result, Schema } from "effect"
  * import { Lid, Relationship, Resource } from "@thomasfosterau/effect-jsonapi"
  *
  * const Person = Resource.make("people", {
@@ -194,13 +209,17 @@ interface ResolvedRef {
  * lids.assign("articles", "a1", "42")
  *
  * // resolve a later lid-based ref to a typed identifier
- * const id = lids.identifier(Article, { type: "articles", lid: "a1" }) // { type: "articles", id: "42" }
+ * deepStrictEqual(
+ *   lids.identifier(Article, { type: "articles", lid: "a1" }),
+ *   Result.succeed({ type: "articles", id: "42" })
+ * )
  *
  * // resolve lid-based identifiers inside relationship linkage
  * lids.assign("comments", "c1", "100")
- * const linkage = lids.resolveLinkage(Article, {
- *   comments: { data: [{ type: "comments", lid: "c1" }] }
- * })
+ * deepStrictEqual(
+ *   lids.resolveLinkage(Article, { comments: { data: [{ type: "comments", lid: "c1" }] } }),
+ *   Result.succeed({ comments: { data: [{ type: "comments", id: "100" }] } })
+ * )
  * ```
  *
  * @since 0.1.0
@@ -212,49 +231,45 @@ export const make = (): LidMap => {
   const assignedId = (type: string, lid: string): Option.Option<string> =>
     Option.flatMap(MutableHashMap.get(byType, type), (ids) => MutableHashMap.get(ids, lid));
 
-  const resolveRef = (ref: RefValue): ResolvedRef => {
-    if ("id" in ref) return ref;
-    return Option.match(assignedId(ref.type, ref.lid), {
-      onNone: () => {
-        throw new UnknownLidError(ref.lid);
-      },
-      onSome: (id) => ({ type: ref.type, id }),
-    });
+  const resolveRef = (ref: RefValue): Result.Result<ResolvedRef, UnknownLidError> =>
+    "id" in ref
+      ? Result.succeed(ref)
+      : Result.map(
+          Result.fromOption(
+            assignedId(ref.type, ref.lid),
+            () => new UnknownLidError({ type: ref.type, lid: ref.lid }),
+          ),
+          (id) => ({ type: ref.type, id }),
+        );
+
+  const resolveData = (
+    data: RefLinkageValue[string]["data"],
+  ): Result.Result<unknown, UnknownLidError> => {
+    if (data === null || data === undefined) return Result.succeed(null);
+    return "type" in data ? resolveRef(data) : Result.all(data.map(resolveRef));
   };
 
   // `_resource` only pins down the return type.
   function resolveLinkage<Res extends Any>(
     resource: Res,
     relationships?: RefLinkageValue,
-  ): ResolvedLinkage<Res>;
+  ): Result.Result<ResolvedLinkage<Res>, UnknownLidError>;
   // Erased: each linkage keeps its shape with every ref resolved, as
   // `ResolvedLinkage` names.
   function resolveLinkage(
     _resource: Any,
-    relationships?: RefLinkageValue,
-  ): Record.ReadonlyRecord<string, unknown> {
-    if (relationships === undefined) return {};
-    const resolved: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
-    Array.forEach(Record.toEntries(relationships), ([key, value]) => {
-      const linkage = value.data;
-      // An own data property, so a member named `__proto__` stays a key
-      // instead of re-parenting `resolved` (plain assignment would).
-      Object.defineProperty(resolved, key, {
-        value: {
-          ...value,
-          data:
-            linkage === null || linkage === undefined
-              ? null
-              : "type" in linkage
-                ? resolveRef(linkage)
-                : linkage.map(resolveRef),
-        },
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    });
-    return resolved;
+    relationships: RefLinkageValue = {},
+  ): Result.Result<Record.ReadonlyRecord<string, unknown>, UnknownLidError> {
+    // `fromEntries` defines own members, so one named `__proto__` stays a key
+    // instead of re-parenting the result.
+    return Result.map(
+      Result.all(
+        Array.map(Record.toEntries(relationships), ([key, value]) =>
+          Result.map(resolveData(value.data), (data) => [key, { ...value, data }] as const),
+        ),
+      ),
+      Record.fromEntries,
+    );
   }
 
   return {

@@ -11545,7 +11545,8 @@ describe("Conformance: the Idempotency-Key profile advertisement", () => {
           ),
       ).pipe(
         Layer.provideMerge(Middleware.layer),
-        Layer.provideMerge(Idempotency.layer(Idempotency.memoryStore())),
+        Layer.provideMerge(Idempotency.layer()),
+        Layer.provide(Idempotency.layerMemory()),
       );
 
     const options: Conformance.Options = {

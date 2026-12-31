@@ -74,7 +74,7 @@ const liveGroup = (
 const server = (options: {
   readonly api: HttpApi.Constraint;
   readonly handle: () => Effect.Effect<unknown>;
-  readonly store?: Idempotency.Store;
+  readonly store?: Layer.Layer<Idempotency.Store>;
 }) => {
   // The handlers deliberately answer outside the endpoint's declared success
   // type (raw responses, malformed bodies) — this harness asserts the wire,
@@ -86,7 +86,8 @@ const server = (options: {
   const appLayer = HttpApiBuilder.layer(api).pipe(
     Layer.provide(live),
     Layer.provide(Middleware.layer),
-    Layer.provide(Idempotency.layer(options.store ?? Idempotency.memoryStore())),
+    Layer.provide(Idempotency.layer()),
+    Layer.provide(options.store ?? Idempotency.layerMemory()),
     Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
@@ -304,16 +305,18 @@ describe("Endpoint.create: Location under Idempotency", () => {
   });
 
   it("records the header with the response, and a replay returns it", async () => {
-    const memory = Idempotency.memoryStore();
     const recorded: Array<Idempotency.Recorded> = [];
-    const store: Idempotency.Store = {
-      ...memory,
-      complete: (attempt, response) =>
-        Effect.andThen(
-          Effect.sync(() => recorded.push(response)),
-          memory.complete(attempt, response),
-        ),
-    };
+    const store = Layer.effect(
+      Idempotency.Store,
+      Effect.map(Idempotency.makeMemory(), (memory) => ({
+        ...memory,
+        complete: (attempt, response) =>
+          Effect.andThen(
+            Effect.sync(() => recorded.push(response)),
+            memory.complete(attempt, response),
+          ),
+      })),
+    );
     let calls = 0;
     const post = server({
       api: createApi({ idempotency: true }),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { make as lidMap, UnknownLidError } from "./Lid.js";
 import * as Relationship from "./Relationship.js";
@@ -52,27 +53,31 @@ describe("lidMap", () => {
   it("resolves lid-based refs to typed identifiers", () => {
     const lids = lidMap();
     lids.assign("articles", "a1", "42");
-    expect(lids.identifier(Article, { type: "articles", lid: "a1" })).toEqual({
-      type: "articles",
-      id: "42",
-    });
+    expect(lids.identifier(Article, { type: "articles", lid: "a1" })).toEqual(
+      Result.succeed({
+        type: "articles",
+        id: "42",
+      }),
+    );
   });
 
   it("passes id-based refs through unchanged", () => {
     const lids = lidMap();
-    expect(lids.identifier(Article, { type: "articles", id: "7" })).toEqual({
-      type: "articles",
-      id: "7",
-    });
+    expect(lids.identifier(Article, { type: "articles", id: "7" })).toEqual(
+      Result.succeed({
+        type: "articles",
+        id: "7",
+      }),
+    );
   });
 
-  it("throws UnknownLidError for unassigned lids", () => {
+  it("fails with UnknownLidError for unassigned lids", () => {
     const lids = lidMap();
-    expect(() => lids.identifier(Article, { type: "articles", lid: "nope" })).toThrow(
-      UnknownLidError,
+    expect(lids.identifier(Article, { type: "articles", lid: "nope" })).toEqual(
+      Result.fail(new UnknownLidError({ type: "articles", lid: "nope" })),
     );
-    expect(() => lids.identifier(Article, { type: "articles", lid: "nope" })).toThrow(
-      expect.objectContaining({ lid: "nope" }),
+    expect(new UnknownLidError({ type: "articles", lid: "nope" }).message).toMatch(
+      /^Unknown lid "nope"/,
     );
   });
 
@@ -95,23 +100,27 @@ describe("lidMap", () => {
       },
     });
 
-    expect(linkage).toEqual({
-      author: { data: { type: "people", id: "9" } },
-      comments: {
-        data: [
-          { type: "comments", id: "100" },
-          { type: "comments", id: "5" },
-        ],
-      },
-    });
+    expect(linkage).toEqual(
+      Result.succeed({
+        author: { data: { type: "people", id: "9" } },
+        comments: {
+          data: [
+            { type: "comments", id: "100" },
+            { type: "comments", id: "5" },
+          ],
+        },
+      }),
+    );
   });
 
   it("resolves null linkage and undefined relationships", () => {
     const lids = lidMap();
-    expect(lids.resolveLinkage(Article, { author: { data: null } })).toEqual({
-      author: { data: null },
-    });
-    expect(lids.resolveLinkage(Article, undefined)).toEqual({});
+    expect(lids.resolveLinkage(Article, { author: { data: null } })).toEqual(
+      Result.succeed({
+        author: { data: null },
+      }),
+    );
+    expect(lids.resolveLinkage(Article, undefined)).toEqual(Result.succeed({}));
   });
 
   // A decoded body only carries declared relationships, but the linkage
@@ -126,28 +135,33 @@ describe("lidMap", () => {
         ),
       ),
     )('{"__proto__":{"data":{"type":"people","id":"1"}}}');
-    const resolved = lidMap().resolveLinkage(Article, linkage);
+    const resolved = Result.getOrElse(lidMap().resolveLinkage(Article, linkage), () => ({}));
     expect(Object.getPrototypeOf(resolved)).toBe(Object.prototype);
     expect(Reflect.ownKeys(resolved)).toEqual(["__proto__"]);
     expect(resolved).toEqual(linkage);
   });
 
-  it("throws UnknownLidError for unassigned lids in linkage", () => {
+  it("fails with UnknownLidError for unassigned lids in linkage", () => {
     const lids = lidMap();
-    expect(() =>
+    expect(
       lids.resolveLinkage(Article, {
         comments: { data: [{ type: "comments", lid: "never-created" }] },
       }),
-    ).toThrow(UnknownLidError);
+    ).toEqual(Result.fail(new UnknownLidError({ type: "comments", lid: "never-created" })));
   });
 
   it("works with refs made by Resource.lidRef", () => {
     const lids = lidMap();
     lids.assign("comments", "c1", "100");
-    expect(lids.identifier(Comment, Comment.lidRef("c1"))).toEqual({ type: "comments", id: "100" });
+    expect(lids.identifier(Comment, Comment.lidRef("c1"))).toEqual(
+      Result.succeed({
+        type: "comments",
+        id: "100",
+      }),
+    );
     // a ref whose type disagrees with the type the lid was assigned for does not resolve
-    expect(() => lids.identifier(Article, { type: "articles", lid: "c1" })).toThrow(
-      UnknownLidError,
+    expect(lids.identifier(Article, { type: "articles", lid: "c1" })).toEqual(
+      Result.fail(new UnknownLidError({ type: "articles", lid: "c1" })),
     );
   });
 });

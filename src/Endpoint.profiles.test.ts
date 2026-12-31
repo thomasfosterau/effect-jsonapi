@@ -57,7 +57,8 @@ const send = async (method: string, path: string) => {
     HttpApiBuilder.layer(Api).pipe(
       Layer.provide(ArticlesLive),
       Layer.provide(Middleware.layer),
-      Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+      Layer.provide(Idempotency.layer()),
+      Layer.provide(Idempotency.layerMemory()),
       Layer.provide(layerPlatform),
     ),
   );

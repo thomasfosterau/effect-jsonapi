@@ -29,9 +29,9 @@
  *
  * **This package stores nothing.** It owns the contract — the header, the
  * fingerprint, the replay, the conflict — and the application owns the
- * storage, through the {@link Store} seam, exactly as `Lid.make()` leaves id
- * assignment to the handler. {@link memoryStore} is a reference
- * implementation for tests and single-process development.
+ * storage, through the {@link Store} service, exactly as `Lid.make()` leaves id
+ * assignment to the handler. {@link layerMemory} is an in-memory store for
+ * tests and single-process deployments.
  *
  * ```ts skip-type-checking
  * // Declare the header on the writes that honour it, and the middleware
@@ -42,10 +42,11 @@
  *   Endpoint.update(Article, { idempotency: true })
  * )
  *
- * // Provide the seam.
+ * // Provide the store.
  * const ApiLive = Layer.mergeAll(ArticlesLive).pipe(
  *   Layer.provideMerge(Middleware.layer),
- *   Layer.provideMerge(Idempotency.layer(store))
+ *   Layer.provideMerge(Idempotency.layer()),
+ *   Layer.provide(Idempotency.layerMemory())
  * )
  * ```
  *
@@ -55,6 +56,9 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Record from "effect/Record";
 import * as Array from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
@@ -673,9 +677,12 @@ export type Claim =
   | { readonly _tag: "Completed"; readonly fingerprint: string; readonly response: Recorded };
 
 /**
- * The storage seam. The package holds nothing: whether a key has been seen,
- * and what the original response was, is the application's to store —
- * a table, a cache, a row beside the write's own transaction.
+ * The storage {@link layer} reads and writes. The package holds nothing:
+ * whether a key has been seen, and what the original response was, is the
+ * application's to store — a table, a cache, a row beside the write's own
+ * transaction. Provide it with `Layer.succeed(Idempotency.Store, { … })`, or
+ * `Layer.effect` when it needs services of its own; {@link layerMemory} keeps
+ * the records in memory.
  *
  * The contract, in full:
  *
@@ -697,90 +704,166 @@ export type Claim =
  *     unknown again and a later retry runs as a fresh write.
  *
  * @since 0.15.0
- * @category models
+ * @category services
  */
-export interface Store {
-  /** Atomically claims the key for this attempt, reporting what was there. */
-  readonly claim: (attempt: Attempt) => Effect.Effect<Claim>;
-  /** Records the response this attempt produced. */
-  readonly complete: (attempt: Attempt, response: Recorded) => Effect.Effect<void>;
-  /** Forgets this attempt's claim, so the key may be used again. */
-  readonly release: (attempt: Attempt) => Effect.Effect<void>;
-}
+export class Store extends Context.Service<
+  Store,
+  {
+    /** Atomically claims the key for this attempt, reporting what was there. */
+    readonly claim: (attempt: Attempt) => Effect.Effect<Claim>;
+    /** Records the response this attempt produced. */
+    readonly complete: (attempt: Attempt, response: Recorded) => Effect.Effect<void>;
+    /** Forgets this attempt's claim, so the key may be used again. */
+    readonly release: (attempt: Attempt) => Effect.Effect<void>;
+  }
+>()("effect-jsonapi/Idempotency/Store") {}
 
 /**
- * An in-memory {@link Store}: a reference implementation of the contract, for
- * tests and single-process development. Entries are keyed by `attempt.key`,
- * which {@link layer} has already folded the configured {@link Scope} into —
- * so this store is per-principal by default, exactly like any other.
+ * The options of {@link makeMemory} and {@link layerMemory}.
  *
- * Not for production — it is per-process (two servers do not share it) and
- * never evicts, so it has no retention policy to publish.
+ * @since 0.38.0
+ * @category models
+ */
+export interface MemoryOptions {
+  /**
+   * How long a recorded response is replayed for, counted from when it was
+   * recorded. After it, the key is unknown again. Defaults to 24 hours.
+   */
+  readonly retention?: Duration.Input;
+}
+
+// A key's record. An attempt still running has no expiry: it ends by completing
+// or releasing, and a process that dies takes the whole store with it.
+type Entry =
+  | { readonly _tag: "InProgress"; readonly fingerprint: string }
+  | {
+      readonly _tag: "Completed";
+      readonly fingerprint: string;
+      readonly response: Recorded;
+      readonly expiresAt: number;
+    };
+
+/**
+ * Makes an in-memory {@link Store}, for a test that inspects it or an
+ * application that wraps it; {@link layerMemory} provides one.
+ *
+ * Entries are keyed by `attempt.key`, which {@link layer} has already folded
+ * the configured {@link Scope} into, so records are per-principal by default.
+ * A recorded response expires after `retention`, and expired records are
+ * dropped as new keys arrive.
+ *
+ * It is per-process: two servers do not share it, and a restart forgets it.
  *
  * @example
  * ```ts
+ * import { strictEqual } from "node:assert"
  * import { Effect } from "effect"
+ * import { HttpServerRequest } from "effect/http"
  * import { Idempotency } from "@thomasfosterau/effect-jsonapi"
  *
  * const program = Effect.gen(function* () {
- *   const store = Idempotency.memoryStore()
+ *   const store = yield* Idempotency.makeMemory({ retention: "1 hour" })
  *   const attempt = {
  *     key: "k1",
  *     fingerprint: "abc",
- *     request: undefined as never // the store scopes by key alone
+ *     request: HttpServerRequest.fromWeb(new Request("http://localhost/articles"))
  *   }
  *
- *   const first = yield* store.claim(attempt) // { _tag: "Claimed" }
+ *   strictEqual((yield* store.claim(attempt))._tag, "Claimed")
  *   yield* store.complete(attempt, { status: 201, headers: {}, body: "{}" })
- *   const second = yield* store.claim(attempt) // { _tag: "Completed", … }
- *   return [first._tag, second._tag] as const
+ *   strictEqual((yield* store.claim(attempt))._tag, "Completed")
  * })
  *
- * Effect.runPromise(program)
+ * Effect.runSync(program)
  * ```
  *
- * @since 0.15.0
+ * @since 0.38.0
  * @category constructors
  */
-export const memoryStore = (): Store => {
-  type Entry =
-    | { readonly state: "in-progress"; readonly fingerprint: string }
-    | { readonly state: "completed"; readonly fingerprint: string; readonly response: Recorded };
-  const entries = MutableHashMap.empty<string, Entry>();
+export const makeMemory = (options?: MemoryOptions): Effect.Effect<Store["Service"]> =>
+  Effect.sync(() => {
+    const retention = Duration.toMillis(options?.retention ?? Duration.hours(24));
+    const entries = MutableHashMap.empty<string, Entry>();
+    let sweepAt = 0;
 
-  return {
-    claim: (attempt) =>
-      Effect.sync(() => {
-        const entry = Option.getOrUndefined(MutableHashMap.get(entries, attempt.key));
-        if (entry === undefined) {
+    const isExpired = (entry: Entry, now: number): boolean =>
+      Predicate.isTagged(entry, "Completed") && entry.expiresAt <= now;
+
+    // One pass over the map per retention period, so a key nobody retries is
+    // still dropped, without scanning on every request.
+    const sweep = (now: number): void => {
+      if (now < sweepAt) return;
+      sweepAt = now + retention;
+      Array.forEach(Array.fromIterable(entries), ([key, entry]) => {
+        if (isExpired(entry, now)) MutableHashMap.remove(entries, key);
+      });
+    };
+
+    return {
+      // The read and the write are one synchronous step, so of any concurrent
+      // attempts exactly one claims the key.
+      claim: (attempt) =>
+        Effect.map(Clock.currentTimeMillis, (now): Claim => {
+          sweep(now);
+          return Option.match(
+            Option.filter(
+              MutableHashMap.get(entries, attempt.key),
+              (entry) => !isExpired(entry, now),
+            ),
+            {
+              onNone: (): Claim => {
+                MutableHashMap.set(entries, attempt.key, {
+                  _tag: "InProgress",
+                  fingerprint: attempt.fingerprint,
+                });
+                return { _tag: "Claimed" };
+              },
+              onSome: (entry): Claim =>
+                Predicate.isTagged(entry, "InProgress")
+                  ? entry
+                  : {
+                      _tag: "Completed",
+                      fingerprint: entry.fingerprint,
+                      response: entry.response,
+                    },
+            },
+          );
+        }),
+      complete: (attempt, response) =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
           MutableHashMap.set(entries, attempt.key, {
-            state: "in-progress",
+            _tag: "Completed",
             fingerprint: attempt.fingerprint,
+            response,
+            expiresAt: now + retention,
           });
-          return { _tag: "Claimed" } as const;
-        }
-        return entry.state === "in-progress"
-          ? ({ _tag: "InProgress", fingerprint: entry.fingerprint } as const)
-          : ({
-              _tag: "Completed",
-              fingerprint: entry.fingerprint,
-              response: entry.response,
-            } as const);
-      }),
-    complete: (attempt, response) =>
-      Effect.sync(() => {
-        MutableHashMap.set(entries, attempt.key, {
-          state: "completed",
-          fingerprint: attempt.fingerprint,
-          response,
-        });
-      }),
-    release: (attempt) =>
-      Effect.sync(() => {
-        MutableHashMap.remove(entries, attempt.key);
-      }),
-  };
-};
+        }),
+      release: (attempt) =>
+        Effect.sync(() => {
+          MutableHashMap.remove(entries, attempt.key);
+        }),
+    };
+  });
+
+/**
+ * An in-memory {@link Store}, from {@link makeMemory}: for tests and
+ * single-process deployments whose clients retry within `retention`.
+ *
+ * @example
+ * ```ts
+ * import { Layer } from "effect"
+ * import { Idempotency } from "@thomasfosterau/effect-jsonapi"
+ *
+ * const IdempotencyLive = Idempotency.layer().pipe(
+ *   Layer.provide(Idempotency.layerMemory({ retention: "2 days" }))
+ * )
+ * ```
+ *
+ * @since 0.38.0
+ * @category layers
+ */
+export const layerMemory = (options?: MemoryOptions): Layer.Layer<Store> =>
+  Layer.effect(Store, makeMemory(options));
 
 // ---------------------------------------------------------------------------
 // Scoping
@@ -868,8 +951,8 @@ const recordableHeaders = (headers: Record<string, string>): Record<string, stri
  * directly.
  *
  * Because it is a service, an `HttpApi` containing an idempotent endpoint does
- * not type-check until {@link layer} is provided — the store cannot be
- * forgotten.
+ * not type-check until {@link layer} and its {@link Store} are provided — the
+ * store cannot be forgotten.
  *
  * @since 0.15.0
  * @category services
@@ -902,7 +985,7 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
 };
 
 /**
- * The live {@link Middleware}, over a {@link Store} the application supplies.
+ * The live {@link Middleware}, over the {@link Store} the application provides.
  *
  * What it does, per request:
  *
@@ -960,24 +1043,27 @@ const replay = (recorded: Recorded): HttpServerResponse.HttpServerResponse => {
  *
  * const ApiLive = Layer.mergeAll(ArticlesLive).pipe(
  *   Layer.provideMerge(Middleware.layer),
- *   Layer.provideMerge(Idempotency.layer(Idempotency.memoryStore()))
+ *   Layer.provideMerge(Idempotency.layer()),
+ *   Layer.provide(Idempotency.layerMemory())
  * )
  * ```
  *
  * @since 0.15.0
  * @category layers
  */
-export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middleware> =>
+export const layer = (options?: LayerOptions): Layer.Layer<Middleware, never, Store> =>
   Layer.effect(
     Middleware,
-    Effect.map(Digest.Digest, (digest): typeof Middleware.Service => {
+    Effect.gen(function* () {
+      const digest = yield* Digest.Digest;
+      const store = yield* Store;
       const scopeFn: Option.Option<
         (request: ServerRequest.HttpServerRequest) => Effect.Effect<string>
       > =
         options?.scope === "global"
           ? Option.none()
           : Option.some(options?.scope ?? defaultScope(digest));
-      return Effect.fnUntraced(function* (httpEffect) {
+      const middleware: typeof Middleware.Service = Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
         if (raw === undefined || isSafe(request.method)) return yield* httpEffect;
@@ -1032,5 +1118,6 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
           Effect.onError(() => store.release(attempt)),
         );
       });
+      return middleware;
     }),
   ).pipe(Layer.provide(Digest.layerWebCrypto));

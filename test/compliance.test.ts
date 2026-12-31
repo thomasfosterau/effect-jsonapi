@@ -202,7 +202,8 @@ const appLive = (
   HttpApiBuilder.layer(Api).pipe(
     Layer.provide(Layer.mergeAll(ArticlesLive, PeopleLive, OperationsLive)),
     Layer.provide(middleware),
-    Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+    Layer.provide(Idempotency.layer()),
+    Layer.provide(Idempotency.layerMemory()),
     Layer.provide(Registry.layerPlatform),
   );
 

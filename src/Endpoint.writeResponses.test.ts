@@ -98,7 +98,8 @@ const request = async (url: string, init: RequestInit = {}) => {
   const appLayer = HttpApiBuilder.layer(Api).pipe(
     Layer.provide([ArticlesLive, OperationsLive]),
     Layer.provide(Middleware.layerWith({ extensions: [Atomic.EXTENSION_URI] })),
-    Layer.provide(Idempotency.layer(Idempotency.memoryStore())),
+    Layer.provide(Idempotency.layer()),
+    Layer.provide(Idempotency.layerMemory()),
     Layer.provide(layerPlatform),
   );
   const { dispose, handler } = HttpRouter.toWebHandler(appLayer);
