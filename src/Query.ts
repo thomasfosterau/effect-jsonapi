@@ -47,13 +47,13 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type * as SchemaAST from "effect/SchemaAST";
 import type * as Types from "effect/Types";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -547,7 +547,7 @@ export const bracketKeys = <
       BRACKETED in schema ? schema[BRACKETED] : { struct: schema, mapping: {} };
     const struct = state.struct;
     const mapping = { ...state.mapping };
-    Arr.forEach(keys, (key) => {
+    Array.forEach(keys, (key) => {
       mapping[key] = `${prefix}[${key}]`;
     });
     const wire = struct.pipe(Schema.encodeKeys(mapping));
@@ -647,7 +647,7 @@ export function bracketPageKeys(schema: Schema.Struct<Schema.Struct.Fields>): Sc
 // Normalises "one resource or several" to an array (heterogeneous endpoints
 // pass several).
 const toResources = <Res extends Any>(resource: Res | ReadonlyArray<Res>): ReadonlyArray<Res> =>
-  Arr.ensure(resource);
+  Array.ensure(resource);
 
 /**
  * Constrains the `include` paths an endpoint advertises.
@@ -864,7 +864,7 @@ export const IncludeList: Schema.decodeTo<
     Schema.Array(Schema.String),
     SchemaTransformation.transform<ReadonlyArray<string>, string | ReadonlyArray<string>>({
       decode: (value) =>
-        (P.isString(value) ? [value] : value).flatMap((occurrence) =>
+        (Predicate.isString(value) ? [value] : value).flatMap((occurrence) =>
           occurrence.split(",").filter((path) => path !== ""),
         ),
       encode: (value) => value,
@@ -1413,8 +1413,8 @@ const isFilterNode = Schema.is(AstSchema);
 // One issue per offending key, or a `Composite` of them when several keys fail.
 const filterIssues = (
   ast: SchemaAST.AST,
-  input: R.ReadonlyRecord<string, unknown>,
-  issues: Arr.NonEmptyReadonlyArray<SchemaIssue.Issue>,
+  input: Record.ReadonlyRecord<string, unknown>,
+  issues: Array.NonEmptyReadonlyArray<SchemaIssue.Issue>,
   options: SchemaAST.ParseOptions,
 ): SchemaIssue.Issue =>
   issues.length === 1 ? issues[0] : new SchemaIssue.Composite(ast, issues, input, options);
@@ -1437,7 +1437,7 @@ const wireNamer = (resources: ReadonlyArray<Any>): ((key: string) => string) =>
 // A filter declaration keyed by its fields' wire names, which the grammar
 // reads and writes; the tree it decodes is renamed back to the keys.
 const wireFields = (fields: FieldCodecs, toWire: (key: string) => string): FieldCodecs =>
-  R.mapKeys(fields, toWire);
+  Record.mapKeys(fields, toWire);
 
 // A dialect's rejection as the schema issue the error middleware reads: a
 // pointer at the offending key, or the whole family when it names none.
@@ -1459,7 +1459,7 @@ const decodeFilterRecord = (
 ): Effect.Effect<Node, SchemaIssue.Issue> => {
   const decoded = dialect.decode(input, dialectContext(fields));
   if (Result.isFailure(decoded))
-    return Effect.fail(filterIssues(ast, input, Arr.map(decoded.failure, dialectIssue), options));
+    return Effect.fail(filterIssues(ast, input, Array.map(decoded.failure, dialectIssue), options));
   return Effect.fromResult(
     Result.try({
       try: () =>
@@ -1500,7 +1500,8 @@ const encodeFilterNode = (
     }),
   );
 
-const messageOf = (cause: unknown): string => (P.isError(cause) ? cause.message : String(cause));
+const messageOf = (cause: unknown): string =>
+  Predicate.isError(cause) ? cause.message : String(cause);
 
 /**
  * Creates the `filter` codec for one resource: the filter grammar
@@ -1992,7 +1993,7 @@ const fieldsetTargetsOf = (
   const targets = fieldsetResources(resources, includable, include);
   if (fields === true) return targets;
   const unknown = fields.filter((type) => !targets.some((target) => target.type === type));
-  if (Arr.isReadonlyArrayNonEmpty(unknown)) {
+  if (Array.isReadonlyArrayNonEmpty(unknown)) {
     throw declarationError(
       `Query.schema: \`fields\` names ${unknown.map((type) => `"${type}"`).join(", ")}, ` +
         `which the endpoint's response cannot carry; it can carry ${targets.map((target) => `"${target.type}"`).join(", ")}`,
@@ -2003,7 +2004,7 @@ const fieldsetTargetsOf = (
 
 // The `withCount` option's parameter name and the relationships it admits.
 const countsOf = (resources: ReadonlyArray<Any>, option: WithCountOption<Any>) => {
-  const { relationships, parameter = "withCount" }: ErasedWithCount = P.isBoolean(option)
+  const { relationships, parameter = "withCount" }: ErasedWithCount = Predicate.isBoolean(option)
     ? {}
     : isNameList(option)
       ? { relationships: option }
@@ -2014,9 +2015,9 @@ const countsOf = (resources: ReadonlyArray<Any>, option: WithCountOption<Any>) =
         "parameter needs a character other than a-z, and no bracket",
     );
   }
-  const countable = Arr.dedupe(Arr.flatMap(resources, (resource) => countableKeys(resource)));
-  const unknown = Arr.filter(relationships ?? [], (name) => !countable.includes(name));
-  if (Arr.isReadonlyArrayNonEmpty(unknown)) {
+  const countable = Array.dedupe(Array.flatMap(resources, (resource) => countableKeys(resource)));
+  const unknown = Array.filter(relationships ?? [], (name) => !countable.includes(name));
+  if (Array.isReadonlyArrayNonEmpty(unknown)) {
     throw declarationError(
       `Query.schema: \`withCount\` names ${unknown.map((name) => `"${name}"`).join(", ")}, ` +
         "which is not a relationship declared `countable`",
@@ -2056,7 +2057,7 @@ interface ErasedWithCount {
 
 const isNameList = (
   option: ReadonlyArray<string> | ErasedWithCount,
-): option is ReadonlyArray<string> => Arr.isArray(option);
+): option is ReadonlyArray<string> => Array.isArray(option);
 
 // Declares each implementation-specific parameter on both sides: decoded
 // through its own schema, carried as a string on the wire.
@@ -2065,8 +2066,8 @@ const addParameters = (
   nestedFields: Record<string, Schema.Top>,
   flatFields: Record<string, Schema.Top>,
 ): void =>
-  Arr.forEach(R.toEntries(parameters), ([key, field]) => {
-    if (/[[\]]/.test(key) || isFamily(key) || R.has(nestedFields, key)) {
+  Array.forEach(Record.toEntries(parameters), ([key, field]) => {
+    if (/[[\]]/.test(key) || isFamily(key) || Record.has(nestedFields, key)) {
       throw declarationError(
         `Query.schema: implementation-specific parameter "${key}" must be a bare name ` +
           "that is not one of the specification's families (include, fields, sort, page, filter)",
@@ -2132,7 +2133,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
   const include = options.include;
   // The include paths the endpoint legalises; none while `include` is off.
   let includable: ReadonlyArray<string> = [];
-  const includeOptions = P.isBoolean(include) ? undefined : include;
+  const includeOptions = Predicate.isBoolean(include) ? undefined : include;
   if (include === true || includeOptions !== undefined) {
     includable = includePathsFor(resources, includeOptions);
     // The paths are computed once: `Include` takes them as an allow-list,
@@ -2144,7 +2145,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
   }
 
   const fieldsetTargets = fieldsetTargetsOf(resources, includable, options.fields, include);
-  if (Arr.isReadonlyArrayNonEmpty(fieldsetTargets)) {
+  if (Array.isReadonlyArrayNonEmpty(fieldsetTargets)) {
     // The resources, then every type their response can carry in `included`:
     // the runtime mirror of `FieldsetResources`, which the default document
     // of an endpoint declaring `fields` makes partial over — or those
@@ -2152,16 +2153,20 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
     // sharing a wire type share its `fields[TYPE]`, whose vocabulary is the
     // union of their fields — attributes and relationships — as
     // `NestedFields` types it.
-    const fieldsetFields = R.map(
-      Arr.groupBy(fieldsetTargets, (target) => target.type),
+    const fieldsetFields = Record.map(
+      Array.groupBy(fieldsetTargets, (target) => target.type),
       (targets, type) =>
         Schema.optionalKey(
-          fieldsetOf(type, Arr.dedupe(targets.flatMap((t) => fieldKeys(t))), wireNamer(targets)),
+          fieldsetOf(
+            type,
+            Array.dedupe(targets.flatMap((target) => fieldKeys(target))),
+            wireNamer(targets),
+          ),
         ),
     );
     Object.assign(
       flatFields,
-      R.mapEntries(fieldsetFields, (_, type) => [
+      Record.mapEntries(fieldsetFields, (_, type) => [
         `fields[${type}]`,
         Schema.optionalKey(Repeatable),
       ]),
@@ -2171,10 +2176,12 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
 
   if (
     options.sort === true ||
-    (Array.isArray(options.sort) && Arr.isReadonlyArrayNonEmpty(options.sort))
+    (globalThis.Array.isArray(options.sort) && Array.isReadonlyArrayNonEmpty(options.sort))
   ) {
     const sortable: ReadonlyArray<string> =
-      options.sort === true ? Arr.dedupe(resources.flatMap((r) => attributeKeys(r))) : options.sort;
+      options.sort === true
+        ? Array.dedupe(resources.flatMap((value) => attributeKeys(value)))
+        : options.sort;
     nestedFields.sort = Schema.optionalKey(repeatable(SortCodec(sortable, wireNamer(resources))));
     flatFields.sort = Schema.optionalKey(Repeatable);
   }
@@ -2182,7 +2189,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
   const pageFields = Option.map(Option.fromUndefinedOr(options.page), fieldsOf);
   if (Option.isSome(pageFields)) {
     nestedFields.page = Schema.optionalKey(Schema.Struct(pageFields.value));
-    Arr.forEach(R.keys(pageFields.value), (key) => {
+    Array.forEach(Record.keys(pageFields.value), (key) => {
       flatFields[`page[${key}]`] = Schema.optionalKey(Schema.String);
     });
   }
@@ -2211,13 +2218,13 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
       AstSchema.annotate(
         vocabularyAnnotation({
           family: "filter",
-          values: R.keys<string, FieldCodec>(declared),
+          values: Record.keys<string, FieldCodec>(declared),
           // The grammar spells an operator in the parameter's name; a dialect
           // spells it its own way.
           ...definedMember(
             "operators",
             filterDialect === bracket
-              ? R.map(declared, ({ operators }: FieldCodec) => operators)
+              ? Record.map(declared, ({ operators }: FieldCodec) => operators)
               : undefined,
           ),
         }),
@@ -2226,9 +2233,9 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
     // The bare `filter` key is malformed under the grammar; declared here so
     // it reaches the grammar's rejection rather than being dropped.
     flatFields.filter = Schema.optionalKey(FilterWireValue);
-  } else if (P.isObjectOrArray(options.filter)) {
+  } else if (Predicate.isObjectOrArray(options.filter)) {
     nestedFields.filter = Schema.optionalKey(Schema.Struct(options.filter));
-    Arr.forEach(R.keys(options.filter), (key) => {
+    Array.forEach(Record.keys(options.filter), (key) => {
       flatFields[`filter[${key}]`] = Schema.optionalKey(Schema.String);
     });
   }
@@ -2236,7 +2243,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
   addCounts(options, resources, nestedFields, flatFields);
   addParameters(options, nestedFields, flatFields);
 
-  type Values = R.ReadonlyRecord<string, unknown>;
+  type Values = Record.ReadonlyRecord<string, unknown>;
   const flatStruct = Schema.Struct(flatFields);
   const flat: Schema.Codec<Values, Values, unknown, unknown> = Option.isNone(filterFields)
     ? flatStruct
@@ -2250,7 +2257,7 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
   // only the declared keys makes the empty case drop them too; with
   // fields it is a no-op, the struct having dropped the rest already.
   const declaredOnly = (values: Values): Values =>
-    R.filter(values, (_, key) => R.has(flatFields, key));
+    Record.filter(values, (_, key) => Record.has(flatFields, key));
   const result = flat.pipe(
     Schema.decodeTo(
       nested,
@@ -2267,14 +2274,14 @@ export function schema(resource: Any | ReadonlyArray<Any>, options: Options<Any>
             decode: (flatValues, parseOptions) => {
               // The flat struct has already decoded every `filter[...]` key
               // (and the bare `filter`) as a `FilterWireValue`.
-              const filterKeys = R.filter(
+              const filterKeys = Record.filter(
                 flatValues,
                 (value, key): value is FilterWireValue =>
                   isFilterKey(key) && isFilterWireValue(value),
               );
-              const others = R.filter(flatValues, (_, key) => !isFilterKey(key));
+              const others = Record.filter(flatValues, (_, key) => !isFilterKey(key));
               const nestedValues = nest(others);
-              if (R.isEmptyRecord(filterKeys)) return Effect.succeed(nestedValues);
+              if (Record.isEmptyRecord(filterKeys)) return Effect.succeed(nestedValues);
               return Effect.map(
                 decodeFilterRecord(
                   fields,
@@ -2406,7 +2413,7 @@ export type Pair = CanonicalPair;
  */
 export interface FlatQuerySchema extends Schema.Codec<
   unknown,
-  R.ReadonlyRecord<string, unknown>,
+  Record.ReadonlyRecord<string, unknown>,
   unknown
 > {}
 

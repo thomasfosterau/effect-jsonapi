@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { describe, expect, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -47,6 +47,7 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
     .handle("list", ({ query }) =>
       Effect.gen(function* () {
         const page = yield* byOffset.resolve(query);
+
         const items = Option.match(page.limit, {
           onNone: () => ids.slice(page.offset),
           onSome: (limit) => ids.slice(page.offset, page.offset + limit),
@@ -64,14 +65,15 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
     .handle("feed", ({ query }) =>
       Effect.gen(function* () {
         const page = yield* byCursor.resolve(query);
+
         const start = Option.match(page.after, {
           onNone: () => 0,
           onSome: (after) => ids.indexOf(after) + 1,
         });
         const items = ids.slice(start, start + page.size);
         const served = {
-          first: Arr.head(items),
-          last: Arr.last(items),
+          first: Array.head(items),
+          last: Array.last(items),
           hasPrev: Option.some(start > 0),
           hasNext: Option.some(start + items.length < ids.length),
           total: ids.length,

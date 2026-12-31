@@ -8,13 +8,13 @@
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
 import * as Assemble from "./Assemble.js";
@@ -117,10 +117,10 @@ const registry = (known: ReadonlyArray<Fixture>) => {
     (ids) =>
       Effect.sync(() => {
         calls.push({ type, ids });
-        return known.filter((r) => r.type === type && ids.includes(r.id));
+        return known.filter((fixture) => fixture.type === type && ids.includes(fixture.id));
       });
-  const targets = R.fromEntries(
-    Arr.dedupe(known.map((r) => r.type)).map((type) => [type, target(type)]),
+  const targets = Record.fromEntries(
+    Array.dedupe(known.map((fixture) => fixture.type)).map((type) => [type, target(type)]),
   ) satisfies Handlers.IncludeTargets;
   return { calls, targets };
 };
@@ -141,7 +141,7 @@ const parseResource = Schema.decodeUnknownSync(
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const ids = (resources?: ReadonlyArray<Assemble.ResourceLike>) =>
-  resources?.map((r) => `${r.type}:${r.id}`);
+  resources?.map((resource) => `${resource.type}:${resource.id}`);
 
 describe("Assemble.resource", () => {
   it.effect("wraps a resource in a JSON:API document with the jsonapi member and a self link", () =>
@@ -158,7 +158,7 @@ describe("Assemble.resource", () => {
   it.effect("coerces URL `links.self` and relationship `links.related` to wire strings", () =>
     Effect.gen(function* () {
       const document = yield* Assemble.resource(person("p1"));
-      expect(P.isString(document.data.links?.self)).toBe(true);
+      expect(Predicate.isString(document.data.links?.self)).toBe(true);
       const rels = document.data.relationships;
       expect(rels).toHaveProperty(
         ["birthPlace", "links", "related"],
@@ -232,9 +232,9 @@ describe("Assemble.resource", () => {
   it.effect("applies sparse fieldset projection to attributes, by type", () =>
     Effect.gen(function* () {
       const projected = yield* Assemble.resource(person("p1"), { fields: { people: ["name"] } });
-      expect(R.keys(projected.data.attributes)).toEqual(["name"]);
+      expect(Record.keys(projected.data.attributes)).toEqual(["name"]);
       const untouched = yield* Assemble.resource(person("p1"), { fields: { places: ["name"] } });
-      expect(R.keys(untouched.data.attributes).length).toBeGreaterThan(1);
+      expect(Record.keys(untouched.data.attributes).length).toBeGreaterThan(1);
     }),
   );
 
@@ -299,7 +299,7 @@ describe("Assemble.resource", () => {
         targets,
       });
       expect(calls).toEqual([{ type: "candidates", ids: ["c-1", "c-2"] }]);
-      expect(document.included?.map((r) => r.id)).toEqual(["c-1", "c-2"]);
+      expect(document.included?.map((wireResource) => wireResource.id)).toEqual(["c-1", "c-2"]);
     }),
   );
 
@@ -523,7 +523,7 @@ describe("Assemble.collection", () => {
         { totalCount: 3, offset: 0, limit: 10, baseUrl },
         { viewer: ADMIN, capabilities: familyCapabilities },
       );
-      Arr.forEach(document.data, (resource) => {
+      Array.forEach(document.data, (resource) => {
         expect(resource.meta).toEqual({ canEdit: true, canDelete: true });
       });
     }),
@@ -638,7 +638,7 @@ describe("Assemble.collection", () => {
       );
       // Three people share one birthplace: one loader call, one id, one member.
       expect(calls).toEqual([{ type: "places", ids: ["place-1"] }]);
-      expect(document.included?.map((r) => r.id)).toEqual(["place-1"]);
+      expect(document.included?.map((wireResource) => wireResource.id)).toEqual(["place-1"]);
       expect(document.included?.[0]?.meta).toEqual({ canEdit: false, canDelete: false });
     }),
   );
@@ -660,7 +660,7 @@ describe("Assemble.collection", () => {
         },
       );
       expect(document.data.map((resource) => resource.meta)).toEqual(page.map(() => stamped));
-      expect(document.included?.map((r) => r.id)).toEqual(["place-1"]);
+      expect(document.included?.map((wireResource) => wireResource.id)).toEqual(["place-1"]);
       expect(document.included?.[0]).not.toHaveProperty("meta");
     }),
   );
@@ -1309,7 +1309,7 @@ describe("helpers", () => {
     const linked = Assemble.toWireSafeResource({
       type: "things",
       id: "2",
-      attributes: R.fromEntries([["__proto__", { at: new URL("https://example.test/a") }]]),
+      attributes: Record.fromEntries([["__proto__", { at: new URL("https://example.test/a") }]]),
     });
     expect(toJson(linked.attributes)).toBe('{"__proto__":{"at":"https://example.test/a"}}');
   });
@@ -1346,11 +1346,11 @@ describe("helpers", () => {
       const coerced = Assemble.toWireSafeResource({
         type: "things",
         id: "1",
-        attributes: R.fromEntries([
+        attributes: Record.fromEntries([
           [key, { at: new URL("https://example.test/a") }],
           ["title", "T"],
         ]),
-        meta: R.fromEntries([[key, 1]]),
+        meta: Record.fromEntries([[key, 1]]),
       });
       const { attributes, meta } = coerced;
       expect(Object.getPrototypeOf(attributes)).toBe(Object.prototype);

@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import * as Filter from "./Filter.js";
@@ -52,7 +52,7 @@ describe("filter profile §6.1 — the evaluation model", () => {
   it("F-EVAL-4 / F-EVAL-5: an absent member and a null member are one and the same NULL", () => {
     const absent: Row = {};
     const explicit: Row = { status: NULL };
-    Arr.forEach<Filter.Node>(
+    Array.forEach<Filter.Node>(
       [
         Filter.eq("status", "open"),
         Filter.ne("status", "open"),
@@ -109,8 +109,8 @@ describe("filter profile §6.2 — comparison domains", () => {
       "2026-01-01T00:00:00.000Z",
       "2026-01-01T00:00:00.001Z",
     ];
-    Arr.forEach(instants, (left) => {
-      Arr.forEach(instants, (right) => {
+    Array.forEach(instants, (left) => {
+      Array.forEach(instants, (right) => {
         const chronological =
           DateTime.toEpochMillis(DateTime.makeUnsafe(left)) <
           DateTime.toEpochMillis(DateTime.makeUnsafe(right));
@@ -157,7 +157,7 @@ describe("filter profile §6.3.1 — the comparison truth table", () => {
     value: 2,
   });
 
-  Arr.forEach(["eq", "ne", "lt", "lte", "gt", "gte"] as const, (op) => {
+  Array.forEach(["eq", "ne", "lt", "lte", "gt", "gte"] as const, (op) => {
     it(`F-CMP-1 / F-CMP-2: ${op}`, () => {
       // F-CMP-1: NULL on the left is UNKNOWN, for every comparison
       expect(evaluate(node(op), { age: NULL })).toBe("UNKNOWN");
@@ -173,7 +173,7 @@ describe("filter profile §6.3.1 — the comparison truth table", () => {
     expect(matches(Filter.eq("status", "done"), row)).toBe(false);
     expect(matches(Filter.ne("status", "done"), row)).toBe(false);
     // and they do partition everywhere else
-    Arr.forEach(["done", "open"], (status) => {
+    Array.forEach(["done", "open"], (status) => {
       expect(matches(Filter.eq("status", "done"), { status })).not.toBe(
         matches(Filter.ne("status", "done"), { status }),
       );
@@ -192,14 +192,14 @@ describe("filter profile §6.3.2 — membership", () => {
       { row: { title: "a" }, in: "TRUE", nin: "FALSE" },
       { row: { title: "z" }, in: "FALSE", nin: "TRUE" },
     ] as const;
-    Arr.forEach(table, ({ row, in: inTruth, nin }) => {
+    Array.forEach(table, ({ row, in: inTruth, nin }) => {
       expect(evaluate(isIn, row)).toBe(inTruth);
       expect(evaluate(notIn, row)).toBe(nin);
     });
   });
 
   it("F-IN-3: SQL's NOT IN and the negation of IN coincide, because a list never holds NULL", () => {
-    Arr.forEach<Row>([{ title: NULL }, { title: "a" }, { title: "z" }], (row) => {
+    Array.forEach<Row>([{ title: NULL }, { title: "a" }, { title: "z" }], (row) => {
       expect(evaluate(notIn, row)).toBe(evaluate(Filter.not(isIn), row));
     });
   });
@@ -211,7 +211,7 @@ describe("filter profile §6.3.2 — membership", () => {
       { title: "z" },
       { title: NULL },
     ];
-    Arr.forEach(rows, (row) => {
+    Array.forEach(rows, (row) => {
       expect(evaluate(Filter.isIn("title", ["b", "a", "b"]), row)).toBe(evaluate(isIn, row));
     });
   });
@@ -223,38 +223,38 @@ describe("filter profile §6.3.3 — the connectives", () => {
   const row: Row = { age: NULL, flag: true };
 
   it("F-LOGIC-1: the fixtures realise each truth value", () => {
-    Arr.forEach(values, (value) => {
+    Array.forEach(values, (value) => {
       expect(evaluate(leaf(value), row)).toBe(value);
     });
   });
 
   it("F-LOGIC-1: And and Or fold the Kleene tables", () => {
-    Arr.forEach(values, (a) => {
-      Arr.forEach(values, (b) => {
-        expect(evaluate(Filter.and(leaf(a), leaf(b)), row)).toBe(AND[a][b]);
-        expect(evaluate(Filter.or(leaf(a), leaf(b)), row)).toBe(OR[a][b]);
-        expect(evaluate(Filter.not(leaf(a)), row)).toBe(NOT[a]);
+    Array.forEach(values, (value) => {
+      Array.forEach(values, (other) => {
+        expect(evaluate(Filter.and(leaf(value), leaf(other)), row)).toBe(AND[value][other]);
+        expect(evaluate(Filter.or(leaf(value), leaf(other)), row)).toBe(OR[value][other]);
+        expect(evaluate(Filter.not(leaf(value)), row)).toBe(NOT[value]);
       });
     });
   });
 
   it("F-AND-1: the folds are commutative, associative and idempotent, so §3.2's sorting is safe", () => {
-    Arr.forEach(values, (a) => {
-      Arr.forEach(values, (b) => {
-        expect(AND[a][b]).toBe(AND[b][a]);
-        expect(OR[a][b]).toBe(OR[b][a]);
-        expect(AND[a][a]).toBe(a);
-        expect(OR[a][a]).toBe(a);
-        Arr.forEach(values, (c) => {
-          expect(AND[AND[a][b]][c]).toBe(AND[a][AND[b][c]]);
-          expect(OR[OR[a][b]][c]).toBe(OR[a][OR[b][c]]);
+    Array.forEach(values, (value) => {
+      Array.forEach(values, (other) => {
+        expect(AND[value][other]).toBe(AND[other][value]);
+        expect(OR[value][other]).toBe(OR[other][value]);
+        expect(AND[value][value]).toBe(value);
+        expect(OR[value][value]).toBe(value);
+        Array.forEach(values, (current) => {
+          expect(AND[AND[value][other]][current]).toBe(AND[value][AND[other][current]]);
+          expect(OR[OR[value][other]][current]).toBe(OR[value][OR[other][current]]);
         });
       });
     });
   });
 
   it("F-AND-2: And([]) matches everything and Or([]) matches nothing", () => {
-    Arr.forEach<Row>([{ status: "open" }, { status: NULL }, {}], (candidate) => {
+    Array.forEach<Row>([{ status: "open" }, { status: NULL }, {}], (candidate) => {
       expect(matches({ _tag: "And", members: [] }, candidate)).toBe(true);
       expect(matches({ _tag: "Or", members: [] }, candidate)).toBe(false);
     });
@@ -263,10 +263,10 @@ describe("filter profile §6.3.3 — the connectives", () => {
 
 describe("filter profile §6.3.4 — isnull", () => {
   it("F-ISNULL-1 / F-ISNULL-2: total, never UNKNOWN", () => {
-    Arr.forEach<Row>(
+    Array.forEach<Row>(
       [{ deletedAt: NULL }, { deletedAt: "2026-01-01T00:00:00.000Z" }, {}],
       (row) => {
-        Arr.forEach([false, true], (negated) => {
+        Array.forEach([false, true], (negated) => {
           expect(evaluate(Filter.isNull("deletedAt", negated), row)).not.toBe("UNKNOWN");
         });
       },
@@ -276,7 +276,7 @@ describe("filter profile §6.3.4 — isnull", () => {
   });
 
   it("F-ISNULL-3: negated isnull is exactly Not(isnull)", () => {
-    Arr.forEach<Row>([{ deletedAt: NULL }, { deletedAt: "x" }, {}], (row) => {
+    Array.forEach<Row>([{ deletedAt: NULL }, { deletedAt: "x" }, {}], (row) => {
       expect(evaluate(Filter.isNull("deletedAt", true), row)).toBe(
         evaluate(Filter.not(Filter.isNull("deletedAt")), row),
       );
@@ -297,33 +297,33 @@ describe("filter profile §6.5 — the consequences", () => {
     { title: NULL, age: NULL },
     {},
   ];
-  const a: Filter.Node = Filter.eq("title", "a");
-  const b: Filter.Node = Filter.gt("age", 5);
+  const firstNode: Filter.Node = Filter.eq("title", "a");
+  const secondNode: Filter.Node = Filter.gt("age", 5);
 
   it("F-CONS-1: excluded middle fails — Or(x, Not(x)) misses the NULLs", () => {
-    const everything: Filter.Node = Filter.or(a, Filter.not(a));
+    const everything: Filter.Node = Filter.or(firstNode, Filter.not(firstNode));
     expect(rows.map((row) => matches(everything, row))).toEqual([true, true, false, false]);
     // the complement of a filter names the NULLs explicitly
-    const complement: Filter.Node = Filter.or(Filter.not(a), Filter.isNull("title"));
-    Arr.forEach(rows, (row) => {
-      expect(matches(a, row) || matches(complement, row)).toBe(true);
+    const complement: Filter.Node = Filter.or(Filter.not(firstNode), Filter.isNull("title"));
+    Array.forEach(rows, (row) => {
+      expect(matches(firstNode, row) || matches(complement, row)).toBe(true);
     });
   });
 
   it("F-CONS-2: De Morgan holds in both directions, for all three values", () => {
-    Arr.forEach(rows, (row) => {
-      expect(evaluate(Filter.not(Filter.and(a, b)), row)).toBe(
-        evaluate(Filter.or(Filter.not(a), Filter.not(b)), row),
+    Array.forEach(rows, (row) => {
+      expect(evaluate(Filter.not(Filter.and(firstNode, secondNode)), row)).toBe(
+        evaluate(Filter.or(Filter.not(firstNode), Filter.not(secondNode)), row),
       );
-      expect(evaluate(Filter.not(Filter.or(a, b)), row)).toBe(
-        evaluate(Filter.and(Filter.not(a), Filter.not(b)), row),
+      expect(evaluate(Filter.not(Filter.or(firstNode, secondNode)), row)).toBe(
+        evaluate(Filter.and(Filter.not(firstNode), Filter.not(secondNode)), row),
       );
     });
   });
 
   it("F-CONS-3: Not(In) is NotIn", () => {
     const list: Filter.Node = Filter.isIn("title", ["a", "b"]);
-    Arr.forEach(rows, (row) => {
+    Array.forEach(rows, (row) => {
       expect(evaluate(Filter.not(list), row)).toBe(
         evaluate(Filter.notIn("title", ["a", "b"]), row),
       );
@@ -331,8 +331,8 @@ describe("filter profile §6.5 — the consequences", () => {
   });
 
   it("F-CONS-4: Not(Not(x)) is x, so leaving a double negation unsimplified is syntax only", () => {
-    Arr.forEach(rows, (row) => {
-      expect(evaluate(Filter.not(Filter.not(a)), row)).toBe(evaluate(a, row));
+    Array.forEach(rows, (row) => {
+      expect(evaluate(Filter.not(Filter.not(firstNode)), row)).toBe(evaluate(firstNode, row));
     });
   });
 });

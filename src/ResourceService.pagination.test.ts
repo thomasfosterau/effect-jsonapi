@@ -4,7 +4,7 @@
  * links and `meta` are the strategy's.
  */
 import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -32,10 +32,10 @@ class NotFound extends ApiError.make<NotFound>()("NotFound", {
   fields: { id: Schema.String },
 }) {}
 
-const articles = Arr.map(["1", "2", "3", "4", "5"], (id) =>
+const articles = Array.map(["1", "2", "3", "4", "5"], (id) =>
   Article.make({ id: Article.Id.make(id), attributes: { title: `Article ${id}` } }),
 );
-const comments = Arr.map(["c1", "c2", "c3"], (id) =>
+const comments = Array.map(["c1", "c2", "c3"], (id) =>
   Comment.make({ id: Comment.Id.make(id), attributes: { body: id } }),
 );
 
@@ -60,8 +60,8 @@ const cursorPage = <A extends { readonly id: string }>(
   });
   const slice = items.slice(start, start + size);
   const served: Pagination.CursorServed = {
-    first: Option.map(Arr.head(slice), (item) => item.id),
-    last: Option.map(Arr.last(slice), (item) => item.id),
+    first: Option.map(Array.head(slice), (item) => item.id),
+    last: Option.map(Array.last(slice), (item) => item.id),
     hasPrev: Option.some(start > 0),
     hasNext: Option.some(start + size < items.length),
   };
@@ -81,7 +81,7 @@ const serve = (page: "cursor" | "offset") => {
   );
   const service: ResourceService.Service<typeof Article, NotFound> = {
     find: (id) =>
-      Effect.fromOption(Arr.findFirst(articles, (article) => article.id === id)).pipe(
+      Effect.fromOption(Array.findFirst(articles, (article) => article.id === id)).pipe(
         Effect.mapError(() => new NotFound({ id })),
       ),
     list: (query) =>

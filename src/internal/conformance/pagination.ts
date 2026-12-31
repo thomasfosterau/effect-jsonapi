@@ -16,7 +16,7 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
@@ -114,7 +114,7 @@ const unidentified = (count: number): string =>
   `${counted(count, "item")}, none of them a resource the kit can identify (a string \`type\` and \`id\` or \`lid\`)`;
 
 /** `true` when a page's `data` holds items but not one the kit can identify. */
-const opaque = (page: Page): boolean => Arr.isReadonlyArrayEmpty(page.members) && page.items > 0;
+const opaque = (page: Page): boolean => Array.isReadonlyArrayEmpty(page.members) && page.items > 0;
 
 /** The `links` member `name` of a page's document. */
 const linkOf = (page: Page, name: string): Link => documentLink(page.observation.body, name);
@@ -127,7 +127,7 @@ const pageOf = (target: Target, observation: Observation): Option.Option<Page> =
         ...answeredFrom(target, observation),
         observation,
         items: data.length,
-        members: Arr.filterMap(data, (item) =>
+        members: Array.filterMap(data, (item) =>
           isJsonObject(item)
             ? Result.fromOption(
                 Option.map(identity(item), (key) => ({
@@ -144,7 +144,7 @@ const pageOf = (target: Target, observation: Observation): Option.Option<Page> =
 
 /** The identities a run of pages lists, each once. */
 const keysOf = (pages: ReadonlyArray<Page>): HashSet.HashSet<string> =>
-  HashSet.fromIterable(Arr.flatMap(pages, ({ members }) => Arr.map(members, ({ key }) => key)));
+  HashSet.fromIterable(Array.flatMap(pages, ({ members }) => Array.map(members, ({ key }) => key)));
 
 /** The identities, in order, a page lists. */
 const sequenceOf = (page: Page): string => page.members.map(({ key }) => key).join("\n");
@@ -175,7 +175,7 @@ type End =
 const End = Data.taggedEnum<End>();
 
 interface Walk {
-  readonly pages: Arr.NonEmptyReadonlyArray<Page>;
+  readonly pages: Array.NonEmptyReadonlyArray<Page>;
   readonly end: End;
 }
 
@@ -196,7 +196,7 @@ const walk = (
   holds: Option.Option<number>,
 ): Effect.Effect<Walk> => {
   const step = (
-    pages: Arr.NonEmptyReadonlyArray<Page>,
+    pages: Array.NonEmptyReadonlyArray<Page>,
     seen: HashSet.HashSet<string>,
   ): Effect.Effect<Walk> =>
     Result.match(nextOf(pages, first, baseUrl), {
@@ -221,11 +221,11 @@ const walk = (
  * ends without fetching anything more.
  */
 const nextOf = (
-  pages: Arr.NonEmptyReadonlyArray<Page>,
+  pages: Array.NonEmptyReadonlyArray<Page>,
   first: Page,
   baseUrl: string,
 ): Result.Result<Target, End> => {
-  const current = Arr.lastNonEmpty(pages);
+  const current = Array.lastNonEmpty(pages);
   const from = pages.length;
   const next = linkOf(current, "next");
   if (Link.$is("Unavailable")(next)) return Result.fail(End.Last());
@@ -249,12 +249,12 @@ const nextOf = (
  * the identities seen so far, or the walk as it ends there.
  */
 const arrive = (
-  pages: Arr.NonEmptyReadonlyArray<Page>,
+  pages: Array.NonEmptyReadonlyArray<Page>,
   seen: HashSet.HashSet<string>,
   holds: Option.Option<number>,
   target: Target,
   observation: Observation,
-): Result.Result<readonly [Arr.NonEmptyReadonlyArray<Page>, HashSet.HashSet<string>], Walk> => {
+): Result.Result<readonly [Array.NonEmptyReadonlyArray<Page>, HashSet.HashSet<string>], Walk> => {
   const from = pages.length;
   if (unanswered(observation))
     return Result.fail({ pages, end: End.Unanswered({ from, observation }) });
@@ -262,11 +262,11 @@ const arrive = (
   if (Option.isNone(page)) return Result.fail({ pages, end: End.NotAPage({ from, observation }) });
   if (opaque(page.value))
     return Result.fail({ pages, end: End.Opaque({ from, items: page.value.items }) });
-  if (Arr.isReadonlyArrayEmpty(page.value.members))
+  if (Array.isReadonlyArrayEmpty(page.value.members))
     return Result.fail({ pages, end: End.Empty({ from, observation }) });
-  const walked = Arr.append(pages, page.value);
+  const walked = Array.append(pages, page.value);
   const fresh = page.value.members.filter(({ key }) => !HashSet.has(seen, key));
-  if (Arr.isReadonlyArrayEmpty(fresh))
+  if (Array.isReadonlyArrayEmpty(fresh))
     return Result.fail({ pages: walked, end: End.Stalled({ at: walked.length }) });
   const now = HashSet.union(seen, HashSet.fromIterable(fresh.map(({ key }) => key)));
   return Option.exists(holds, (size) => HashSet.size(now) > size)
@@ -300,8 +300,8 @@ const at = (page: Page, index: number): string => `page ${index} (${page.url})`;
 /** Each resource a page lists that an earlier page of the walk listed too. */
 const repeatsOf = (pages: ReadonlyArray<Page>): ReadonlyArray<string> => {
   const firstOn = MutableHashMap.empty<string, number>();
-  return Arr.flatMap(pages, (page, index) =>
-    Arr.filterMap(page.members, ({ key, label }) =>
+  return Array.flatMap(pages, (page, index) =>
+    Array.filterMap(page.members, ({ key, label }) =>
       Option.match(MutableHashMap.get(firstOn, key), {
         onNone: () => {
           MutableHashMap.set(firstOn, key, index);
@@ -319,7 +319,7 @@ const repeatsOf = (pages: ReadonlyArray<Page>): ReadonlyArray<string> => {
 /** The findings a walk's own pages and its end show, before any link is checked. */
 const judgeEnd = (run: Walk, start: string): ReadonlyArray<Judged> => {
   const { pages, end } = run;
-  const first = Arr.headNonEmpty(pages);
+  const first = Array.headNonEmpty(pages);
   const page = (number: number): Page => pages[number - 1] ?? first;
   const out: Array<Judged> = [];
   const prev = linkOf(first, "prev");
@@ -335,7 +335,7 @@ const judgeEnd = (run: Walk, start: string): ReadonlyArray<Judged> => {
     });
   }
   const repeats = repeatsOf(pages);
-  if (Arr.isReadonlyArrayNonEmpty(repeats)) {
+  if (Array.isReadonlyArrayNonEmpty(repeats)) {
     const stalled = End.$is("Stalled")(end)
       ? ` — page ${end.at} listed nothing earlier pages had not, so the walk stopped there`
       : "";
@@ -466,7 +466,7 @@ const endLinkTarget = (
 
 /** The resources of a page, as a finding lists them. */
 const named = (page: Page): string =>
-  Arr.isReadonlyArrayEmpty(page.members)
+  Array.isReadonlyArrayEmpty(page.members)
     ? "no resources"
     : listed(page.members.map(({ label }) => label));
 
@@ -569,11 +569,12 @@ const checkEndLink = (
 /** Everything one walk shows: its pages and end, then its `first` and `last` links. */
 const judge = (io: Io, baseUrl: string, run: Walk): Effect.Effect<Judgement> =>
   Effect.gen(function* () {
-    const first = Arr.headNonEmpty(run.pages);
+    const first = Array.headNonEmpty(run.pages);
     const firsts = yield* checkEndLink(io, baseUrl, "first", first, first);
     const lasts = End.$is("Last")(run.end)
-      ? yield* checkEndLink(io, baseUrl, "last", first, Arr.lastNonEmpty(run.pages))
+      ? yield* checkEndLink(io, baseUrl, "last", first, Array.lastNonEmpty(run.pages))
       : judgedOnly([]);
+
     return {
       judged: [...judgeEnd(run, first.url), ...firsts.judged, ...lasts.judged],
       unfinished: Option.firstSomeOf([
@@ -603,7 +604,7 @@ interface Assessment {
  */
 const sizeFor = (reference: Walk, holds: number): number => {
   if (reference.pages.length === 1) return Math.ceil(holds / 3);
-  const own = Arr.headNonEmpty(reference.pages).members.length;
+  const own = Array.headNonEmpty(reference.pages).members.length;
   return own >= 2 ? own - 1 : 2;
 };
 
@@ -677,7 +678,7 @@ const confirmed = (
   starts: ReadonlyArray<Page>,
 ): Effect.Effect<Assessment> => {
   const ordered = judged.filter(({ ordered: dependsOnOrder }) => dependsOnOrder);
-  if (Arr.isReadonlyArrayEmpty(ordered)) return Effect.succeed(settled(where, judged, unsettled));
+  if (Array.isReadonlyArrayEmpty(ordered)) return Effect.succeed(settled(where, judged, unsettled));
   return Effect.map(reordered(io, starts), (why) =>
     Option.match(why, {
       onNone: () => settled(where, judged, unsettled),
@@ -743,7 +744,7 @@ const assessPaged = (
   Effect.gen(function* () {
     const holds = HashSet.size(keysOf(reference.pages));
     const sized = withQuery(path, [[key, `${size}`]]);
-    const referenceStart = Arr.headNonEmpty(reference.pages);
+    const referenceStart = Array.headNonEmpty(reference.pages);
     const started = yield* fetchPage(io, own(sized, baseUrl), sized);
     if (Result.isFailure(started)) {
       return yield* confirmed(io, path, referenceJudged, Option.some(started.failure), [
@@ -757,7 +758,7 @@ const assessPaged = (
     if (Option.isSome(pagedJudged.unfinished))
       return yield* confirmed(io, path, judged, pagedJudged.unfinished, starts);
     const all = [...judged, ...crossCheck(reference, paged, path)];
-    if (paged.pages.length === 1 && End.$is("Last")(paged.end) && Arr.isReadonlyArrayEmpty(all)) {
+    if (paged.pages.length === 1 && End.$is("Last")(paged.end) && Array.isReadonlyArrayEmpty(all)) {
       return settled(
         path,
         all,
@@ -814,18 +815,18 @@ const crossCheck = (reference: Walk, paged: Walk, path: string): ReadonlyArray<J
   const expected = keysOf(reference.pages);
   const reached = keysOf(paged.pages);
   const labels = (pages: ReadonlyArray<Page>, keep: (key: string) => boolean) =>
-    Arr.dedupe(
-      Arr.flatMap(pages, ({ members }) =>
+    Array.dedupe(
+      Array.flatMap(pages, ({ members }) =>
         members.filter(({ key }) => keep(key)).map(({ label }) => label),
       ),
     );
-  const start = Arr.headNonEmpty(paged.pages).url;
+  const start = Array.headNonEmpty(paged.pages).url;
   const missed = End.$is("Last")(paged.end)
     ? labels(reference.pages, (key) => !HashSet.has(reached, key))
     : [];
   const extra = labels(paged.pages, (key) => !HashSet.has(expected, key));
   return [
-    ...(Arr.isReadonlyArrayEmpty(missed)
+    ...(Array.isReadonlyArrayEmpty(missed)
       ? []
       : [
           {
@@ -837,7 +838,7 @@ const crossCheck = (reference: Walk, paged: Walk, path: string): ReadonlyArray<J
             }),
           },
         ]),
-    ...(Arr.isReadonlyArrayEmpty(extra)
+    ...(Array.isReadonlyArrayEmpty(extra)
       ? []
       : [
           {
@@ -874,10 +875,10 @@ export const linksEnumerateCollection: RuleImpl = {
         { ...ctx, endpoints: ctx.endpoints.filter(declaresSize) },
         COLLECTION_ROLES,
       );
-      if (Arr.isReadonlyArrayEmpty(resolved)) {
+      if (Array.isReadonlyArrayEmpty(resolved)) {
         return skip(
           rule,
-          Arr.isReadonlyArrayEmpty(unresolved)
+          Array.isReadonlyArrayEmpty(unresolved)
             ? "no list or related endpoint declares `page[limit]` or `page[size]`, so there is no paginated collection to walk"
             : noProbeReason("paginated list or related endpoint", unresolved),
         );
@@ -888,6 +889,7 @@ export const linksEnumerateCollection: RuleImpl = {
         ({ endpoint, path }) => assess(io, ctx.options.baseUrl, endpoint, path),
         { concurrency: 1 },
       );
+
       return outcomeOf(assessments, io.spent(), unresolved);
     })(),
 };
@@ -904,16 +906,16 @@ const outcomeOf = (
   probes: number,
   unresolved: ReadonlyArray<string>,
 ): Outcome => {
-  const findings = Arr.flatMap(assessments, ({ findings: found }) => found);
-  const notes = Arr.filterMap(assessments, ({ where, unsettled }) =>
+  const findings = Array.flatMap(assessments, ({ findings: found }) => found);
+  const notes = Array.filterMap(assessments, ({ where, unsettled }) =>
     Result.fromOption(
       Option.map(unsettled, (why) => `${where}: ${why}`),
       () => undefined,
     ),
   );
-  if (Arr.isReadonlyArrayNonEmpty(findings)) return settle(rule, probes, findings);
+  if (Array.isReadonlyArrayNonEmpty(findings)) return settle(rule, probes, findings);
   const decided = assessments.filter(({ unsettled }) => Option.isNone(unsettled));
-  if (Arr.isReadonlyArrayEmpty(decided)) {
+  if (Array.isReadonlyArrayEmpty(decided)) {
     return skip(
       rule,
       `no paginated collection could be walked to a verdict (${[...notes, ...unresolved].join("; ")})`,
@@ -921,7 +923,7 @@ const outcomeOf = (
   }
   const note = [
     ...Option.toArray(
-      Arr.isReadonlyArrayEmpty(notes)
+      Array.isReadonlyArrayEmpty(notes)
         ? Option.none()
         : Option.some(
             `${notes.length} collection${notes.length === 1 ? "" : "s"} not decided: ${notes.join("; ")}`,

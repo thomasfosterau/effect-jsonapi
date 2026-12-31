@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 import { MEDIA_TYPE, parseMediaType } from "./media.js";
 
-const weightOf = (q: string) => parseMediaType(`${MEDIA_TYPE};q=${q}`).weight;
+const weightOf = (query: string) => parseMediaType(`${MEDIA_TYPE};q=${query}`).weight;
 
 describe("parseMediaType — the q weight (RFC 9110 §12.4.2 qvalue)", () => {
   it("defaults to 1 when the entry carries no q", () => {
@@ -34,8 +34,8 @@ describe("parseMediaType — the q weight (RFC 9110 §12.4.2 qvalue)", () => {
   // non-positive ones read as `q=0` — an explicit refusal.
   it.each(["", "0x0", "-1", "-0", "+0", "1e-9", "2", "1.0001", "1.5", "0.0001", ".5"])(
     "reports q=%s, outside the qvalue grammar, as malformed (undefined), never as a refusal",
-    (q) => {
-      expect(weightOf(q)).toEqual(Option.none());
+    (query) => {
+      expect(weightOf(query)).toEqual(Option.none());
     },
   );
 

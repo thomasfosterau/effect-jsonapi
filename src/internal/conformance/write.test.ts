@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -88,15 +88,15 @@ const context = (store = MutableHashMap.empty<string, string>()): Core.Context =
  */
 const createThen = (ctx: Core.Context, use: () => Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const rule = yield* Effect.fromOption(Arr.head(Spec.rules));
-    const target = yield* Effect.fromOption(Arr.head(Write.targets(ctx, "create").targets));
+    const rule = yield* Effect.fromOption(Array.head(Spec.rules));
+    const target = yield* Effect.fromOption(Array.head(Write.targets(ctx, "create").targets));
     yield* Write.withCreated(ctx, rule.rule, target, Write.viaCreateEndpoint(ctx, target), use);
   });
 
 /** Reads back every id the run holds, as a rule checking that a write was stored would. */
 const readBackAll = (ctx: Core.Context) =>
   Effect.forEach(
-    Arr.filterMap(ctx.writes, ({ id }) =>
+    Array.filterMap(ctx.writes, ({ id }) =>
       id === undefined ? Result.failVoid : Result.succeed(id),
     ),
     (id) => ctx.request({ url: `/articles/${id}` }),

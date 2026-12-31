@@ -104,14 +104,14 @@ import { flow } from "effect/Function";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as MutableHashSet from "effect/MutableHashSet";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -273,7 +273,7 @@ export interface NegotiationOptions extends Omit<ServerNegotiationOptions, "exte
 
 const extensionUris = (options?: NegotiationOptions): ReadonlyArray<string> =>
   (options?.extensions ?? []).map((extension) =>
-    P.isString(extension) ? extension : extension.uri,
+    Predicate.isString(extension) ? extension : extension.uri,
   );
 
 // The extensions the endpoint being called declares the members of, which its
@@ -469,7 +469,7 @@ export const transformWith = (
   return (client) =>
     HttpClient.mapRequestEffect(client, (request) =>
       Effect.map(Effect.service(CallExtensions), (called) =>
-        Arr.isReadonlyArrayEmpty(called)
+        Array.isReadonlyArrayEmpty(called)
           ? headers(request)
           : stamping(mediaTypeWith([...own, ...called]), acceptPreferring(called, own))(request),
       ),
@@ -707,7 +707,7 @@ type EndpointFunction<E = unknown, R = unknown> = (request?: {
 const isDecodedAndResponse = <A>(
   result: A,
 ): result is A & readonly [unknown, HttpClientResponse.HttpClientResponse] =>
-  Array.isArray(result) && P.hasProperty(result[1], HttpClientResponse.TypeId);
+  globalThis.Array.isArray(result) && Predicate.hasProperty(result[1], HttpClientResponse.TypeId);
 
 // What the client keeps of an answer beside the value it decoded: a
 // conditional client the document's `ETag`, and any client how to wait for
@@ -725,7 +725,11 @@ const wrapEndpoint = <E, R>(
       if (!isDecodedAndResponse(result)) return result;
       const [value, response] = result;
       const etag = response.headers["etag"];
-      if (conditional && etag !== undefined && (P.isObject(value) || P.isFunction(value))) {
+      if (
+        conditional &&
+        etag !== undefined &&
+        (Predicate.isObject(value) || Predicate.isFunction(value))
+      ) {
         documentValidators.set(value, etag);
       }
       if (Option.isSome(accepts) && isAccepted(value)) {
@@ -747,7 +751,7 @@ const negotiating = <E, R>(
     declared !== undefined && isDeclaredEndpoint(declared)
       ? declaredExtensions(declared).map(({ uri }) => uri)
       : [];
-  return Arr.isReadonlyArrayEmpty(uris)
+  return Array.isReadonlyArrayEmpty(uris)
     ? call
     : (request) => Effect.provideService(call(request), CallExtensions, uris);
 };
@@ -758,7 +762,7 @@ const Accepted = Schema.Struct({
 });
 const isAccepted = Schema.is(Accepted);
 
-const isEndpoint = <A>(value: A): value is A & EndpointFunction => P.isFunction(value);
+const isEndpoint = <A>(value: A): value is A & EndpointFunction => Predicate.isFunction(value);
 
 // The endpoint declarations a client's members are made from, laid out as the
 // client is: an api's, a group's, or one endpoint's own.
@@ -776,25 +780,25 @@ function declaredIn(
   api: HttpApi.Top,
   path?: readonly [group: string, endpoint?: string],
 ): Option.Option<Declared> {
-  const groups: R.ReadonlyRecord<string, HttpApiGroup.Top> = api.groups;
+  const groups: Record.ReadonlyRecord<string, HttpApiGroup.Top> = api.groups;
   if (path === undefined) {
     return Option.some(
-      R.fromEntries(
-        Arr.flatMap(R.toEntries(groups), ([name, { endpoints, topLevel }]) =>
+      Record.fromEntries(
+        Array.flatMap(Record.toEntries(groups), ([name, { endpoints, topLevel }]) =>
           topLevel ? membersOf(endpoints) : [[name, endpoints] as const],
         ),
       ),
     );
   }
   const [group, endpoint] = path;
-  return Option.flatMap(R.get(groups, group), ({ endpoints }): Option.Option<Declared> =>
-    endpoint === undefined ? Option.some(endpoints) : R.get(endpoints, endpoint),
+  return Option.flatMap(Record.get(groups, group), ({ endpoints }): Option.Option<Declared> =>
+    endpoint === undefined ? Option.some(endpoints) : Record.get(endpoints, endpoint),
   );
 }
 
 const membersOf = (
-  endpoints: R.ReadonlyRecord<string, HttpApiEndpoint.Top>,
-): ReadonlyArray<readonly [string, Declared]> => R.toEntries(endpoints);
+  endpoints: Record.ReadonlyRecord<string, HttpApiEndpoint.Top>,
+): ReadonlyArray<readonly [string, Declared]> => Record.toEntries(endpoints);
 
 const acceptsOf = (declared?: Declared): Option.Option<Asynchronous> =>
   declared !== undefined && isDeclaredEndpoint(declared)
@@ -807,8 +811,8 @@ function wrapMembers<A>(client: A, conditional: boolean, declared?: Declared) {
   if (isEndpoint(client)) {
     return negotiating(wrapEndpoint(client, conditional, acceptsOf(declared)), declared);
   }
-  return P.isObject(client)
-    ? R.map(client, (member, name) =>
+  return Predicate.isObject(client)
+    ? Record.map(client, (member, name) =>
         wrapMembers(
           member,
           conditional,
@@ -849,7 +853,7 @@ class MissingDocumentValidator extends Schema.TaggedError<
  * @category utils
  */
 export const ifMatch = (document: WeakKey | void) => {
-  const etag = P.isObjectKeyword(document) ? documentValidators.get(document) : undefined;
+  const etag = Predicate.isObjectKeyword(document) ? documentValidators.get(document) : undefined;
   if (etag === undefined) {
     throw new MissingDocumentValidator({
       message:
@@ -1213,7 +1217,7 @@ export const decodeErrorDocument = (
   // value, lifts to `None`: there is no document here, and this is an error
   // path already.
   Option.flatten(
-    Option.liftThrowable(() => decodeWireDocument(P.isString(body) ? parse(body) : body))(),
+    Option.liftThrowable(() => decodeWireDocument(Predicate.isString(body) ? parse(body) : body))(),
   );
 
 /**
@@ -1298,7 +1302,7 @@ export const DEFAULT_ERROR_MESSAGE = "Request could not be completed";
  * @category accessors
  */
 export const errorMessage = (document: ErrorDocument): string => {
-  return Option.match(Arr.head(document.errors), {
+  return Option.match(Array.head(document.errors), {
     onNone: () => DEFAULT_ERROR_MESSAGE,
     onSome: (first) => first.detail ?? first.title ?? DEFAULT_ERROR_MESSAGE,
   });
@@ -1335,7 +1339,8 @@ export class ErrorResponse extends Schema.TaggedError<
  * @since 0.16.0
  * @category guards
  */
-export const isErrorResponse = (u: unknown): u is ErrorResponse => u instanceof ErrorResponse;
+export const isErrorResponse = (input: unknown): input is ErrorResponse =>
+  input instanceof ErrorResponse;
 
 /**
  * The {@link ErrorResponse} behind a failed call, when the failure is an
@@ -1627,10 +1632,10 @@ const finished = <E, R, SE, SR>(
 export interface IncludedResource {
   readonly type: string;
   readonly id: string;
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, unknown>;
-  readonly links?: R.ReadonlyRecord<string, unknown>;
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, unknown>;
+  readonly links?: Record.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
 }
 
 /**
@@ -1641,8 +1646,8 @@ export interface IncludedResource {
  * @category models
  */
 export interface DocumentMembers {
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
-  readonly links?: R.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
+  readonly links?: Record.ReadonlyRecord<string, unknown>;
   readonly jsonapi?: JsonApiObject;
 }
 
@@ -1687,13 +1692,13 @@ export interface CollectionDocument<Res, Included = IncludedResource> extends Do
  * @category accessors
  */
 export const readTotalCount = (
-  source?: { readonly meta?: R.ReadonlyRecord<string, unknown> } & R.ReadonlyRecord<
+  source?: { readonly meta?: Record.ReadonlyRecord<string, unknown> } & Record.ReadonlyRecord<
     string,
     unknown
   >,
 ): number => {
   const totalCount = source?.meta?.["totalCount"];
-  return P.isNumber(totalCount) ? totalCount : 0;
+  return Predicate.isNumber(totalCount) ? totalCount : 0;
 };
 
 /**
@@ -1752,8 +1757,8 @@ export interface PagesOptions {
 // A link is a string or a link object (`{ href, … }`); `null` or absent ends the walk.
 const nextHref = (document: PagedDocument): Option.Option<string> => {
   const next = document.links?.["next"];
-  if (P.isString(next)) return Option.some(next);
-  return P.hasProperty(next, "href") && P.isString(next.href)
+  if (Predicate.isString(next)) return Option.some(next);
+  return Predicate.hasProperty(next, "href") && Predicate.isString(next.href)
     ? Option.some(next.href)
     : Option.none();
 };
@@ -1766,7 +1771,7 @@ const nextHref = (document: PagedDocument): Option.Option<string> => {
  * @category models
  */
 export interface PagedDocument {
-  readonly links?: R.ReadonlyRecord<string, unknown>;
+  readonly links?: Record.ReadonlyRecord<string, unknown>;
 }
 
 /**
@@ -1907,9 +1912,9 @@ export function stripUndefined<T extends object>(
 ): { readonly [K in keyof T]: Exclude<T[K], undefined> };
 // Erased over the input's keys; the overload names them.
 export function stripUndefined(
-  input: R.ReadonlyRecord<string, unknown>,
-): R.ReadonlyRecord<string, unknown> {
-  return R.fromEntries(R.toEntries(input).filter(([, value]) => value !== undefined));
+  input: Record.ReadonlyRecord<string, unknown>,
+): Record.ReadonlyRecord<string, unknown> {
+  return Record.fromEntries(Record.toEntries(input).filter(([, value]) => value !== undefined));
 }
 
 /**
@@ -1966,7 +1971,7 @@ const refKey = (ref: { readonly type: string; readonly id: string }): string =>
  */
 export const indexIncluded = (included?: ReadonlyArray<IncludedResource>): IncludedIndex =>
   HashMap.fromIterable(
-    Arr.map(included ?? [], (resource) => [refKey(resource), resource] as const),
+    Array.map(included ?? [], (resource) => [refKey(resource), resource] as const),
   );
 
 /**
@@ -1977,7 +1982,7 @@ export const indexIncluded = (included?: ReadonlyArray<IncludedResource>): Inclu
  * @category models
  */
 export interface LinkedResource {
-  readonly relationships?: R.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, unknown>;
 }
 
 const isRef = Schema.is(Schema.Struct({ type: Schema.String, id: Schema.String }));
@@ -1988,10 +1993,10 @@ const refsOf = (
   key: string,
 ): ReadonlyArray<{ readonly type: string; readonly id: string }> => {
   const linkage = resource.relationships?.[key];
-  if (!P.isObject(linkage)) return [];
+  if (!Predicate.isObject(linkage)) return [];
   const data = linkage["data"];
-  if (!P.isObjectOrArray(data)) return [];
-  return Arr.filter(Arr.ensure<unknown>(data), isRef);
+  if (!Predicate.isObjectOrArray(data)) return [];
+  return Array.filter(Array.ensure<unknown>(data), isRef);
 };
 
 const lookup = (
@@ -1999,7 +2004,7 @@ const lookup = (
   index: IncludedIndex,
 ): ReadonlyArray<IncludedResource> =>
   refs.flatMap((ref) => {
-    return Arr.fromOption(HashMap.get(index, refKey(ref)));
+    return Array.fromOption(HashMap.get(index, refKey(ref)));
   });
 
 /**
@@ -2076,8 +2081,8 @@ export function related(
   index: IncludedIndex,
 ): ReadonlyArray<IncludedResource> | Option.Option<IncludedResource> {
   const resolved = data === undefined ? [] : lookup(refsOf(data, key), index);
-  return Option.exists(R.get(relationships(resource), key), Relationship.isToOne)
-    ? Arr.head(resolved)
+  return Option.exists(Record.get(relationships(resource), key), Relationship.isToOne)
+    ? Array.head(resolved)
     : resolved;
 }
 
@@ -2106,7 +2111,7 @@ export function walk(
   index: IncludedIndex,
 ): ReadonlyArray<LinkedResource> {
   const roots: ReadonlyArray<LinkedResource> = data === undefined ? [] : [data];
-  const level = Arr.reduce(path.split("."), roots, (parents, segment) => {
+  const level = Array.reduce(path.split("."), roots, (parents, segment) => {
     const seen = MutableHashSet.empty<string>();
     return parents.flatMap((parent) =>
       lookup(refsOf(parent, segment), index).filter((found) => {
@@ -2323,7 +2328,7 @@ export const pageHref = (
 export type PageFilters = { readonly [key: string]: string };
 
 const appliedFilters = (filters: PageFilters): Array<[string, string]> =>
-  R.toEntries(filters).flatMap(([key, value]): Array<[string, string]> =>
+  Record.toEntries(filters).flatMap(([key, value]): Array<[string, string]> =>
     value === "" ? [] : [[key, value]],
   );
 
@@ -2476,25 +2481,28 @@ export const pageWindow = (cursor: PageCursor, total: number, siblings = 1): Pag
   const offset = Math.max(0, cursor.offset);
   const pageCount = Math.max(1, Math.ceil(Math.max(0, total) / limit));
   const current = Math.min(pageCount, Math.floor(offset / limit) + 1);
-  const wanted = Arr.dedupe(
-    Arr.sort(
+  const wanted = Array.dedupe(
+    Array.sort(
       [
         1,
         pageCount,
-        ...Array.from({ length: siblings * 2 + 1 }, (_, i) => current - siblings + i),
-      ].filter((n) => n >= 1 && n <= pageCount),
+        ...globalThis.Array.from(
+          { length: siblings * 2 + 1 },
+          (_, index) => current - siblings + index,
+        ),
+      ].filter((count) => count >= 1 && count <= pageCount),
       Order.Number,
     ),
   );
-  const items = wanted.flatMap((n, i): ReadonlyArray<PageWindowItem> => {
+  const items = wanted.flatMap((count, index): ReadonlyArray<PageWindowItem> => {
     const entry: PageWindowItem = {
       kind: "page",
-      page: n,
-      offset: (n - 1) * limit,
-      current: n === current,
+      page: count,
+      offset: (count - 1) * limit,
+      current: count === current,
     };
-    const previous = i > 0 ? (wanted[i - 1] ?? n) : n;
-    return n - previous > 1 ? [{ kind: "gap", after: previous }, entry] : [entry];
+    const previous = index > 0 ? (wanted[index - 1] ?? count) : count;
+    return count - previous > 1 ? [{ kind: "gap", after: previous }, entry] : [entry];
   });
   return {
     page: current,

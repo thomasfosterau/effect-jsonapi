@@ -3,10 +3,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type { AnyResourceValue, MetaValue } from "../Handlers.js";
 
 /**
@@ -28,7 +28,7 @@ export type DefinedMember<K extends string, A> = {
  */
 export const definedMember = <const K extends string, A>(key: K, value: A): DefinedMember<K, A> => {
   const member: { [Prop in K]?: Exclude<A, undefined> } = {};
-  if (P.isNotUndefined(value)) member[key] = value;
+  if (Predicate.isNotUndefined(value)) member[key] = value;
   return member;
 };
 
@@ -68,7 +68,7 @@ export const someMember = <const K extends string, A>(
  */
 export const stampMeta = (resource: AnyResourceValue, computed?: MetaValue): AnyResourceValue => {
   const merged = { ...resource.meta, ...computed };
-  if (Arr.isReadonlyArrayNonEmpty(R.keys(merged))) return { ...resource, meta: merged };
+  if (Array.isReadonlyArrayNonEmpty(Record.keys(merged))) return { ...resource, meta: merged };
   if (resource.meta === undefined) return resource;
   const { meta: _meta, ...rest } = resource;
   return rest;

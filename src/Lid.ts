@@ -25,8 +25,8 @@
  */
 import * as Option from "effect/Option";
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import type * as Schema from "effect/Schema";
 import * as Types from "effect/Types";
 import type { MetaValue } from "./Handlers.js";
@@ -232,10 +232,10 @@ export const make = (): LidMap => {
   function resolveLinkage(
     _resource: Any,
     relationships?: RefLinkageValue,
-  ): R.ReadonlyRecord<string, unknown> {
+  ): Record.ReadonlyRecord<string, unknown> {
     if (relationships === undefined) return {};
-    const resolved: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-    Arr.forEach(R.toEntries(relationships), ([key, value]) => {
+    const resolved: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
+    Array.forEach(Record.toEntries(relationships), ([key, value]) => {
       const linkage = value.data;
       // An own data property, so a member named `__proto__` stays a key
       // instead of re-parenting `resolved` (plain assignment would).

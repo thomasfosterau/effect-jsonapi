@@ -66,7 +66,7 @@ const offsetPages =
     const limit = Number(url.searchParams.get("page[limit]") ?? "2");
     const ids = Array.from(
       { length: Math.max(0, Math.min(limit, total - offset)) },
-      (_, i) => offset + i,
+      (_, index) => offset + index,
     );
     return {
       ids,

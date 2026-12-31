@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Context from "effect/Context";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Endpoint from "./Endpoint.js";
 import * as Group from "./Group.js";
@@ -26,7 +26,7 @@ describe("identifier", () => {
       relationships: false,
       endpoints: { get: { identifier: "show" }, delete: { name: "remove" } },
     });
-    expect(R.keys(group.endpoints).toSorted()).toEqual([
+    expect(Record.keys(group.endpoints).toSorted()).toEqual([
       "create",
       "list",
       "remove",
@@ -60,7 +60,7 @@ describe("Group.make", () => {
     const group = Group.make(Article, { topLevel: true }).add(Endpoint.get(Article));
     expect(group.identifier).toBe("articles");
     expect(group.topLevel).toBe(true);
-    expect(R.keys(group.endpoints)).toEqual(["get"]);
+    expect(Record.keys(group.endpoints)).toEqual(["get"]);
     expect(Group.make("search").topLevel).toBe(false);
   });
 });

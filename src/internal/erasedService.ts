@@ -6,7 +6,7 @@
  */
 import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type * as R from "effect/Record";
+import type * as Record from "effect/Record";
 import type { LinkageValue, ResourceIdentifierValue, ResourceValue } from "../Handlers.js";
 import type {
   Complete,
@@ -42,7 +42,7 @@ export interface ErasedService<E = unknown, R = unknown> {
   count?(
     ids: ReadonlyArray<string>,
     relationship: string,
-  ): Of<R.ReadonlyRecord<string, number>, E, R>;
+  ): Of<Record.ReadonlyRecord<string, number>, E, R>;
   setRelationship?(id: string, relationship: string, data: LinkageValue): Of<void, E, R>;
   addToRelationship?(
     id: string,

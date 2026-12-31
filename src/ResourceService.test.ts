@@ -20,7 +20,7 @@ import * as ResourceService from "./ResourceService.js";
 import { layerPlatform } from "./Registry.js";
 import { stringify } from "./internal/json.js";
 import { MEDIA_TYPE } from "./internal/media.js";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 
 const Person = Resource("people", { attributes: { name: Schema.NonEmptyString } });
 const Tag = Resource("tags", { attributes: { label: Schema.String } });
@@ -93,6 +93,7 @@ const serve = () => {
     Effect.gen(function* () {
       const peopleLive = yield* peopleService;
       const tagLive = yield* tagService;
+
       return HttpApiBuilder.layer(Api).pipe(
         Layer.provide(
           ResourceService.layer(
@@ -146,10 +147,9 @@ describe("ResourceService.layer over the in-memory service", () => {
     expect(status).toBe(200);
     expect(body.data).toMatchObject({ type: "articles", id: "1", attributes: { title: "Bravo" } });
     expect(body.links).toEqual({ self: "/articles/1" });
-    expect(body.included.map((r: { type: string; id: string }) => `${r.type}:${r.id}`)).toEqual([
-      "people:1",
-      "tags:t1",
-    ]);
+    expect(
+      body.included.map((result: { type: string; id: string }) => `${result.type}:${result.id}`),
+    ).toEqual(["people:1", "tags:t1"]);
   });
 
   it("answers the service's not-found error", async () => {
@@ -166,14 +166,14 @@ describe("ResourceService.layer over the in-memory service", () => {
       "/articles?filter[author]=1&sort=-rank&page[offset]=0&page[limit]=1",
     );
     expect(status).toBe(200);
-    expect(body.data.map((r: { id: string }) => r.id)).toEqual(["3"]);
+    expect(body.data.map((datum: { id: string }) => datum.id)).toEqual(["3"]);
     expect(body.links.next).toBe(
       "/articles?filter[author]=1&sort=-rank&page[offset]=1&page[limit]=1",
     );
     expect(body.links.prev).toBeNull();
 
     const sorted = await request("GET", "/articles?sort=title");
-    expect(sorted.body.data.map((r: { id: string }) => r.id)).toEqual(["2", "1", "3"]);
+    expect(sorted.body.data.map((datum: { id: string }) => datum.id)).toEqual(["2", "1", "3"]);
   });
 
   it("creates, updates and deletes", async () => {
@@ -212,7 +212,7 @@ describe("ResourceService.layer over the in-memory service", () => {
     expect(editor.body.data).toBeNull();
 
     const related = await request("GET", "/articles/1/tags");
-    expect(related.body.data.map((r: { id: string }) => r.id)).toEqual(["t1"]);
+    expect(related.body.data.map((datum: { id: string }) => datum.id)).toEqual(["t1"]);
 
     const linkage = await request("GET", "/articles/1/relationships/tags");
     expect(linkage.body.data).toEqual([{ type: "tags", id: "t1" }]);
@@ -288,6 +288,7 @@ const live = Effect.fn("live")(function* (policy: JsonApiConfig.Policy = JsonApi
     conflict: (id) => new ApiError.DuplicateId({ id }),
     initial: tags,
   });
+
   return Layer.mergeAll(
     ResourceService.layer(
       Api,
@@ -321,7 +322,7 @@ const failedRules = (options: Conformance.Options, policy?: JsonApiConfig.Policy
       Effect.scoped,
       Effect.map((report) =>
         report.outcomes
-          .filter((outcome) => P.isTagged(outcome, "Failed"))
+          .filter((outcome) => Predicate.isTagged(outcome, "Failed"))
           .map((outcome) => outcome.rule.id),
       ),
     ),

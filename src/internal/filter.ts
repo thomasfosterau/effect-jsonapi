@@ -7,13 +7,13 @@
  */
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -82,7 +82,7 @@ class InvalidFilter extends Schema.TaggedError<InvalidFilter, { readonly brand: 
 // and the field name comes from the request, so `constructor`, `__proto__`,
 // `toString`, … must read as undeclared, not as an `Object.prototype` member.
 const declaration = <V>(fields: { readonly [field: string]: V }, field: string) =>
-  Option.getOrUndefined(R.get(fields, field));
+  Option.getOrUndefined(Record.get(fields, field));
 
 /**
  * Encodes one literal of a field to its wire string, before escaping. Throws
@@ -158,7 +158,8 @@ const issueMessage = (error: Schema.SchemaError): string =>
 // ---------------------------------------------------------------------------
 
 /** Escapes a wire literal: `\` → `\\`, `,` → `\,`. */
-export const escape = (literal: string): string => literal.replace(/[\\,]/g, (c) => `\\${c}`);
+export const escape = (literal: string): string =>
+  literal.replace(/[\\,]/g, (character) => `\\${character}`);
 
 /**
  * Unescapes a wire value, splitting it on unescaped commas in a list position.
@@ -170,8 +171,8 @@ const unescape = (
 ): { readonly items: ReadonlyArray<string> } | { readonly error: string } => {
   // One token per escape (a backslash and the character after it, if any), unescaped
   // comma or run of plain characters, in input order.
-  const tokens = Arr.fromIterable(raw.matchAll(/\\([\s\S]?)|(,)|([^\\,]+)/g));
-  const error = Arr.findFirst(tokens, (token): Option.Option<string> => {
+  const tokens = Array.fromIterable(raw.matchAll(/\\([\s\S]?)|(,)|([^\\,]+)/g));
+  const error = Array.findFirst(tokens, (token): Option.Option<string> => {
     if (token[2] !== undefined) {
       return list
         ? Option.none()
@@ -188,7 +189,7 @@ const unescape = (
     );
   });
   if (Option.isSome(error)) return { error: error.value };
-  const items = Arr.reduce(tokens, [""], (acc, token) => {
+  const items = Array.reduce(tokens, [""], (acc, token) => {
     const [, escape, comma, plain] = token;
     if (comma !== undefined) acc.push("");
     else acc[acc.length - 1] = (acc[acc.length - 1] ?? "") + (plain ?? escape ?? "");
@@ -208,7 +209,7 @@ export const keySegments = (key: string): Option.Option<ReadonlyArray<string>> =
   const match = FILTER_KEY.exec(key);
   if (match === null) return Option.none();
   const brackets = match[1] ?? "";
-  return Option.some([...brackets.matchAll(/\[([^[\]]*)\]/g)].map((m) => m[1] ?? ""));
+  return Option.some([...brackets.matchAll(/\[([^[\]]*)\]/g)].map((value) => value[1] ?? ""));
 };
 
 /**
@@ -249,7 +250,7 @@ export type WireValue = string | ReadonlyArray<string>;
 
 // The custom operator `operator` names on a field, if the field declares one.
 const customOf = (codec: LiteralCodec, operator: string): Option.Option<AnyCustomOperator> =>
-  Arr.findFirst(codec.custom ?? [], (custom) => custom.name === operator);
+  Array.findFirst(codec.custom ?? [], (custom) => custom.name === operator);
 
 // The literal codec `operator` decodes and encodes through on a field: a
 // custom operator's own, else the field's.
@@ -267,7 +268,7 @@ const literalNode = (
   literals: ReadonlyArray<unknown>,
   kind: { readonly custom: boolean; readonly list: boolean },
 ): Option.Option<Node> => {
-  if (!Arr.isReadonlyArrayNonEmpty(literals)) return Option.none();
+  if (!Array.isReadonlyArrayNonEmpty(literals)) return Option.none();
   if (operator === "in" || operator === "nin")
     return Option.some({ _tag: operator === "in" ? "In" : "NotIn", field, values: literals });
   if (kind.custom)
@@ -289,8 +290,11 @@ const literalNode = (
  * dialect rejects with the same messages.
  */
 export const dialectContext = (fields: FieldCodecs): DialectContext => {
-  const customs = Arr.flatMap(R.values<string, FieldCodec>(fields), (codec) => codec.custom ?? []);
-  const known = Arr.dedupe([...allOperators, ...Arr.map(customs, (custom) => custom.name)]);
+  const customs = Array.flatMap(
+    Record.values<string, FieldCodec>(fields),
+    (codec) => codec.custom ?? [],
+  );
+  const known = Array.dedupe([...allOperators, ...Array.map(customs, (custom) => custom.name)]);
   const isOperator = (operator: string): boolean => known.includes(operator);
   const isList = (field: string, operator: string): boolean => {
     if (isListOperator(operator)) return true;
@@ -301,7 +305,9 @@ export const dialectContext = (fields: FieldCodecs): DialectContext => {
       : customs.some((custom) => custom.name === operator && custom.list);
   };
   const condition: DialectContext["condition"] = ({ field, operator, values }, source) => {
-    const keys = P.isString(source) ? { field: source, operator: source, value: source } : source;
+    const keys = Predicate.isString(source)
+      ? { field: source, operator: source, value: source }
+      : source;
     const raw = values.join(",");
     const issue = (key: string, message: string, actual: string) =>
       Result.fail({ key, message, actual });
@@ -319,7 +325,7 @@ export const dialectContext = (fields: FieldCodecs): DialectContext => {
     if (!codec.operators.includes(operator))
       return issue(keys.operator, undeclaredOperator(field, operator, codec.operators), operator);
     const list = isList(field, operator);
-    if (!Arr.isReadonlyArrayNonEmpty(values) || (!list && values.length > 1)) {
+    if (!Array.isReadonlyArrayNonEmpty(values) || (!list && values.length > 1)) {
       return issue(
         keys.value,
         `Operator ${render(operator)} takes ${list ? "at least" : "exactly"} one literal, got ${values.length}`,
@@ -334,7 +340,7 @@ export const dialectContext = (fields: FieldCodecs): DialectContext => {
       return Result.succeed({ _tag: "Text", op: operator, field, value: values[0] });
     const decode = Schema.decodeUnknownResult(literalOf(codec, operator));
     const decoded: Array<unknown> = [];
-    const invalid = Arr.findFirst(values, (item) => {
+    const invalid = Array.findFirst(values, (item) => {
       const result = decode(item);
       if (Result.isFailure(result)) return Option.some({ item, failure: result.failure });
       decoded.push(result.success);
@@ -387,7 +393,7 @@ interface Draft {
 const decodeBracket = (
   input: { readonly [key: string]: WireValue },
   context: DialectContext,
-): Result.Result<Node, Arr.NonEmptyReadonlyArray<DialectIssue>> => {
+): Result.Result<Node, Array.NonEmptyReadonlyArray<DialectIssue>> => {
   const issues = MutableHashMap.empty<string, DialectIssue>();
   const record = (issue: DialectIssue): void => {
     const key = issue.key ?? "";
@@ -403,8 +409,8 @@ const decodeBracket = (
   };
   // The decode's failure, once any check has failed.
   const failure = () => {
-    const found = Arr.fromIterable(MutableHashMap.values(issues));
-    return Arr.isArrayNonEmpty(found) ? Option.some(Result.fail(found)) : Option.none();
+    const found = Array.fromIterable(MutableHashMap.values(issues));
+    return Array.isArrayNonEmpty(found) ? Option.some(Result.fail(found)) : Option.none();
   };
   // One condition, from wherever its members came from: the bracket syntax of
   // its value here, the field, operator and literal checks in the context.
@@ -467,7 +473,7 @@ const decodeBracket = (
     value: string | ReadonlyArray<string>,
     segments: Option.Option<ReadonlyArray<string>>,
   ): Option.Option<string> => {
-    if (P.isString(value)) return Option.some(value);
+    if (Predicate.isString(value)) return Option.some(value);
     if (Option.exists(segments, isListPosition)) {
       // The repeated-key spelling of a comma list: `filter[f]=a&filter[f]=b`
       // is `filter[f]=a,b`. Each occurrence's raw value is preserved as-is —
@@ -508,7 +514,7 @@ const decodeBracket = (
     MutableHashMap.set(draft.members, member, { key, value: raw });
   };
 
-  Arr.forEach(R.toEntries(input), ([key, value]) => {
+  Array.forEach(Record.toEntries(input), ([key, value]) => {
     if (value === undefined) return;
     const parsed = keySegments(key);
     const raw = rawOf(key, value, parsed);
@@ -522,12 +528,12 @@ const decodeBracket = (
       const node = condition(
         { field: key, operator: key, value: key },
         segments[0] ?? key,
-        Arr.get(segments, 1),
+        Array.get(segments, 1),
         raw.value,
       );
       if (Option.isSome(node)) roots.push(node.value);
     } else if (
-      P.isTupleOf(segments, 3) &&
+      Predicate.isTupleOf(segments, 3) &&
       (segments[1] === "group" || segments[1] === "condition")
     ) {
       draftMember(key, [segments[0], segments[1], segments[2]], raw.value);
@@ -544,13 +550,13 @@ const decodeBracket = (
     readonly memberOf: Option.Option<{ readonly key: string; readonly value: string }>;
   }
   const built = MutableHashMap.empty<string, Built>();
-  Arr.forEach(drafts, ([id, draft]) => {
+  Array.forEach(drafts, ([id, draft]) => {
     const memberOf = MutableHashMap.get(draft.members, "memberOf");
     if (draft.kind === "condition") {
       const path = Option.getOrUndefined(MutableHashMap.get(draft.members, "path"));
       const operator = Option.getOrUndefined(MutableHashMap.get(draft.members, "operator"));
       const value = Option.getOrUndefined(MutableHashMap.get(draft.members, "value"));
-      const missing = Arr.filter(
+      const missing = Array.filter(
         [
           ["path", path],
           ["operator", operator],
@@ -558,7 +564,7 @@ const decodeBracket = (
         ] as const,
         ([, present]) => present === undefined,
       );
-      Arr.forEach(missing, ([member]) => {
+      Array.forEach(missing, ([member]) => {
         fail(
           `filter[${id}][condition][${member}]`,
           `Missing required condition member ${render(member)}`,
@@ -596,7 +602,7 @@ const decodeBracket = (
 
   // Parents must be declared groups, and the parent chain must be acyclic.
   const parentOf = MutableHashMap.empty<string, string>();
-  Arr.forEach(built, ([id, node]) => {
+  Array.forEach(built, ([id, node]) => {
     if (Option.isNone(node.memberOf)) return;
     const memberOf = node.memberOf.value;
     const target = Option.getOrUndefined(MutableHashMap.get(built, memberOf.value));
@@ -637,17 +643,17 @@ const decodeBracket = (
     MutableHashSet.add(cycle, id);
     return collect(defined(Option.getOrUndefined(MutableHashMap.get(parentOf, id))), cycle);
   };
-  Arr.forEach(Arr.fromIterable(MutableHashMap.keys(parentOf)), (start) => {
+  Array.forEach(Array.fromIterable(MutableHashMap.keys(parentOf)), (start) => {
     if (MutableHashSet.has(cyclic, start)) return;
     const current = follow(parentOfId(start), MutableHashSet.make(start));
     if (Option.isNone(current)) return;
     // `current` is on a cycle; report it at the first cycle member in input order.
     const cycle = collect(current.value, MutableHashSet.empty<string>());
-    const first = Arr.findFirst(built, ([id, node]) =>
+    const first = Array.findFirst(built, ([id, node]) =>
       MutableHashSet.has(cycle, id) ? node.memberOf : Option.none(),
     );
     if (Option.isSome(first)) fail(first.value.key, "memberOf forms a cycle");
-    Arr.forEach(cycle, (id) => {
+    Array.forEach(cycle, (id) => {
       MutableHashSet.add(cyclic, id);
     });
   });
@@ -657,7 +663,7 @@ const decodeBracket = (
 
   // Assemble the tree from the leaves up.
   const children = MutableHashMap.empty<string, Array<string>>();
-  Arr.forEach(built, ([id, node]) => {
+  Array.forEach(built, ([id, node]) => {
     if (Option.isNone(node.memberOf)) return;
     const parent = node.memberOf.value.value;
     let list = Option.getOrUndefined(MutableHashMap.get(children, parent));
@@ -687,13 +693,13 @@ const decodeBracket = (
     }
     return { _tag: conjunction === "AND" ? "And" : "Or", members };
   };
-  Arr.forEach(built, ([id, node]) => {
+  Array.forEach(built, ([id, node]) => {
     if (Option.isNone(node.memberOf)) roots.push(build(id));
   });
   const unbuilt = failure();
   if (Option.isSome(unbuilt)) return unbuilt.value;
 
-  if (Arr.isReadonlyArrayEmpty(roots))
+  if (Array.isReadonlyArrayEmpty(roots))
     return Result.fail([{ message: "Expected at least one filter[...] key" }]);
   const first = roots[0];
   return Result.succeed(
@@ -714,7 +720,7 @@ export interface PreparedCondition {
   readonly field: string;
   readonly op: string;
   /** The wire literals, unescaped, in normal-form order. */
-  readonly values: Arr.NonEmptyReadonlyArray<string>;
+  readonly values: Array.NonEmptyReadonlyArray<string>;
   /** The escaped wire value: one literal, or the joined list. */
   readonly value: string;
   /** How many list items the value carries (1 for a scalar). */
@@ -741,15 +747,15 @@ const defined = <A>(value: A): NonNullable<A> =>
   );
 
 /** Code-point order on strings (`<` on strings is code-unit order). */
-export const compareCodePoints = (a: string, b: string): number => {
-  if (a === b) return 0;
+export const compareCodePoints = (left: string, right: string): number => {
+  if (left === right) return 0;
   // Without a surrogate, code-unit order is code-point order.
-  if (!SURROGATE.test(a) && !SURROGATE.test(b)) return a < b ? -1 : 1;
-  const cpsA = Arr.fromIterable(a);
-  const cpsB = Arr.fromIterable(b);
+  if (!SURROGATE.test(left) && !SURROGATE.test(right)) return left < right ? -1 : 1;
+  const cpsA = Array.fromIterable(left);
+  const cpsB = Array.fromIterable(right);
   return Option.getOrElse(
-    Arr.findFirst(cpsA, (cp, i) => {
-      const other = cpsB[i];
+    Array.findFirst(cpsA, (cp, index) => {
+      const other = cpsB[index];
       if (other === undefined || cp === other) return Option.none();
       return Option.some(defined(cp.codePointAt(0)) < defined(other.codePointAt(0)) ? -1 : 1);
     }),
@@ -758,26 +764,26 @@ export const compareCodePoints = (a: string, b: string): number => {
 };
 
 /** The total node order of §3.2. */
-const compareNodes = (a: Prepared, b: Prepared): number => {
-  if (a.kind !== b.kind) return a.kind === "condition" ? -1 : 1;
-  if (a.kind === "condition" && b.kind === "condition") {
+const compareNodes = (left: Prepared, right: Prepared): number => {
+  if (left.kind !== right.kind) return left.kind === "condition" ? -1 : 1;
+  if (left.kind === "condition" && right.kind === "condition") {
     return (
-      compareCodePoints(a.field, b.field) ||
-      compareCodePoints(a.op, b.op) ||
-      compareCodePoints(a.value, b.value)
+      compareCodePoints(left.field, right.field) ||
+      compareCodePoints(left.op, right.op) ||
+      compareCodePoints(left.value, right.value)
     );
   }
-  if (a.kind === "group" && b.kind === "group") {
-    const byConjunction = compareCodePoints(a.conjunction, b.conjunction);
+  if (left.kind === "group" && right.kind === "group") {
+    const byConjunction = compareCodePoints(left.conjunction, right.conjunction);
     if (byConjunction !== 0) return byConjunction;
     return Option.getOrElse(
-      Arr.findFirst(a.members, (member, i) => {
-        const other = b.members[i];
+      Array.findFirst(left.members, (member, index) => {
+        const other = right.members[index];
         if (other === undefined) return Option.none();
-        const c = compareNodes(member, other);
-        return c === 0 ? Option.none() : Option.some(c);
+        const compareNodesValue = compareNodes(member, other);
+        return compareNodesValue === 0 ? Option.none() : Option.some(compareNodesValue);
       }),
-      () => a.members.length - b.members.length,
+      () => left.members.length - right.members.length,
     );
   }
   return 0;
@@ -785,16 +791,16 @@ const compareNodes = (a: Prepared, b: Prepared): number => {
 
 /**
  * The {@link Order.Order} of a numeric comparator (negative, zero or
- * positive), for `Arr.sort`.
+ * positive), for `Array.sort`.
  */
 export const orderOf = <A>(compare: (a: A, b: A) => number): Order.Order<A> =>
-  Order.make((a, b) => {
-    const c = compare(a, b);
-    return c < 0 ? -1 : c > 0 ? 1 : 0;
+  Order.make((left, right) => {
+    const compareValue = compare(left, right);
+    return compareValue < 0 ? -1 : compareValue > 0 ? 1 : 0;
   });
 
 const sortedUnique = <A>(items: ReadonlyArray<A>, compare: (a: A, b: A) => number): Array<A> => {
-  const sorted = Arr.sort(items, orderOf(compare));
+  const sorted = Array.sort(items, orderOf(compare));
   return sorted.filter(
     (item, index) => index === 0 || compare(sorted[index - 1] ?? item, item) !== 0,
   );
@@ -805,7 +811,7 @@ const preparedCondition = (
   node: Node,
   field: string,
   op: string,
-  values: Arr.NonEmptyReadonlyArray<string>,
+  values: Array.NonEmptyReadonlyArray<string>,
 ): Prepared => ({
   kind: "condition",
   node,
@@ -824,13 +830,13 @@ const sortedLiterals = (
 ) => {
   const items = sortedUnique(
     values.map((value) => ({ wire: encode(value), value })),
-    (a, b) => compareCodePoints(a.wire, b.wire),
+    (left, right) => compareCodePoints(left.wire, right.wire),
   );
-  if (!Arr.isArrayNonEmpty(items))
+  if (!Array.isArrayNonEmpty(items))
     throw new InvalidFilter({ message: `A ${node._tag} node needs at least one value` });
   return {
-    values: Arr.map(items, (item) => item.value),
-    wires: Arr.map(items, (item) => item.wire),
+    values: Array.map(items, (item) => item.value),
+    wires: Array.map(items, (item) => item.wire),
   };
 };
 
@@ -854,7 +860,7 @@ export const prepare = (
       return preparedCondition(node, node.field, node.op, [encode(node.field, node.value)]);
     }),
     Match.tag("In", "NotIn", (node): Prepared => {
-      const op = P.isTagged(node, "In") ? "in" : "nin";
+      const op = Predicate.isTagged(node, "In") ? "in" : "nin";
       check(node.field, op);
       const { values, wires } = sortedLiterals(node, node.values, (value) =>
         encode(node.field, value),
@@ -872,7 +878,7 @@ export const prepare = (
         return preparedCondition(node, node.field, node.op, [
           encode(node.field, node.value, node.op),
         ]);
-      if (!Array.isArray(node.value)) {
+      if (!globalThis.Array.isArray(node.value)) {
         throw new InvalidFilter({
           message: `Operator ${render(node.op)} takes a list of literals, got ${render(node.value)}`,
         });
@@ -884,7 +890,7 @@ export const prepare = (
     }),
     Match.tag("Text", (node): Prepared => {
       check(node.field, node.op);
-      if (!P.isString(node.value)) {
+      if (!Predicate.isString(node.value)) {
         throw new InvalidFilter({
           message: `A Text node's value must be a string, got ${render(node.value)}`,
         });
@@ -903,7 +909,7 @@ export const prepare = (
       return {
         kind: "group",
         node: { _tag: node._tag, members: members.map((member) => member.node) },
-        conjunction: P.isTagged(node, "And") ? "AND" : "OR",
+        conjunction: Predicate.isTagged(node, "And") ? "AND" : "OR",
         members,
       };
     }),
@@ -949,10 +955,11 @@ const shorthandPair = (condition: WireCondition): readonly [string, string] => {
 // same tree (§3.1); `None` otherwise.
 const shorthand = (root: WireNode): Option.Option<ReadonlyArray<readonly [string, string]>> => {
   let conditions: ReadonlyArray<WireCondition>;
-  if (P.isTagged(root, "Condition")) {
+  if (Predicate.isTagged(root, "Condition")) {
     conditions = [root];
   } else if (root.conjunction === "AND" && root.members.length >= 2) {
-    if (!root.members.every((member) => P.isTagged(member, "Condition"))) return Option.none();
+    if (!root.members.every((member) => Predicate.isTagged(member, "Condition")))
+      return Option.none();
     conditions = root.members;
   } else {
     return Option.none();
@@ -960,11 +967,11 @@ const shorthand = (root: WireNode): Option.Option<ReadonlyArray<readonly [string
   const pairs = conditions.map(shorthandPair);
   // A key names one condition; two conditions on the same key (the same field
   // and operator, or a bare `eq` next to a bare `in`) need the group form.
-  if (Arr.dedupe(pairs.map(([key]) => key)).length !== pairs.length) return Option.none();
+  if (Array.dedupe(pairs.map(([key]) => key)).length !== pairs.length) return Option.none();
   return Option.some(
-    Arr.sort(
+    Array.sort(
       pairs,
-      orderOf<(typeof pairs)[number]>(([a], [b]) => compareCodePoints(a, b)),
+      orderOf<(typeof pairs)[number]>(([left], [right]) => compareCodePoints(left, right)),
     ),
   );
 };
@@ -986,12 +993,12 @@ const encodeBracket = (root: WireNode): Record<string, string> => {
     // its own id once, for all its members, so the walk allocates per group
     // (as the id itself does), not per member.
     const visit = (node: WireNode, parent: Option.Option<string>): void => {
-      if (P.isTagged(node, "Group")) {
+      if (Predicate.isTagged(node, "Group")) {
         const id = `g${groups++}`;
         pairs.push([`filter[${id}][group][conjunction]`, node.conjunction]);
         if (Option.isSome(parent)) pairs.push([`filter[${id}][group][memberOf]`, parent.value]);
         const self = Option.some(id);
-        Arr.forEach(node.members, (member) => {
+        Array.forEach(node.members, (member) => {
           visit(member, self);
         });
       } else {
@@ -1004,7 +1011,7 @@ const encodeBracket = (root: WireNode): Record<string, string> => {
     };
     visit(root, Option.none());
   }
-  return R.fromEntries(pairs);
+  return Record.fromEntries(pairs);
 };
 
 // ---------------------------------------------------------------------------

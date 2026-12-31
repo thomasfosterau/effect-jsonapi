@@ -21,18 +21,18 @@
  * other reads declare no `fields`, so their clients read every attribute as
  * required.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Iterable from "effect/Iterable";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ord from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import { HttpApiBuilder } from "effect/http-api";
 import { Document, Handlers, Middleware, Query } from "@thomasfosterau/effect-jsonapi";
@@ -86,9 +86,9 @@ function definedAttributes<A extends Record<string, unknown>>(
 ): { readonly [K in keyof A]: Exclude<A[K], undefined> };
 // Erased: the overload names the members the filter keeps.
 function definedAttributes<V>(
-  attributes: R.ReadonlyRecord<string, V>,
-): R.ReadonlyRecord<string, Exclude<V, undefined>> {
-  return R.filter(attributes, P.isNotUndefined);
+  attributes: Record.ReadonlyRecord<string, V>,
+): Record.ReadonlyRecord<string, Exclude<V, undefined>> {
+  return Record.filter(attributes, Predicate.isNotUndefined);
 }
 
 /**
@@ -390,28 +390,28 @@ export const lineItems: ReadonlyArray<OrderItem> = [
 
 const store = {
   categories: MutableHashMap.fromIterable<string, Category>(
-    [beverages, condiments, seafood].map((c) => [c.id, c]),
+    [beverages, condiments, seafood].map((categories) => [categories.id, categories]),
   ),
   suppliers: MutableHashMap.fromIterable<string, Supplier>(
-    [exotic, tokyo, grandma].map((s) => [s.id, s]),
+    [exotic, tokyo, grandma].map((suppliers) => [suppliers.id, suppliers]),
   ),
   shippers: MutableHashMap.fromIterable<string, Shipper>(
-    [speedy, united, federal].map((s) => [s.id, s]),
+    [speedy, united, federal].map((shippers) => [shippers.id, shippers]),
   ),
   customers: MutableHashMap.fromIterable<string, Customer>(
-    [alfreds, aroundHorn, bottomDollar].map((c) => [c.id, c]),
+    [alfreds, aroundHorn, bottomDollar].map((customers) => [customers.id, customers]),
   ),
   territories: MutableHashMap.fromIterable<string, Territory>(
-    [westboro, boston, santaMonica].map((t) => [t.id, t]),
+    [westboro, boston, santaMonica].map((territories) => [territories.id, territories]),
   ),
   employees: MutableHashMap.fromIterable<string, Employee>(
-    [nancy, andrew, janet, margaret].map((e) => [e.id, e]),
+    [nancy, andrew, janet, margaret].map((employees) => [employees.id, employees]),
   ),
   products: MutableHashMap.fromIterable<string, Product>(
-    [chai, chang, aniseed, konbu, gumbo].map((p) => [p.id, p]),
+    [chai, chang, aniseed, konbu, gumbo].map((products) => [products.id, products]),
   ),
   orders: MutableHashMap.fromIterable<string, Order>(
-    [order10248, order10249, order10250].map((o) => [o.id, o]),
+    [order10248, order10249, order10250].map((orders) => [orders.id, orders]),
   ),
   orderItems: MutableHashMap.fromIterable<string, OrderItem>(
     lineItems.map((item) => [item.id, item]),
@@ -548,7 +548,7 @@ const loadFrom =
   (ids) =>
     Effect.succeed(
       ids.flatMap((id) => {
-        return Arr.fromOption(MutableHashMap.get(table, id));
+        return Array.fromOption(MutableHashMap.get(table, id));
       }),
     );
 
@@ -592,19 +592,19 @@ const sortBy = <
   items: Array<A>,
   sort?: ReadonlyArray<{ readonly field: string; readonly direction: "asc" | "desc" }>,
 ): Array<A> => {
-  Arr.forEach((sort ?? []).toReversed(), (term) => {
-    const ascending = Ord.make<A>((a, b) => {
-      const left = a.attributes[term.field];
-      const right = b.attributes[term.field];
+  Array.forEach((sort ?? []).toReversed(), (term) => {
+    const ascending = Ord.make<A>((value, second) => {
+      const left = value.attributes[term.field];
+      const right = second.attributes[term.field];
       // An absent attribute compares equal to anything, as `undefined < x` is false both ways.
-      if (P.isUndefined(left) || P.isUndefined(right)) return 0;
+      if (Predicate.isUndefined(left) || Predicate.isUndefined(right)) return 0;
       return left < right ? -1 : left > right ? 1 : 0;
     });
     // In place, as callers expect: each pass is a stable sort by one term.
     items.splice(
       0,
       items.length,
-      ...Arr.sort(items, term.direction === "desc" ? Ord.flip(ascending) : ascending),
+      ...Array.sort(items, term.direction === "desc" ? Ord.flip(ascending) : ascending),
     );
   });
   return items;
@@ -647,7 +647,7 @@ export const CategoriesLive = HttpApiBuilder.group(Api, "categories", (handlers)
     )
     .handle("list", ({ query }) => {
       const categories = sortBy(
-        Arr.fromIterable(MutableHashMap.values(store.categories)),
+        Array.fromIterable(MutableHashMap.values(store.categories)),
         query.sort,
       );
       const { limit, offset, page, total } = paginate(categories, query.page);
@@ -673,7 +673,7 @@ export const SuppliersLive = HttpApiBuilder.group(Api, "suppliers", (handlers) =
       ),
     )
     .handle("list", ({ query }) => {
-      let suppliers = Arr.fromIterable(MutableHashMap.values(store.suppliers));
+      let suppliers = Array.fromIterable(MutableHashMap.values(store.suppliers));
       const country = query.filter?.country;
       if (country !== undefined) {
         suppliers = suppliers.filter((supplier) => supplier.attributes.country === country);
@@ -702,7 +702,10 @@ export const ShippersLive = HttpApiBuilder.group(Api, "shippers", (handlers) =>
       ),
     )
     .handle("list", ({ query }) => {
-      const shippers = sortBy(Arr.fromIterable(MutableHashMap.values(store.shippers)), query.sort);
+      const shippers = sortBy(
+        Array.fromIterable(MutableHashMap.values(store.shippers)),
+        query.sort,
+      );
       const { limit, offset, page, total } = paginate(shippers, query.page);
       return Effect.succeed(
         Handlers.collection(page, {
@@ -729,7 +732,7 @@ export const TerritoriesLive = HttpApiBuilder.group(Api, "territories", (handler
       ),
     )
     .handle("list", ({ query }) => {
-      let territories = Arr.fromIterable(MutableHashMap.values(store.territories));
+      let territories = Array.fromIterable(MutableHashMap.values(store.territories));
       const region = query.filter?.region;
       if (region !== undefined) {
         territories = territories.filter((territory) => territory.attributes.region === region);
@@ -758,7 +761,7 @@ export const CustomersLive = HttpApiBuilder.group(Api, "customers", (handlers) =
       ),
     )
     .handle("list", ({ query }) => {
-      let customers = Arr.fromIterable(MutableHashMap.values(store.customers));
+      let customers = Array.fromIterable(MutableHashMap.values(store.customers));
       const country = query.filter?.country;
       if (country !== undefined) {
         customers = customers.filter((customer) => customer.attributes.country === country);
@@ -791,6 +794,7 @@ export const ProductsLive = HttpApiBuilder.group(Api, "products", (handlers) =>
           Option.fromUndefinedOr(query.include),
           productTargets,
         );
+
         return Handlers.data(product, {
           ...someMember("included", included),
           self: `/products/${product.id}`,
@@ -800,7 +804,7 @@ export const ProductsLive = HttpApiBuilder.group(Api, "products", (handlers) =>
       }),
     )
     .handle("list", ({ query }) => {
-      let products = Arr.fromIterable(MutableHashMap.values(store.products));
+      let products = Array.fromIterable(MutableHashMap.values(store.products));
 
       // filter[category]=<category id> — a category's products
       const category = query.filter?.category;
@@ -867,6 +871,7 @@ export const ProductsLive = HttpApiBuilder.group(Api, "products", (handlers) =>
         // payload always carries them, and both targets must exist.
         yield* loadCategory(payload.data.relationships.category.data.id);
         yield* loadSupplier(payload.data.relationships.supplier.data.id);
+
         const product = Product.make({
           id: Product.Id.make(`${MutableHashMap.size(store.products) + 1}`),
           attributes: definedAttributes(payload.data.attributes),
@@ -976,6 +981,7 @@ export const EmployeesLive = HttpApiBuilder.group(Api, "employees", (handlers) =
           Option.fromUndefinedOr(query.include),
           employeeTargets,
         );
+
         return Handlers.data(employee, {
           ...someMember("included", included),
           self: `/employees/${employee.id}`,
@@ -984,7 +990,7 @@ export const EmployeesLive = HttpApiBuilder.group(Api, "employees", (handlers) =
       }),
     )
     .handle("list", ({ query }) => {
-      let employees = Arr.fromIterable(MutableHashMap.values(store.employees));
+      let employees = Array.fromIterable(MutableHashMap.values(store.employees));
       // filter[manager]=<employee id> — an employee's direct reports
       const manager = query.filter?.manager;
       if (manager !== undefined) {
@@ -1101,6 +1107,7 @@ export const OrdersLive = HttpApiBuilder.group(Api, "orders", (handlers) =>
           Option.fromUndefinedOr(query.include),
           orderTargets,
         );
+
         return Handlers.data(order, {
           ...someMember("included", included),
           self: `/orders/${order.id}`,
@@ -1110,7 +1117,7 @@ export const OrdersLive = HttpApiBuilder.group(Api, "orders", (handlers) =>
       }),
     )
     .handle("list", ({ query }) => {
-      let orders = Arr.fromIterable(MutableHashMap.values(store.orders));
+      let orders = Array.fromIterable(MutableHashMap.values(store.orders));
 
       // filter[customer]=<customer id> — a customer's orders
       const customer = query.filter?.customer;
@@ -1161,6 +1168,7 @@ export const OrdersLive = HttpApiBuilder.group(Api, "orders", (handlers) =>
         // payload always carries them, and both must exist.
         yield* loadCustomer(payload.data.relationships.customer.data.id);
         yield* loadEmployee(payload.data.relationships.employee.data.id);
+
         const id = Order.Id.make(`${10248 + MutableHashMap.size(store.orders)}`);
         const order = Order.make({
           id,
@@ -1213,6 +1221,7 @@ export const OrdersLive = HttpApiBuilder.group(Api, "orders", (handlers) =>
           Option.fromUndefinedOr(query.include),
           orderItemTargets,
         );
+
         return Handlers.collection(page, {
           ...someMember("included", included),
           meta: { total },
@@ -1283,29 +1292,31 @@ export const OrdersLive = HttpApiBuilder.group(Api, "orders", (handlers) =>
 
 export const SearchLive = HttpApiBuilder.group(Api, "search", (handlers) =>
   handlers.handle("search", ({ query }) => {
-    const q = query.filter?.q ?? "";
+    const filterQ = query.filter?.q ?? "";
 
     // search across all three resource types; results stay discriminated by `type`
-    const products = Arr.fromIterable(MutableHashMap.values(store.products)).filter((product) =>
-      matches(Arr.map([product.attributes.name], Option.fromUndefinedOr), q),
+    const products = Array.fromIterable(MutableHashMap.values(store.products)).filter((product) =>
+      matches(Array.map([product.attributes.name], Option.fromUndefinedOr), filterQ),
     );
-    const customers = Arr.fromIterable(MutableHashMap.values(store.customers)).filter((customer) =>
-      matches(
-        Arr.map(
-          [customer.attributes.companyName, customer.attributes.contactName],
-          Option.fromUndefinedOr,
+    const customers = Array.fromIterable(MutableHashMap.values(store.customers)).filter(
+      (customer) =>
+        matches(
+          Array.map(
+            [customer.attributes.companyName, customer.attributes.contactName],
+            Option.fromUndefinedOr,
+          ),
+          filterQ,
         ),
-        q,
-      ),
     );
-    const suppliers = Arr.fromIterable(MutableHashMap.values(store.suppliers)).filter((supplier) =>
-      matches(
-        Arr.map(
-          [supplier.attributes.companyName, supplier.attributes.contactName],
-          Option.fromUndefinedOr,
+    const suppliers = Array.fromIterable(MutableHashMap.values(store.suppliers)).filter(
+      (supplier) =>
+        matches(
+          Array.map(
+            [supplier.attributes.companyName, supplier.attributes.contactName],
+            Option.fromUndefinedOr,
+          ),
+          filterQ,
         ),
-        q,
-      ),
     );
     const results = [...products, ...customers, ...suppliers];
 

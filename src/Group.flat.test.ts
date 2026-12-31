@@ -6,9 +6,9 @@
  * `METHOD /path -> statuses` list `OpenApi.fromApi` renders, which is what a
  * consuming application's contract snapshot pins.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { assert, describe, expect, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,7 +32,7 @@ const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
 /** A built group's endpoints, structurally. */
 interface GroupLike {
   readonly identifier: string;
-  readonly endpoints: R.ReadonlyRecord<string, unknown>;
+  readonly endpoints: Record.ReadonlyRecord<string, unknown>;
 }
 const endpointOf = (group: GroupLike, name: string): HttpApiEndpoint.Top => {
   const endpoint = group.endpoints[name];
@@ -79,7 +79,7 @@ describe("Group.flat", () => {
   });
 
   it("emits exactly the five CRUD endpoints, and no relationship endpoints", () => {
-    expect(R.keys(group.endpoints).toSorted()).toEqual([
+    expect(Record.keys(group.endpoints).toSorted()).toEqual([
       "create",
       "delete",
       "get",
@@ -115,7 +115,7 @@ describe("Group.flat: hiddenWrites", () => {
   const plain = Group.flat(options).group;
   // Every endpoint of a flat group declares exactly one success schema.
   const successOf = (group: GroupLike, name: string): Schema.Codec<unknown> =>
-    Option.match(Arr.head(Arr.fromIterable(endpointOf(group, name).success)), {
+    Option.match(Array.head(Array.fromIterable(endpointOf(group, name).success)), {
       onNone: () => expect.fail(`${name} declares no success schema`),
       onSome: (success) => {
         assert(isCodec(success));
@@ -171,7 +171,7 @@ describe("Group.flatReadOnly", () => {
   });
 
   it("emits `list` and `get` only", () => {
-    expect(R.keys(group.endpoints).toSorted()).toEqual(["get", "list"]);
+    expect(Record.keys(group.endpoints).toSorted()).toEqual(["get", "list"]);
   });
 
   it("decodes the bracket-keyed pagination input, defaulting absent keys", () => {
@@ -208,7 +208,7 @@ describe("Group.flatReadOnly", () => {
   it("round-trips a serialised link back through the endpoint", () => {
     const query = { limit: 10, offset: 20, owner: "ada", include: ["maker"] };
     const serialised = Query.serialise(Query.canonicalPairs(listQuery)(query));
-    const wire = R.fromEntries(new URLSearchParams(serialised).entries());
+    const wire = Record.fromEntries(new URLSearchParams(serialised).entries());
     expect(decode(queryOf(group, "list"))(wire)).toEqual(query);
   });
 });
@@ -271,11 +271,11 @@ describe("the wire contract", () => {
   const render = (api: HttpApi.Constraint): ReadonlyArray<string> => {
     assert(HttpApi.isHttpApi(api));
     const spec = Schema.decodeUnknownSync(OpenApiPaths)(OpenApi.fromApi(api));
-    return R.toEntries(spec.paths)
+    return Record.toEntries(spec.paths)
       .flatMap(([path, operations]) =>
-        R.toEntries(operations).map(
+        Record.toEntries(operations).map(
           ([method, operation]) =>
-            `${method.toUpperCase()} ${path} -> ${R.keys(operation.responses).join(", ")}`,
+            `${method.toUpperCase()} ${path} -> ${Record.keys(operation.responses).join(", ")}`,
         ),
       )
       .toSorted();
@@ -348,7 +348,7 @@ describe("Group.flat / flatReadOnly `toManyMeta`", () => {
       update: Schema.Struct({ id: Kit.Id }),
       toManyMeta: Count,
     });
-    Arr.forEach(["get", "create", "update"], (name) => {
+    Array.forEach(["get", "create", "update"], (name) => {
       const success = successOf(group, name);
       const decoded = decode(success)({ data: kit({ totalCount: 2 }) });
       expect(decoded).toMatchObject({
@@ -396,7 +396,7 @@ describe("the flat documents", () => {
       data: { type: "widgets", id: "0b2f6c5e-3f0f-4c57-8f0e-3d1f3ea0f1a7" },
     };
     expect(decode(annotated)(wire).data.type).toBe("widgets");
-    expect(R.keys(annotated.fields)).toContain("data");
+    expect(Record.keys(annotated.fields)).toContain("data");
     expect(document.fields.data).toBe(annotated.fields.data);
     expect(reads).toBe(1);
   });

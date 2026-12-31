@@ -2,11 +2,11 @@
  * A small catalogue domain: agents (people and organizations) who create
  * works, encoded as JSON:API and served over the kernel's in-memory backend.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -108,7 +108,7 @@ const localeFor = (
   given: Option.Option<DomainLocale.Tag>,
 ): DomainLocale.Tag =>
   Option.getOrElse(given, () =>
-    Option.getOrElse(Arr.head(DomainLocale.locales(instance)), () => en),
+    Option.getOrElse(Array.head(DomainLocale.locales(instance)), () => en),
   );
 
 const titled = <I extends Type.Instance<typeof Work>>(
@@ -135,12 +135,14 @@ const Works = Aggregate.forRoot(Work, {
         cites: command.cites,
         archivedAt: Option.none(),
       });
+
       return Decision.accept(yield* titled(added, command.title, command.locale), []);
     }),
   )
   .handles(ReviseWork, (work, changes) =>
     Effect.gen(function* () {
       const year = yield* checkedYear(changes.year ?? work.fields.year);
+
       const revised = Type.patch(work, { ...Struct.pick(changes, ["cites"]), year });
       return Decision.accept(
         changes.title === undefined
@@ -277,8 +279,8 @@ const catalog = Service.make({
   notFound: (id) => new ApiError.NotFound({ detail: `no resource has the id ${id}` }),
   statements: (_type, ids) =>
     Effect.succeed(
-      R.fromEntries(
-        Arr.map(ids, (id) => [
+      Record.fromEntries(
+        Array.map(ids, (id) => [
           id,
           [
             OpenStatement.make(

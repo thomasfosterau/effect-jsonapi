@@ -6,7 +6,7 @@
 import { layer } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,8 +14,8 @@ import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Exit from "effect/Exit";
 import * as Ord from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpApiTest, OpenApi } from "effect/http-api";
 import { Client, Registry } from "@thomasfosterau/effect-jsonapi";
@@ -123,7 +123,7 @@ layer(Provided, { buildPerTest: true })((it) => {
         );
 
         expect(
-          Arr.sort(document.included?.map((resource) => resource.type) ?? [], Ord.String),
+          Array.sort(document.included?.map((resource) => resource.type) ?? [], Ord.String),
         ).toEqual(["categories", "suppliers"]);
       }),
     );
@@ -138,6 +138,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               query: {},
             });
             const list = yield* client.products.list({ query: {} });
+
             return { list, one };
           }),
         );
@@ -235,18 +236,18 @@ layer(Provided, { buildPerTest: true })((it) => {
           const keys =
             document.included?.map((resource) => `${resource.type}:${resource.id}`) ?? [];
           expect(
-            Arr.sort(
+            Array.sort(
               keys.filter((key) => key.startsWith("territories:")),
               Ord.String,
             ),
           ).toEqual(
-            Arr.sort(
+            Array.sort(
               [`territories:${westboro.id}`, `territories:${boston.id}`, "territories:90405"],
               Ord.String,
             ),
           );
           expect(keys.filter((key) => key.startsWith("employees:"))).toHaveLength(3);
-          expect(Arr.dedupe(keys).length).toBe(keys.length);
+          expect(Array.dedupe(keys).length).toBe(keys.length);
         }),
     );
 
@@ -324,7 +325,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           }),
         );
 
-        const prices = Arr.sort(
+        const prices = Array.sort(
           document.data.map((product) => product.attributes.unitPrice),
           Ord.Number,
         );
@@ -407,7 +408,7 @@ layer(Provided, { buildPerTest: true })((it) => {
 
         // only order 10249 has no shipped date
         expect(document.data.map((order) => order.id)).toContain(order10249.id);
-        Arr.forEach(document.data, (order) => {
+        Array.forEach(document.data, (order) => {
           expect(order.attributes.shippedDate).toBeUndefined();
         });
       }),
@@ -417,7 +418,7 @@ layer(Provided, { buildPerTest: true })((it) => {
   describe("northwind example: pagination links carry the request's query", () => {
     // A link's query string as the flat record the endpoint's query schema decodes.
     const searchOf = (link: string): Record<string, string> =>
-      R.fromEntries(new URL(link, "https://example.test").searchParams);
+      Record.fromEntries(new URL(link, "https://example.test").searchParams);
 
     it.effect(
       "`next` on GET /products keeps `sort`, `filter` and `include`, and continues the order",
@@ -435,9 +436,10 @@ layer(Provided, { buildPerTest: true })((it) => {
                 },
               });
               const next = first.links?.next;
-              assert(P.isString(next));
+              assert(Predicate.isString(next));
               const query = yield* Schema.decodeEffect(ProductsQuery)(searchOf(next));
               const second = yield* client.products.list({ query });
+
               return [first, second] as const;
             }),
           );
@@ -483,7 +485,7 @@ layer(Provided, { buildPerTest: true })((it) => {
           "/search?include=category&fields[products]=name&filter[q]=a&page[offset]=1&page[limit]=1",
         );
         const next = document.links?.next;
-        assert(P.isString(next));
+        assert(Predicate.isString(next));
         expect(yield* Schema.decodeEffect(SearchQuery)(searchOf(next))).toEqual({
           include: ["category"],
           fields: { products: ["name"] },
@@ -806,6 +808,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: Product.Id.make("4") },
               query: {},
             });
+
             expect(product.data?.relationships?.category?.data?.id).toBe(seafood.id);
             return linkage;
           }),
@@ -856,11 +859,11 @@ layer(Provided, { buildPerTest: true })((it) => {
             payload: { data: [Territory.ref(westboro.id), Territory.ref(boston.id)] },
           });
           expect(
-            Arr.sort(
+            Array.sort(
               assigned.data.map((ref) => ref.id),
               Ord.String,
             ),
-          ).toEqual(Arr.sort([westboro.id, boston.id], Ord.String));
+          ).toEqual(Array.sort([westboro.id, boston.id], Ord.String));
 
           // assigning an already-present territory is a no-op
           const assignedAgain = yield* client.employees.addTerritoriesRelationship({
@@ -903,7 +906,7 @@ layer(Provided, { buildPerTest: true })((it) => {
         );
 
         assert(Exit.isFailure(exit));
-        assert(Option.exists(Cause.findErrorOption(exit.cause), P.isError));
+        assert(Option.exists(Cause.findErrorOption(exit.cause), Predicate.isError));
       }),
     );
   });
@@ -921,15 +924,15 @@ layer(Provided, { buildPerTest: true })((it) => {
             }),
           );
 
-          const types = Arr.sort(
-            Arr.dedupe(document.data.map((result) => result.type)),
+          const types = Array.sort(
+            Array.dedupe(document.data.map((result) => result.type)),
             Ord.String,
           );
           expect(types).toEqual(["customers", "products", "suppliers"]);
 
           // The endpoint declares `fields`, so a client reads each attribute as
           // optional.
-          Arr.forEach(document.data, (result) => {
+          Array.forEach(document.data, (result) => {
             if (result.type === "products") {
               expectTypeOf<Pick<typeof result.attributes, "unitPrice">>().toEqualTypeOf<{
                 readonly unitPrice?: number;

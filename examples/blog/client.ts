@@ -55,6 +55,7 @@ export const exportArticles = (format: Export["attributes"]["format"]) =>
       client.exports.create({ payload: { data: { type: "exports", attributes: { format } } } }),
       { schedule: Schedule.spaced("1 second").pipe(Schedule.upTo({ duration: "1 minute" })) },
     );
+
     return document.data.attributes.content;
   });
 
@@ -109,6 +110,7 @@ export const ServerHttpClient = Layer.effect(
     const handler = yield* HttpRouter.toHttpEffect(
       HttpApiBuilder.layer(Api).pipe(Layer.provide(BlogLive)),
     );
+
     return HttpClient.make(
       Effect.fnUntraced(function* (request) {
         const response = yield* handler.pipe(
@@ -118,6 +120,7 @@ export const ServerHttpClient = Layer.effect(
           ),
           Effect.orDie,
         );
+
         // With its request, against whose URL the client resolves a redirect.
         return HttpServerResponse.toClientResponse(response, { request });
       }, Effect.scoped),

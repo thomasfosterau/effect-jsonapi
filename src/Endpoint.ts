@@ -75,11 +75,11 @@
  *
  * @since 0.1.0
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import { dual } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api";
 import * as Atomic from "./Atomic.js";
@@ -201,7 +201,7 @@ import {
 // The name relationship `name` of `resource` carries on the wire, and so in
 // its routes: `Resource.make`'s `memberNames`, or the key itself.
 const wireMember = (resource: Any, name: string): string =>
-  Option.getOrElse(R.get(memberNames(resource), name), () => name);
+  Option.getOrElse(Record.get(memberNames(resource), name), () => name);
 
 // One `resource`, in a sentence: "an article". Its OpenAPI name says what it is
 // where its type doesn't, so `pulls` named `PullRequest` is "a pull request".
@@ -342,7 +342,7 @@ const corresponding = (
     ? built
     : built.annotate(AtomicOperation, {
         ...correspondence,
-        errors: Arr.ensure(options.error ?? options.errors ?? []),
+        errors: Array.ensure(options.error ?? options.errors ?? []),
       });
 
 // Resolves an `Override`: the default when absent, a function of it, or the
@@ -353,7 +353,8 @@ const override = <Derived, S>(
 ): Derived | S =>
   Option.match(option, {
     onNone: derive,
-    onSome: (value) => (!Schema.isSchema(value) && P.isFunction(value) ? value(derive()) : value),
+    onSome: (value) =>
+      !Schema.isSchema(value) && Predicate.isFunction(value) ? value(derive()) : value,
   });
 
 /**
@@ -566,7 +567,7 @@ const withParams = (
 
 // The given fields, when there are any.
 const someFields = (fields?: Schema.Struct.Fields): Option.Option<Schema.Struct.Fields> =>
-  Option.filter(Option.fromUndefinedOr(fields), (given) => !R.isEmptyRecord(given));
+  Option.filter(Option.fromUndefinedOr(fields), (given) => !Record.isEmptyRecord(given));
 
 // No struct where no field is given: the `never` `ExtraParams` names.
 const extraParams = (options?: {
@@ -610,12 +611,12 @@ const wires = (
   page?: PageOption,
   conditional: ReadonlyArray<Schema.Top> = [],
 ): ReadonlyArray<Schema.Top> => {
-  const declared: ReadonlyArray<ErrorClass> = Arr.ensure(errors ?? []);
+  const declared: ReadonlyArray<ErrorClass> = Array.ensure(errors ?? []);
   const paged = Option.match(Option.fromUndefinedOr(page), {
     onNone: () => [],
     onSome: pageErrors,
   });
-  return Arr.appendAll(
+  return Array.appendAll(
     declared,
     [...paged, ...conditional].filter((error) => !declared.includes(error)),
   );
@@ -844,7 +845,7 @@ const reachableIncluded = (
   resources: ReadonlyArray<Any>,
   include?: IncludeArgument,
 ): Option.Option<Schema.Top> =>
-  include === true || (P.isObject(include) && !isSurface(include))
+  include === true || (Predicate.isObject(include) && !isSurface(include))
     ? Option.some(
         Schema.Union(
           includedResources(
@@ -1034,7 +1035,7 @@ const createSuccess = (resource: DocumentSource, options?: ErasedWriteOptions): 
   return job === false
     ? written
     : [
-        ...Arr.ensure(written),
+        ...Array.ensure(written),
         acceptedResponse(asJsonApiProfiled(job.document({}), profilesOf(options), 202)),
       ];
 };
@@ -1042,8 +1043,8 @@ const createSuccess = (resource: DocumentSource, options?: ErasedWriteOptions): 
 // The document a create's finished work is decoded with: its own successes
 // that carry one.
 const createdDocument = (success: Responses): Schema.Top => {
-  const documents = Arr.filter(
-    Arr.ensure(success),
+  const documents = Array.filter(
+    Array.ensure(success),
     (schema) => !HttpApiSchema.isNoContent(schema.ast) && !HttpApiSchema.isWithHeaders(schema),
   );
   return documents.length === 1 && documents[0] !== undefined
@@ -2717,7 +2718,8 @@ export {
 
 // Resource definitions are deduplicated by identity: `Arr.dedupe` compares
 // structurally, which would hash whole schema graphs.
-const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> => Arr.dedupeWith(values, Object.is);
+const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> =>
+  Array.dedupeWith(values, Object.is);
 
 /**
  * The default compound `included` union of a heterogeneous collection
@@ -3730,7 +3732,7 @@ const relationshipIncludePaths = (
   if (include === false) return Option.none();
   if (include !== true && include.paths !== undefined) {
     const outside = include.paths.filter((path) => !rootedAt(name)(path));
-    if (Arr.isReadonlyArrayNonEmpty(outside)) {
+    if (Array.isReadonlyArrayNonEmpty(outside)) {
       throw declarationError(
         `Endpoint.getRelationship: include path(s) ${outside.map((path) => `"${path}"`).join(", ")} ` +
           `are not rooted at the relationship "${name}" of "${base.type}"`,
@@ -3798,7 +3800,8 @@ const capitalize = (value: string): string => value.charAt(0).toUpperCase() + va
 // Looks up a relationship descriptor by name; an unknown name is a programmer
 // error (it is also a compile error at the constructor's call site).
 const descriptorFor = (resource: Any, name: string): Relationship.Descriptor => {
-  const descriptors: R.ReadonlyRecord<string, Relationship.Descriptor> = resource.relationships;
+  const descriptors: Record.ReadonlyRecord<string, Relationship.Descriptor> =
+    resource.relationships;
   const descriptor = descriptors[name];
   if (descriptor === undefined) {
     throw declarationError(`Unknown relationship "${name}" on resource "${resource.type}"`);
@@ -4343,7 +4346,8 @@ const relationshipReading = (
     options?.fields === true
       ? Option.match(reached, {
           onNone: () => [],
-          onSome: (resources) => Arr.dedupe(expandFamilies(resources).map((r) => r.type)),
+          onSome: (resources) =>
+            Array.dedupe(expandFamilies(resources).map((expandFamily) => expandFamily.type)),
         })
       : [];
   // A declared surface's own union, else the reached resources'. Absent while
@@ -7305,7 +7309,7 @@ const relationshipEndpoints = (
   relMap: RelationshipsMap,
   defaults: ResourceDefaults,
 ): Array<HttpApiEndpoint.Top> =>
-  Arr.flatMap(R.toEntries(resource.relationships), ([name, descriptor]) => {
+  Array.flatMap(Record.toEntries(resource.relationships), ([name, descriptor]) => {
     const captured = relationshipConfig(relMap, name);
     if (Option.isNone(captured)) return [];
     const relConfig = captured.value;
@@ -7313,7 +7317,7 @@ const relationshipEndpoints = (
     // A constrained `include` names this resource's paths, not the target's:
     // a relationship endpoint only inherits that the parameter is on.
     const inheritedInclude = pick(relConfig, "include", defaults.include);
-    const include = P.isObjectOrArray(inheritedInclude) ? true : inheritedInclude;
+    const include = Predicate.isObjectOrArray(inheritedInclude) ? true : inheritedInclude;
     const page = toMany ? pick(relConfig, "page", defaults.page) : undefined;
     const shared = {
       ...definedMember(

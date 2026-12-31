@@ -6,9 +6,9 @@
  * error seam's 404 / 409 through the flat presets end to end.
  */
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -63,7 +63,7 @@ const peopleFamily = {
     ops: {
       list: () =>
         Effect.map(Effect.service(Store), (store) => {
-          const items = Arr.fromIterable(MutableHashMap.values(store));
+          const items = Array.fromIterable(MutableHashMap.values(store));
           return { items, totalCount: items.length };
         }),
       get: (id) =>
@@ -106,14 +106,14 @@ const families: ReadonlyArray<Registry.Family<Store>> = [peopleFamily, contestsF
 
 describe("registry ↔ contract", () => {
   it("gives every group a family with exactly its endpoint names", () => {
-    Arr.forEach(R.toEntries(Api.groups), ([identifier, group]) => {
-      const family = families.find((f) => f.group === identifier);
+    Array.forEach(Record.toEntries(Api.groups), ([identifier, group]) => {
+      const family = families.find((candidate) => candidate.group === identifier);
       assert(family !== undefined, identifier);
-      expect(Arr.sort(R.keys<string, unknown>(family.handlers), Order.String)).toEqual(
-        Arr.sort(R.keys<string, unknown>(group.endpoints), Order.String),
+      expect(Array.sort(Record.keys<string, unknown>(family.handlers), Order.String)).toEqual(
+        Array.sort(Record.keys<string, unknown>(group.endpoints), Order.String),
       );
       expect(() => Registry.checkFamily(Api, family)).not.toThrow();
-      Arr.forEach(R.keys<string, unknown>(group.endpoints), (endpoint) => {
+      Array.forEach(Record.keys<string, unknown>(group.endpoints), (endpoint) => {
         expect(Option.isSome(Registry.handlerFor(families, identifier, endpoint))).toBe(true);
       });
     });

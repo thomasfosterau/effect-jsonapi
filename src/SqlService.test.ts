@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpApi } from "effect/http-api";
@@ -100,6 +100,7 @@ const services = Effect.fn("services")(function* () {
   });
   const people = yield* SqlService.make(Person, { table: "people", notFound, conflict });
   const tags = yield* SqlService.make(Tag, { table: "tags", notFound, conflict });
+
   return { articles, people, tags };
 });
 
@@ -368,7 +369,7 @@ describe("SqlService.make", () => {
         relationships: { tags: { table: "article_tags", from: "article_id", to: "tag_id" } },
         operators: {
           like: (sql, column, value) => {
-            assert(P.isString(value));
+            assert(Predicate.isString(value));
             return sql`${column} LIKE ${value}`;
           },
         },
@@ -474,7 +475,7 @@ const failedRules = (options: Conformance.Options) =>
     Effect.scoped,
     Effect.map((report) =>
       report.outcomes
-        .filter((outcome) => P.isTagged(outcome, "Failed"))
+        .filter((outcome) => Predicate.isTagged(outcome, "Failed"))
         .map((outcome) => outcome.rule.id),
     ),
   );

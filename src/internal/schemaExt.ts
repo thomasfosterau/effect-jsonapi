@@ -15,10 +15,10 @@
 // The bare `effect` barrel: the schema-only entry point reaches this module,
 // and `test/entry-points.test.ts` pins `effect` as its only external.
 import * as MutableHashSet from "effect/MutableHashSet";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -56,7 +56,10 @@ export const defaultMaxUndeclaredMemberErrors = 12;
  * else with `JSON.stringify`.
  */
 export const validateMaxUndeclaredMemberErrors = (where: string, cap: number): number => {
-  if (P.isNumber(cap) && (cap === Number.POSITIVE_INFINITY || (Number.isInteger(cap) && cap > 0))) {
+  if (
+    Predicate.isNumber(cap) &&
+    (cap === Number.POSITIVE_INFINITY || (Number.isInteger(cap) && cap > 0))
+  ) {
     return cap;
   }
   throw declarationError(
@@ -82,7 +85,9 @@ export const validateCarriedCap = (where: string, cap: number): number =>
 // with `JSON.stringify` (`"12"`, `true`), or `String` again for a value JSON
 // writes as nothing (a symbol, a function).
 const showValue = (value: number): string =>
-  P.isNumber(value) ? String(value) : Option.getOrElse(tryStringify(value), () => String(value));
+  Predicate.isNumber(value)
+    ? String(value)
+    : Option.getOrElse(tryStringify(value), () => String(value));
 
 // The summary issue's message: "9988 more undeclared members not listed". The
 // count is plain digits (`String`), so a response body never depends on the
@@ -129,24 +134,24 @@ const noMembers = (declared: MutableHashSet.MutableHashSet<PropertyKey>, cap: nu
   // oxlint-disable-next-line effect/require-filter-metadata -- see above: this check must stay anonymous in consumers' OpenAPI
   Schema.makeFilter<unknown>(
     (input, ast, options) => {
-      if (!P.isObject(input)) return "Expected object";
+      if (!Predicate.isObject(input)) return "Expected object";
       const undeclared: Array<PropertyKey> = [
         // An @-member (JSON:API 1.1 §7.10.2) may appear anywhere and is
         // ignored: it is never undeclared, and the struct drops it on decode.
-        ...Arr.filter(
-          R.keys(input),
+        ...Array.filter(
+          Record.keys(input),
           (key) => !MutableHashSet.has(declared, key) && !key.startsWith("@"),
         ),
-        ...Arr.filter(
+        ...Array.filter(
           Object.getOwnPropertySymbols(input),
           (key) =>
             !MutableHashSet.has(declared, key) &&
             Object.prototype.propertyIsEnumerable.call(input, key),
         ),
       ];
-      if (!Arr.isReadonlyArrayNonEmpty(undeclared)) return true;
-      const reported: Array<SchemaIssue.Issue> = Arr.map(
-        Arr.take(undeclared, cap),
+      if (!Array.isReadonlyArrayNonEmpty(undeclared)) return true;
+      const reported: Array<SchemaIssue.Issue> = Array.map(
+        Array.take(undeclared, cap),
         (key) =>
           new SchemaIssue.Pointer(
             [key],
@@ -156,9 +161,9 @@ const noMembers = (declared: MutableHashSet.MutableHashSet<PropertyKey>, cap: nu
       const more = undeclared.length - reported.length;
       return new SchemaIssue.Composite(
         Schema.Unknown.ast,
-        Arr.isReadonlyArrayNonEmpty(reported) && more === 0
+        Array.isReadonlyArrayNonEmpty(reported) && more === 0
           ? reported
-          : Arr.append(
+          : Array.append(
               reported,
               new SchemaIssue.InvalidValue({ message: moreUndeclared(more) }, input, options),
             ),
@@ -185,7 +190,7 @@ const nullAsObject = { message: "Expected object" } as const;
 // A struct with fields drops every key it doesn't declare, @-members
 // included; one with no fields returns its input as is, so for it they are
 // dropped by a decoding step of their own.
-const isAtMember = (key: PropertyKey): boolean => P.isString(key) && key.startsWith("@");
+const isAtMember = (key: PropertyKey): boolean => Predicate.isString(key) && key.startsWith("@");
 
 // The OpenAPI document renders this encoded side, so it carries the closed
 // object the closing check describes; the check itself runs on the outer node.
@@ -200,10 +205,10 @@ const EmptyObject = Schema.Struct({}).annotate(nullAsObject).check(describedClos
 // with no @-member (the usual case) is returned as is. Every other own
 // enumerable key, a symbol included, is kept for the closing check to judge.
 const withoutAtMembers = (input: typeof EmptyObject.Type): typeof EmptyObject.Type =>
-  P.isObject(input) && Arr.some(R.keys(input), isAtMember)
-    ? R.fromEntries(
-        Arr.map(
-          Arr.filter(
+  Predicate.isObject(input) && Array.some(Record.keys(input), isAtMember)
+    ? Record.fromEntries(
+        Array.map(
+          Array.filter(
             Reflect.ownKeys(input),
             (key) => !isAtMember(key) && Object.prototype.propertyIsEnumerable.call(input, key),
           ),
@@ -221,8 +226,8 @@ const dropAtMembers = EmptyObject.pipe(
 
 // Drops every member of its input, so an empty struct hands the handler `{}`.
 const dropAll = SchemaTransformation.transform<
-  R.ReadonlyRecord<string, unknown>,
-  R.ReadonlyRecord<string, unknown>
+  Record.ReadonlyRecord<string, unknown>,
+  Record.ReadonlyRecord<string, unknown>
 >({
   decode: () => ({}),
   encode: () => ({}),
@@ -237,7 +242,7 @@ const openStruct = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ): Schema.Struct<Fields> => {
   const struct = Schema.Struct(fields);
-  if (!R.isEmptyReadonlyRecord(fields)) return struct;
+  if (!Record.isEmptyReadonlyRecord(fields)) return struct;
   const { ast } = struct;
   return struct.rebuild(
     new SchemaAST.Objects(
@@ -304,7 +309,7 @@ export const closedStruct = <const Fields extends Schema.Struct.Fields>(
   cap: number,
 ): Schema.Struct<Fields> => {
   if (cap === IGNORE_UNDECLARED_MEMBERS) return openStruct(fields);
-  const empty = R.isEmptyReadonlyRecord(fields);
+  const empty = Record.isEmptyReadonlyRecord(fields);
   const struct = empty
     ? Schema.Struct<Fields>(fields).annotate(nullAsObject)
     : Schema.Struct(fields);
@@ -338,7 +343,7 @@ export const closedStruct = <const Fields extends Schema.Struct.Fields>(
  */
 export function wireStruct<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
-  mapping: R.ReadonlyRecord<string, string>,
+  mapping: Record.ReadonlyRecord<string, string>,
   cap?: number,
   component?: Option.Option<string>,
 ): Schema.Struct<Fields>;
@@ -347,17 +352,17 @@ export function wireStruct<const Fields extends Schema.Struct.Fields>(
 // `Resource.WireStruct`.
 export function wireStruct(
   fields: Schema.Struct.Fields,
-  mapping: R.ReadonlyRecord<string, string>,
+  mapping: Record.ReadonlyRecord<string, string>,
   cap?: number,
   component: Option.Option<string> = Option.none(),
 ): Schema.Top & { readonly fields: Schema.Struct.Fields } {
   const struct = Schema.Struct(fields);
-  const renamed = R.filter(mapping, (_, key) => Object.hasOwn(fields, key));
-  if (R.isEmptyReadonlyRecord(renamed)) {
+  const renamed = Record.filter(mapping, (_, key) => Object.hasOwn(fields, key));
+  if (Record.isEmptyReadonlyRecord(renamed)) {
     return cap === undefined ? named(struct, component) : closedStruct(fields, cap);
   }
-  const wireFields = R.fromEntries(
-    R.toEntries(fields).map(
+  const wireFields = Record.fromEntries(
+    Record.toEntries(fields).map(
       ([key, field]) => [renamedKey(renamed, key), Schema.toEncoded(field)] as const,
     ),
   );
@@ -367,8 +372,8 @@ export function wireStruct(
     Schema.decodeTo(
       struct,
       SchemaTransformation.transform<
-        R.ReadonlyRecord<string, unknown>,
-        R.ReadonlyRecord<string, unknown>
+        Record.ReadonlyRecord<string, unknown>,
+        Record.ReadonlyRecord<string, unknown>
       >({
         decode: (input) => renameKeys(input, inverse(renamed)),
         encode: (input) => renameKeys(input, renamed),
@@ -379,18 +384,20 @@ export function wireStruct(
 }
 
 // `mapping` read backwards: each wire name to its key.
-const inverse = (mapping: R.ReadonlyRecord<string, string>): R.ReadonlyRecord<string, string> =>
-  R.fromEntries(R.toEntries(mapping).map(([key, wire]) => [wire, key] as const));
+const inverse = (
+  mapping: Record.ReadonlyRecord<string, string>,
+): Record.ReadonlyRecord<string, string> =>
+  Record.fromEntries(Record.toEntries(mapping).map(([key, wire]) => [wire, key] as const));
 
 // A copy of `input` with each key `mapping` names under its new name.
 const renameKeys = (
-  input: R.ReadonlyRecord<string, unknown>,
-  mapping: R.ReadonlyRecord<string, string>,
-): R.ReadonlyRecord<string, unknown> =>
-  R.fromEntries(
-    R.toEntries(input).map(([key, value]) => [renamedKey(mapping, key), value] as const),
+  input: Record.ReadonlyRecord<string, unknown>,
+  mapping: Record.ReadonlyRecord<string, string>,
+): Record.ReadonlyRecord<string, unknown> =>
+  Record.fromEntries(
+    Record.toEntries(input).map(([key, value]) => [renamedKey(mapping, key), value] as const),
   );
 
 // The name `mapping` gives `key` (an own entry only), or `key` itself.
-const renamedKey = (mapping: R.ReadonlyRecord<string, string>, key: string): string =>
-  Option.getOrElse(R.get(mapping, key), () => key);
+const renamedKey = (mapping: Record.ReadonlyRecord<string, string>, key: string): string =>
+  Option.getOrElse(Record.get(mapping, key), () => key);

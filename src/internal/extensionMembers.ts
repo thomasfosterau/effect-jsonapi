@@ -5,10 +5,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
@@ -29,8 +29,8 @@ export const namespaced = (
   { uri, namespace }: Declared,
   fields: Schema.Struct.Fields,
 ): Schema.Struct.Fields =>
-  R.fromEntries(
-    R.toEntries(fields).map(
+  Record.fromEntries(
+    Record.toEntries(fields).map(
       ([name, field]) =>
         [
           `${namespace}:${name}`,
@@ -65,7 +65,7 @@ export const extensionsIn = (asts: ReadonlyArray<SchemaAST.AST>): ReadonlyArray<
   const visit = (ast: SchemaAST.AST): ReadonlyArray<Declared> => {
     if (MutableHashSet.has(seen, ast)) return [];
     MutableHashSet.add(seen, ast);
-    return [...Option.toArray(declaredOn(ast)), ...Arr.flatMap(within(ast), visit)];
+    return [...Option.toArray(declaredOn(ast)), ...Array.flatMap(within(ast), visit)];
   };
-  return Arr.dedupeWith(Arr.flatMap(asts, visit), (one, other) => one.uri === other.uri);
+  return Array.dedupeWith(Array.flatMap(asts, visit), (one, other) => one.uri === other.uri);
 };

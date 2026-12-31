@@ -11,7 +11,7 @@ export class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNo
   code: "not_found",
   title: "Resource not found",
   fields: { id: Schema.String },
-  detail: (e) => `Article ${e.id} not found`,
+  detail: (entry) => `Article ${entry.id} not found`,
 }) {}
 
 /**
@@ -24,8 +24,8 @@ export class PersonNotFound extends ApiError.make<PersonNotFound>()("PersonNotFo
   code: "person_not_found",
   title: "Person not found",
   fields: { id: Schema.String, pointer: Schema.optionalKey(Schema.String) },
-  detail: (e) => `Person ${e.id} not found`,
-  source: (e) => Option.map(Option.fromUndefinedOr(e.pointer), (pointer) => ({ pointer })),
+  detail: (entry) => `Person ${entry.id} not found`,
+  source: (entry) => Option.map(Option.fromUndefinedOr(entry.pointer), (pointer) => ({ pointer })),
 }) {}
 
 /** A write naming a comment the store does not hold; `pointer` as on {@link PersonNotFound}. */
@@ -34,8 +34,8 @@ export class CommentNotFound extends ApiError.make<CommentNotFound>()("CommentNo
   code: "comment_not_found",
   title: "Comment not found",
   fields: { id: Schema.String, pointer: Schema.optionalKey(Schema.String) },
-  detail: (e) => `Comment ${e.id} not found`,
-  source: (e) => Option.map(Option.fromUndefinedOr(e.pointer), (pointer) => ({ pointer })),
+  detail: (entry) => `Comment ${entry.id} not found`,
+  source: (entry) => Option.map(Option.fromUndefinedOr(entry.pointer), (pointer) => ({ pointer })),
 }) {}
 
 /** A write naming a tag the store does not hold; `pointer` as on {@link PersonNotFound}. */
@@ -44,8 +44,8 @@ export class TagNotFound extends ApiError.make<TagNotFound>()("TagNotFound", {
   code: "tag_not_found",
   title: "Tag not found",
   fields: { id: Schema.String, pointer: Schema.optionalKey(Schema.String) },
-  detail: (e) => `Tag ${e.id} not found`,
-  source: (e) => Option.map(Option.fromUndefinedOr(e.pointer), (pointer) => ({ pointer })),
+  detail: (entry) => `Tag ${entry.id} not found`,
+  source: (entry) => Option.map(Option.fromUndefinedOr(entry.pointer), (pointer) => ({ pointer })),
 }) {}
 
 export class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", {
@@ -53,7 +53,7 @@ export class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", {
   code: "title_taken",
   title: "Title already taken",
   fields: { title: Schema.String },
-  detail: (e) => `An article titled "${e.title}" already exists`,
+  detail: (entry) => `An article titled "${entry.title}" already exists`,
 }) {}
 
 export class ExportNotFound extends ApiError.make<ExportNotFound>()("ExportNotFound", {
@@ -61,7 +61,7 @@ export class ExportNotFound extends ApiError.make<ExportNotFound>()("ExportNotFo
   code: "export_not_found",
   title: "Export not found",
   fields: { id: Schema.String },
-  detail: (e) => `Export ${e.id} not found`,
+  detail: (entry) => `Export ${entry.id} not found`,
 }) {}
 
 export class ExportJobNotFound extends ApiError.make<ExportJobNotFound>()("ExportJobNotFound", {
@@ -69,5 +69,5 @@ export class ExportJobNotFound extends ApiError.make<ExportJobNotFound>()("Expor
   code: "export_job_not_found",
   title: "Export job not found",
   fields: { id: Schema.String },
-  detail: (e) => `Export job ${e.id} not found`,
+  detail: (entry) => `Export job ${entry.id} not found`,
 }) {}

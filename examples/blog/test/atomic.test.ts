@@ -102,6 +102,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: Article.Id.make(articleId) },
               query: {},
             });
+
             return { document, linkage };
           }),
         );
@@ -277,6 +278,7 @@ layer(Provided, { buildPerTest: true })((it) => {
                 ]),
               ),
             });
+
             return { after, document };
           }),
         );
@@ -442,6 +444,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: sampleArticle.id },
               query: {},
             });
+
             return {
               exit,
               articles: list.data.map((article) => article.attributes.title),
@@ -507,6 +510,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: sampleArticle.id },
               query: {},
             });
+
             return { exit, tags: after.data?.relationships?.tags?.data };
           }),
         );
@@ -581,6 +585,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id: sampleArticle.id },
               query: {},
             });
+
             return {
               exit,
               linked: {
@@ -649,6 +654,7 @@ layer(Provided, { buildPerTest: true })((it) => {
               params: { id },
               query: {},
             });
+
             return {
               tags: article.data?.relationships?.tags?.data,
               comments: linked.data.map((ref) => ref.id),
@@ -692,6 +698,7 @@ layer(Provided, { buildPerTest: true })((it) => {
             const after = yield* Effect.exit(
               client.comments.get({ params: { id: created.data.id }, query: {} }),
             );
+
             return { removed, after };
           }),
         );

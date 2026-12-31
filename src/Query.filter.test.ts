@@ -1,12 +1,12 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf, it, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -72,23 +72,23 @@ type Ast = typeof codec.Type;
 // A generated tree is an `Ast` when it holds only this resource's fields.
 const isAst = Schema.is(Schema.toType(codec));
 const isCompareOperator = Schema.is(Schema.Literals(["eq", "ne", "lt", "lte", "gt", "gte"]));
-const decode = (record: R.ReadonlyRecord<string, unknown>): Ast =>
+const decode = (record: Record.ReadonlyRecord<string, unknown>): Ast =>
   Schema.decodeUnknownSync(codec)(record);
 const encode = (ast: Ast): Record<string, string> => Schema.encodeSync(codec)(ast);
 const canonical = (
-  record: R.ReadonlyRecord<string, unknown>,
-): ReadonlyArray<readonly [string, string]> => R.toEntries(encode(decode(record)));
+  record: Record.ReadonlyRecord<string, unknown>,
+): ReadonlyArray<readonly [string, string]> => Record.toEntries(encode(decode(record)));
 
 // The first segment of a Standard Schema issue path, as text: a segment is a
 // property key or a `{ key }` object.
 const firstKey = (path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>): string => {
   const segment = path?.[0];
-  return String(P.isObject(segment) ? segment.key : segment);
+  return String(Predicate.isObject(segment) ? segment.key : segment);
 };
 
 // The offending keys of a failed decode, in order, with their messages.
 const failures = (
-  record: R.ReadonlyRecord<string, unknown>,
+  record: Record.ReadonlyRecord<string, unknown>,
 ): ReadonlyArray<{ readonly key: string; readonly message: string }> => {
   const result = Schema.decodeUnknownResult(codec)(record);
   assert(Result.isFailure(result), "expected the decode to fail");
@@ -105,7 +105,7 @@ const lte = Filter.lte;
 // The query-string spelling of a pair list, for reading the design's examples
 // side by side with the assertions.
 const url = (pairs: ReadonlyArray<readonly [string, string]>): string =>
-  pairs.map(([k, v]) => `${k}=${v}`).join("&");
+  pairs.map(([key, value]) => `${key}=${value}`).join("&");
 
 // ---------------------------------------------------------------------------
 // §3.4 worked examples
@@ -127,7 +127,7 @@ describe("Query.Filter: the design's worked examples (§3.4)", () => {
     ["filter[title]", "Hello\\, world", eq("title", "Hello, world")],
   ];
 
-  Arr.forEach(examples, ([key, value, ast]) => {
+  Array.forEach(examples, ([key, value, ast]) => {
     it(`${key}=${value} decodes and re-encodes canonically`, () => {
       expect(decode({ [key]: value })).toEqual(ast);
       expect(encode(ast)).toEqual({ [key]: value });
@@ -149,7 +149,7 @@ describe("Query.Filter: the design's worked examples (§3.4)", () => {
         "filter[x][condition][value]": "18",
       },
     ];
-    Arr.forEach(spellings, (spelling) => {
+    Array.forEach(spellings, (spelling) => {
       expect(decode(spelling)).toEqual(tree);
       expect(url(canonical(spelling))).toBe("filter[age][gt]=18&filter[status]=open");
     });
@@ -210,7 +210,7 @@ describe("Query.Filter: the design's worked examples (§3.4)", () => {
     expect(canonical(input)).toEqual(expected);
     // ids are a function of the tree: a hand-built tree in any member order encodes the same
     expect(
-      R.toEntries(
+      Record.toEntries(
         encode(
           Filter.or(
             Filter.and(eq("status", "done"), lte("age", 18)),
@@ -220,11 +220,11 @@ describe("Query.Filter: the design's worked examples (§3.4)", () => {
       ),
     ).toEqual(expected);
     // and the canonical string decodes to the same tree
-    expect(decode(R.fromEntries(expected))).toEqual(tree);
+    expect(decode(Record.fromEntries(expected))).toEqual(tree);
   });
 
   it("encodes NOT (status = open) in the group form", () => {
-    const pairs = R.toEntries(encode(Filter.not(eq("status", "open"))));
+    const pairs = Record.toEntries(encode(Filter.not(eq("status", "open"))));
     expect(pairs).toEqual([
       ["filter[g0][group][conjunction]", "NOT"],
       ["filter[c0][condition][path]", "status"],
@@ -232,7 +232,7 @@ describe("Query.Filter: the design's worked examples (§3.4)", () => {
       ["filter[c0][condition][value]", "open"],
       ["filter[c0][condition][memberOf]", "g0"],
     ]);
-    expect(decode(R.fromEntries(pairs))).toEqual(Filter.not(eq("status", "open")));
+    expect(decode(Record.fromEntries(pairs))).toEqual(Filter.not(eq("status", "open")));
   });
 });
 
@@ -322,7 +322,7 @@ describe("Query.Filter: shorthand and literals", () => {
     // single-value In is written [in], so it does not come back as eq
     expect(encode(Filter.isIn("priority", [1]))).toEqual({ "filter[priority][in]": "1" });
     // And with one member is a different tree from the member alone
-    expect(R.keys(encode(Filter.and(eq("status", "open"))))).toEqual([
+    expect(Record.keys(encode(Filter.and(eq("status", "open"))))).toEqual([
       "filter[g0][group][conjunction]",
       "filter[c0][condition][path]",
       "filter[c0][condition][operator]",
@@ -334,28 +334,28 @@ describe("Query.Filter: shorthand and literals", () => {
     );
     // a repeated (field, operator) pair needs the group form
     const repeated = Filter.and(gt("age", 18), gt("age", 20));
-    expect(R.keys(encode(repeated))[0]).toBe("filter[g0][group][conjunction]");
+    expect(Record.keys(encode(repeated))[0]).toBe("filter[g0][group][conjunction]");
     expect(decode(encode(repeated))).toEqual(repeated);
     // a bare eq and a bare in on the same field would share a key
     const shared = Filter.and(eq("title", "a"), Filter.isIn("title", ["a", "b"]));
-    expect(R.keys(encode(shared))[0]).toBe("filter[g0][group][conjunction]");
+    expect(Record.keys(encode(shared))[0]).toBe("filter[g0][group][conjunction]");
     expect(decode(encode(shared))).toEqual(shared);
     // empty groups are representable, in the group form
     expect(encode(Filter.and())).toEqual({ "filter[g0][group][conjunction]": "AND" });
     expect(encode(Filter.or())).toEqual({ "filter[g0][group][conjunction]": "OR" });
     expect(decode({ "filter[g][group][conjunction]": "OR" })).toEqual(Filter.or());
     // any Or or Not, or a nested group, is the group form
-    expect(R.keys(encode(Filter.or(eq("status", "open"), eq("status", "done"))))[0]).toBe(
+    expect(Record.keys(encode(Filter.or(eq("status", "open"), eq("status", "done"))))[0]).toBe(
       "filter[g0][group][conjunction]",
     );
-    expect(R.keys(encode(Filter.and(eq("status", "open"), Filter.and())))[0]).toBe(
+    expect(Record.keys(encode(Filter.and(eq("status", "open"), Filter.and())))[0]).toBe(
       "filter[g0][group][conjunction]",
     );
   });
 
   it("sorts shorthand pairs by key, code-point order (§3.3)", () => {
     expect(
-      R.keys(
+      Record.keys(
         encode(
           Filter.and(eq("status", "open"), Filter.isNull("deletedAt"), gt("age", 1), lte("age", 9)),
         ),
@@ -430,7 +430,7 @@ describe("Query.Filter: normal form", () => {
     expect(decode({ "filter[title][in]": "\u{1F600},！" })).toEqual(
       Filter.isIn("title", ["！", "\u{1F600}"]),
     );
-    expect(Arr.sort(["\u{1F600}", "！"], Order.String)).toEqual(["\u{1F600}", "！"]);
+    expect(Array.sort(["\u{1F600}", "！"], Order.String)).toEqual(["\u{1F600}", "！"]);
   });
 
   it("decode returns normal form, and encode normalises a hand-built tree", () => {
@@ -489,7 +489,7 @@ describe("Query.Filter: §6 semantics — the literal rules the codec enforces",
     // NULL in a literal position, which no tree may hold
     const NoneAsNull = Schema.String.pipe(
       Schema.decodeTo(Schema.NullOr(Schema.String), {
-        decode: SchemaGetter.transform((s: string) => (s === "none" ? null : s)),
+        decode: SchemaGetter.transform((text: string) => (text === "none" ? null : text)),
         encode: SchemaGetter.transform((value) => value ?? "none"),
       }),
     );
@@ -528,7 +528,7 @@ describe("Query.Filter: §6 semantics — the literal rules the codec enforces",
   });
 
   it("F-COERCE-4: one spelling per value, so equal filters share a canonical string", () => {
-    Arr.forEach(["010", "+1e1", "10.0", "1.0e1"], (spelling) => {
+    Array.forEach(["010", "+1e1", "10.0", "1.0e1"], (spelling) => {
       expect(canonical({ "filter[age]": spelling })).toEqual([["filter[age]", "10"]]);
     });
     expect(canonical({ "filter[age]": "-0" })).toEqual([["filter[age]", "0"]]);
@@ -656,7 +656,7 @@ describe("Query.Filter: rejections name the offending key", () => {
   });
 
   it("rejects malformed keys", () => {
-    Arr.forEach(
+    Array.forEach(
       [
         "filter[a][b][c]",
         "filter[a][b][c][d]",
@@ -675,7 +675,7 @@ describe("Query.Filter: rejections name the offending key", () => {
   it("reports one issue per offending key, in key order", () => {
     expect(
       failures({ "filter[body]": "x", "filter[age][gt]": "abc", "filter[status]": "open" }).map(
-        (f) => f.key,
+        (failure) => failure.key,
       ),
     ).toEqual(["filter[body]", "filter[age][gt]"]);
   });
@@ -683,7 +683,7 @@ describe("Query.Filter: rejections name the offending key", () => {
   it("rejects on encode what it would reject on decode: an unknown field or undeclared operator", () => {
     const encoded = (ast: Filter.Node) => Schema.encodeUnknownResult(codec)(ast);
     // `title` declares eq ne in nin; `flag` declares eq only; `deletedAt` declares isnull gte lte
-    Arr.forEach(
+    Array.forEach(
       [
         [Filter.lt("title", "x"), /Operator "lt" is not declared on field "title"/],
         [Filter.isIn("flag", [true]), /Operator "in" is not declared on field "flag"/],
@@ -831,13 +831,12 @@ describe("Query.Filter: rejections name the offending key", () => {
       ]);
       expect(
         failures({ "filter[c][condition][path]": "age", "filter[c][condition][value]": "1" }).map(
-          (f) => f.key,
+          (failure) => failure.key,
         ),
       ).toEqual(["filter[c][condition][operator]"]);
-      expect(failures({ "filter[c][condition][path]": "age" }).map((f) => f.key)).toEqual([
-        "filter[c][condition][operator]",
-        "filter[c][condition][value]",
-      ]);
+      expect(
+        failures({ "filter[c][condition][path]": "age" }).map((failure) => failure.key),
+      ).toEqual(["filter[c][condition][operator]", "filter[c][condition][value]"]);
     });
 
     it("rejects a dangling or non-group memberOf at the memberOf key", () => {
@@ -935,9 +934,9 @@ describe("Query.Filter: rejections name the offending key", () => {
 // A small deterministic PRNG (mulberry32), so a failure reproduces from the seed.
 const mulberry32 = (seed: number) => (): number => {
   seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  let product = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  product = (product + Math.imul(product ^ (product >>> 7), 61 | product)) ^ product;
+  return ((product ^ (product >>> 14)) >>> 0) / 4294967296;
 };
 
 const SEED = 20260903;
@@ -963,7 +962,7 @@ const filterGenerator = (seed: number) => {
     age: () => int(2001) - 1000 + pick([0, 0.5, 0.25, 0.125]),
     priority: () => int(21) - 10,
     title: () =>
-      Array.from({ length: int(4) }, () =>
+      globalThis.Array.from({ length: int(4) }, () =>
         pick(["a", "b", ",", "\\", " ", "é", "\u{1F600}", "！", "x,y", "\\,"]),
       ).join(""),
     deletedAt: () => at(int(2_000_000_000) * 1000),
@@ -972,7 +971,7 @@ const filterGenerator = (seed: number) => {
     limit: () => int(100),
     author: () => Person.Id.make(String(int(50))),
   };
-  const fieldNames: ReadonlyArray<FilterableKeys<typeof Article>> = R.keys(literal);
+  const fieldNames: ReadonlyArray<FilterableKeys<typeof Article>> = Record.keys(literal);
 
   const condition = (): Filter.Node => {
     const field = pick(fieldNames);
@@ -980,7 +979,7 @@ const filterGenerator = (seed: number) => {
     const op = pick(operators);
     const values = (): [unknown, ...Array<unknown>] => [
       literal[field](),
-      ...Array.from({ length: int(4) }, literal[field]),
+      ...globalThis.Array.from({ length: int(4) }, literal[field]),
     ];
     return Match.value(op).pipe(
       Match.when("in", (): Filter.Node => ({ _tag: "In", field, values: values() })),
@@ -1000,7 +999,7 @@ const filterGenerator = (seed: number) => {
     if (depth >= 4 || random() < 0.45) return condition();
     const kind = int(3);
     if (kind === 2) return { _tag: "Not", member: node(depth + 1) };
-    const members = Array.from({ length: int(5) }, () => node(depth + 1));
+    const members = globalThis.Array.from({ length: int(5) }, () => node(depth + 1));
     return { _tag: kind === 0 ? "And" : "Or", members };
   };
 
@@ -1010,7 +1009,7 @@ const filterGenerator = (seed: number) => {
 describe(`Query.Filter: generated round trips (seed ${SEED}, ${CASES} cases)`, () => {
   const { node } = filterGenerator(SEED);
 
-  const cases = Array.from({ length: CASES }, (_, i) => [i, node(0)] as const);
+  const cases = globalThis.Array.from({ length: CASES }, (_, index) => [index, node(0)] as const);
 
   it.each(cases)(
     "case %i: decode ∘ encode is identity on normal form, and encode ∘ decode ∘ encode is encode",
@@ -1020,55 +1019,67 @@ describe(`Query.Filter: generated round trips (seed ${SEED}, ${CASES} cases)`, (
       const encoded = encode(normal);
       const decoded = decode(encoded);
       expect(decoded).toEqual(normal);
-      expect(R.toEntries(encode(decoded))).toEqual(R.toEntries(encoded));
+      expect(Record.toEntries(encode(decoded))).toEqual(Record.toEntries(encoded));
       // encoding never depends on the input's order or duplicates
-      expect(R.toEntries(encode(tree))).toEqual(R.toEntries(encoded));
+      expect(Record.toEntries(encode(tree))).toEqual(Record.toEntries(encoded));
     },
   );
 
   it("covers the shapes the invariants are meant to stress", () => {
     const trees = cases.map(([, tree]) => tree);
     const has = (predicate: (n: Filter.Node) => boolean): boolean => {
-      const visit = (n: Filter.Node): boolean =>
-        predicate(n) ||
-        (P.isTagged(n, "And") || P.isTagged(n, "Or")
-          ? n.members.some(visit)
-          : P.isTagged(n, "Not")
-            ? visit(n.member)
+      const visit = (value: Filter.Node): boolean =>
+        predicate(value) ||
+        (Predicate.isTagged(value, "And") || Predicate.isTagged(value, "Or")
+          ? value.members.some(visit)
+          : Predicate.isTagged(value, "Not")
+            ? visit(value.member)
             : false);
       return trees.some(visit);
     };
     expect(
-      has((n) => (P.isTagged(n, "And") || P.isTagged(n, "Or")) && n.members.length === 1),
+      has(
+        (value) =>
+          (Predicate.isTagged(value, "And") || Predicate.isTagged(value, "Or")) &&
+          value.members.length === 1,
+      ),
     ).toBe(true);
-    expect(has((n) => P.isTagged(n, "Not") && P.isTagged(n.member, "Not"))).toBe(true);
+    expect(
+      has((value) => Predicate.isTagged(value, "Not") && Predicate.isTagged(value.member, "Not")),
+    ).toBe(true);
     expect(
       has(
-        (n) => (P.isTagged(n, "And") || P.isTagged(n, "Or")) && Arr.isReadonlyArrayEmpty(n.members),
+        (value) =>
+          (Predicate.isTagged(value, "And") || Predicate.isTagged(value, "Or")) &&
+          Array.isReadonlyArrayEmpty(value.members),
       ),
     ).toBe(true);
     expect(
       has(
-        (n) =>
-          (P.isTagged(n, "And") || P.isTagged(n, "Or")) &&
-          Arr.dedupe(
-            n.members.filter((m) => P.isTagged(m, "Compare")).map((m) => `${m.field}/${m.op}`),
-          ).length < n.members.filter((m) => P.isTagged(m, "Compare")).length,
+        (value) =>
+          (Predicate.isTagged(value, "And") || Predicate.isTagged(value, "Or")) &&
+          Array.dedupe(
+            value.members
+              .filter((member) => Predicate.isTagged(member, "Compare"))
+              .map((member) => `${member.field}/${member.op}`),
+          ).length < value.members.filter((member) => Predicate.isTagged(member, "Compare")).length,
       ),
     ).toBe(true);
     expect(
       has(
-        (n) =>
-          (P.isTagged(n, "In") || P.isTagged(n, "NotIn")) &&
-          n.values.some((v) => P.isString(v) && /[,\\]/.test(v)),
+        (value) =>
+          (Predicate.isTagged(value, "In") || Predicate.isTagged(value, "NotIn")) &&
+          value.values.some(
+            (innerValue) => Predicate.isString(innerValue) && /[,\\]/.test(innerValue),
+          ),
       ),
     ).toBe(true);
     expect(
       has(
-        (n) =>
-          P.isTagged(n, "Not") &&
-          P.isTagged(n.member, "Or") &&
-          n.member.members.some((m) => P.isTagged(m, "And")),
+        (value) =>
+          Predicate.isTagged(value, "Not") &&
+          Predicate.isTagged(value.member, "Or") &&
+          value.member.members.some((member) => Predicate.isTagged(member, "And")),
       ),
     ).toBe(true);
   });
@@ -1090,10 +1101,11 @@ describe("Query.canonical with filter: true", () => {
     filter: true,
   });
   type Decoded = typeof query.Type;
-  const decodeQuery: (input: R.ReadonlyRecord<string, unknown>) => Decoded =
+  const decodeQuery: (input: Record.ReadonlyRecord<string, unknown>) => Decoded =
     Schema.decodeUnknownSync(query);
   const canonical = Query.canonical(query);
-  const parse = (s: string): Record<string, string> => R.fromEntries(new URLSearchParams(s));
+  const parse = (text: string): Record<string, string> =>
+    Record.fromEntries(new URLSearchParams(text));
 
   it("places the grammar's pairs between fields and sort, in the encoder's order", () => {
     expect(
@@ -1122,7 +1134,7 @@ describe("Query.canonical with filter: true", () => {
   });
 
   it("is byte-identical for the two-condition filter written three ways, in any key order", () => {
-    const spellings: ReadonlyArray<R.ReadonlyRecord<string, unknown>> = [
+    const spellings: ReadonlyArray<Record.ReadonlyRecord<string, unknown>> = [
       { "filter[status]": "open", "filter[age][gt]": "18", sort: "title", include: "author" },
       { include: ["author"], "filter[age][gt]": "18", sort: "title", "filter[status][eq]": "open" },
       {
@@ -1137,7 +1149,7 @@ describe("Query.canonical with filter: true", () => {
       },
     ];
     const strings = spellings.map((spelling) => canonical(decodeQuery(spelling)));
-    expect(Arr.dedupe(strings).length).toBe(1);
+    expect(Array.dedupe(strings).length).toBe(1);
     expect(strings[0]).toBe("include=author&filter[age][gt]=18&filter[status]=open&sort=title");
   });
 
@@ -1160,17 +1172,17 @@ describe("Query.canonical with filter: true", () => {
     // `page` are never empty objects (an empty group has no wire form and
     // decodes as absent).
     const decodedQuery = (): Decoded => {
-      const q: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-      if (random() < 0.7) q.include = subset(["author", "editor", "comments"] as const);
+      const mutable: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
+      if (random() < 0.7) mutable.include = subset(["author", "editor", "comments"] as const);
       if (random() < 0.7) {
-        const fields: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
+        const fields: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
         if (random() < 0.7) fields.articles = subset(attributes);
-        if (random() < 0.5 || Arr.isReadonlyArrayEmpty(R.keys(fields)))
+        if (random() < 0.5 || Array.isReadonlyArrayEmpty(Record.keys(fields)))
           fields.people = subset(["name"] as const);
-        q.fields = fields;
+        mutable.fields = fields;
       }
       if (random() < 0.7) {
-        q.sort = subset(attributes).map((field) => ({
+        mutable.sort = subset(attributes).map((field) => ({
           field,
           direction: pick(["asc", "desc"] as const),
         }));
@@ -1178,57 +1190,64 @@ describe("Query.canonical with filter: true", () => {
       if (random() < 0.7) {
         const page: Record<string, number> = {};
         if (random() < 0.7) page.offset = int(1000);
-        if (random() < 0.7 || Arr.isReadonlyArrayEmpty(R.keys(page))) page.limit = int(100);
-        q.page = page;
+        if (random() < 0.7 || Array.isReadonlyArrayEmpty(Record.keys(page))) page.limit = int(100);
+        mutable.page = page;
       }
       if (random() < 0.8) {
         const tree = node(0);
         assert(isAst(tree));
-        q.filter = Filter.normalise(tree, fields);
+        mutable.filter = Filter.normalise(tree, fields);
       }
-      return q;
+      return mutable;
     };
 
-    const cases = Array.from({ length: CANONICAL_CASES }, (_, i) => [i, decodedQuery()] as const);
+    const cases = globalThis.Array.from(
+      { length: CANONICAL_CASES },
+      (_, index) => [index, decodedQuery()] as const,
+    );
 
     it.each(cases)(
       "case %i: decode ∘ parse ∘ canonical is identity, and canonical is idempotent",
-      (_, q) => {
-        const s = canonical(q);
-        const params = new URLSearchParams(s);
+      (_, value) => {
+        const canonicalText = canonical(value);
+        const params = new URLSearchParams(canonicalText);
         // canonical output never repeats a key, so a record parse is lossless
-        expect([...params.keys()].length).toBe(Arr.dedupe(params.keys()).length);
-        const back = decodeQuery(parse(s));
-        expect(back).toEqual(q);
-        expect(canonical(back)).toBe(s);
+        expect([...params.keys()].length).toBe(Array.dedupe(params.keys()).length);
+        const back = decodeQuery(parse(canonicalText));
+        expect(back).toEqual(value);
+        expect(canonical(back)).toBe(canonicalText);
       },
     );
 
     it("covers every family, both filter forms, and a value that needs escaping", () => {
-      const queries = cases.map(([, q]) => q);
-      const strings = cases.map(([, q]) => canonical(q));
-      expect(
-        queries.some((q) => q.include !== undefined && Arr.isReadonlyArrayNonEmpty(q.include)),
-      ).toBe(true);
-      expect(
-        queries.some((q) => q.fields?.articles !== undefined && q.fields.people !== undefined),
-      ).toBe(true);
-      expect(queries.some((q) => q.sort !== undefined && q.sort.length > 1)).toBe(true);
-      expect(queries.some((q) => q.page?.offset !== undefined && q.page.limit !== undefined)).toBe(
-        true,
-      );
-      expect(queries.some((q) => q.filter !== undefined)).toBe(true);
-      expect(strings.some((s) => s.includes("[group][conjunction]"))).toBe(true);
-      expect(
-        strings.some((s) => /&filter\[[a-zA-Z]+\]=/.test(s) && !s.includes("[condition]")),
-      ).toBe(true);
-      expect(strings.some((s) => s.includes("%5C%2C"))).toBe(true);
+      const queries = cases.map(([, value]) => value);
+      const strings = cases.map(([, value]) => canonical(value));
       expect(
         queries.some(
-          (q) =>
-            R.keys<string, unknown>(q).length === 5 &&
-            Arr.isReadonlyArrayNonEmpty(q.include ?? []) &&
-            Arr.isReadonlyArrayNonEmpty(q.sort ?? []),
+          (value) => value.include !== undefined && Array.isReadonlyArrayNonEmpty(value.include),
+        ),
+      ).toBe(true);
+      expect(
+        queries.some(
+          (value) => value.fields?.articles !== undefined && value.fields.people !== undefined,
+        ),
+      ).toBe(true);
+      expect(queries.some((value) => value.sort !== undefined && value.sort.length > 1)).toBe(true);
+      expect(
+        queries.some((value) => value.page?.offset !== undefined && value.page.limit !== undefined),
+      ).toBe(true);
+      expect(queries.some((value) => value.filter !== undefined)).toBe(true);
+      expect(strings.some((text) => text.includes("[group][conjunction]"))).toBe(true);
+      expect(
+        strings.some((text) => /&filter\[[a-zA-Z]+\]=/.test(text) && !text.includes("[condition]")),
+      ).toBe(true);
+      expect(strings.some((text) => text.includes("%5C%2C"))).toBe(true);
+      expect(
+        queries.some(
+          (value) =>
+            Record.keys<string, unknown>(value).length === 5 &&
+            Array.isReadonlyArrayNonEmpty(value.include ?? []) &&
+            Array.isReadonlyArrayNonEmpty(value.sort ?? []),
         ),
       ).toBe(true);
     });
@@ -1363,7 +1382,7 @@ describe("Query.schema with filter: true", () => {
       filter: Filter.or(eq("status", "open"), Filter.isNull("deletedAt")),
       page: { offset: 0, limit: 10 },
     });
-    expect(R.toEntries<string, unknown>(encoded)).toEqual([
+    expect(Record.toEntries<string, unknown>(encoded)).toEqual([
       ["page[offset]", "0"],
       ["page[limit]", "10"],
       ["filter[g0][group][conjunction]", "OR"],
@@ -1394,12 +1413,14 @@ describe("Query.schema with filter: true", () => {
     });
     assert(Result.isFailure(result));
     expect(
-      SchemaIssue.makeFormatterStandardSchemaV1()(result.failure.issue).issues.map((i) => i.path),
+      SchemaIssue.makeFormatterStandardSchemaV1()(result.failure.issue).issues.map(
+        (issue) => issue.path,
+      ),
     ).toEqual([["filter[age][gt]"]]);
   });
 
   it("rejects a malformed or bare filter key instead of dropping it", () => {
-    Arr.forEach(["filter[status]x", "filter[", "filter"], (key) => {
+    Array.forEach(["filter[status]x", "filter[", "filter"], (key) => {
       const result = Schema.decodeResult(query)({ [key]: "open", "page[limit]": "1" });
       assert(Result.isFailure(result));
       const [issue] = SchemaIssue.makeFormatterStandardSchemaV1()(result.failure.issue).issues;
@@ -1552,7 +1573,7 @@ describe("Endpoint.list with filter: true, end to end", () => {
       expect(response.body.errors[0].detail).toMatch(/^Malformed filter key/);
     };
     // One request after another, in order.
-    await Arr.reduce(["filter[status]x", "filter"], Promise.resolve(), (previous, key) =>
+    await Array.reduce(["filter[status]x", "filter"], Promise.resolve(), (previous, key) =>
       previous.then(() => check(key)),
     );
   });
@@ -1589,7 +1610,7 @@ describe("Endpoint.list with filter: true, end to end", () => {
     const response = await request("http://localhost/articles?filter[body]=x&filter[age][gt]=abc");
     expect(
       response.body.errors.map(
-        (e: { readonly source: { readonly parameter: string } }) => e.source.parameter,
+        (entry: { readonly source: { readonly parameter: string } }) => entry.source.parameter,
       ),
     ).toEqual(["filter[body]", "filter[age][gt]"]);
   });

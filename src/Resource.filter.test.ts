@@ -1,8 +1,8 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -76,7 +76,7 @@ describe("Resource.filterable / Resource.sortable", () => {
 
   it("returns the declared sets, undeclared keys absent", () => {
     const declared = filterable(Product);
-    expect(R.keys(declared)).toEqual(["priceCents", "stock", "supplier"]);
+    expect(Record.keys(declared)).toEqual(["priceCents", "stock", "supplier"]);
     expect("name" in declared).toBe(false);
     expect("sku" in declared).toBe(false);
     expect("maker" in declared).toBe(false);
@@ -123,7 +123,7 @@ describe("Resource.filterable / Resource.sortable", () => {
       attributes: { colour: attribute(Schema.String, { filter: ["eq", "in"], sort: true }) },
       relationships: { origin: Relationship.optional(() => Supplier, { filter: ["isnull"] }) },
     });
-    expect(R.keys(filterable(Child))).toEqual([
+    expect(Record.keys(filterable(Child))).toEqual([
       "priceCents",
       "stock",
       "colour",
@@ -199,7 +199,7 @@ describe("Resource.filterable / Resource.sortable", () => {
     const Person = extend(Node, "people", { inheritId: true });
     const Organisation = extend(Node, "organisations", { inheritId: true });
     const Anchored = family(Node, [Person, Organisation]);
-    expect(R.keys(filterable(Anchored))).toEqual(["name", "owner"]);
+    expect(Record.keys(filterable(Anchored))).toEqual(["name", "owner"]);
     expect(filterable(Anchored).name.operators).toEqual(["eq", "in"]);
     expect(filterable(Anchored).owner.operators).toEqual(Relationship.filterOperators);
     expect(sortable(Anchored)).toEqual(["name"]);
@@ -228,7 +228,7 @@ describe("Resource.filterable / Resource.sortable", () => {
 
     it("declares on `one` and `optional`; `true` is the five relationship operators", () => {
       const declared = filterable(Article);
-      expect(R.keys(declared)).toEqual(["author", "editor"]);
+      expect(Record.keys(declared)).toEqual(["author", "editor"]);
       expect(declared.author.operators).toEqual(["eq", "ne", "in", "nin", "isnull"]);
       expect(declared.author.operators).toEqual(Relationship.filterOperators);
       expect(declared.editor.operators).toEqual(["eq", "isnull"]);
@@ -308,7 +308,7 @@ describe("Resource.filterable / Resource.sortable", () => {
 
     it("reports a Filter.able id under `id`, first, with the id schema as its literal", () => {
       const declared = filterable(Notes);
-      expect(R.keys(declared)).toEqual(["id", "title"]);
+      expect(Record.keys(declared)).toEqual(["id", "title"]);
       expect(declared.id.operators).toEqual(["eq", "in"]);
       expect(Schema.decodeSync(declared.id.literal)("n-1")).toBe("n-1");
       expect(Schema.encodeSync(declared.id.literal)("n-1")).toBe("n-1");
@@ -327,8 +327,8 @@ describe("Resource.filterable / Resource.sortable", () => {
         id: Schema.String.pipe(Schema.brand("CustomId")),
         attributes: { title: Schema.String },
       });
-      expect(R.keys(filterable(Plain))).toEqual([]);
-      expect(R.keys(filterable(Custom))).toEqual([]);
+      expect(Record.keys(filterable(Plain))).toEqual([]);
+      expect(Record.keys(filterable(Custom))).toEqual([]);
       expectTypeOf<FilterableKeys<typeof Plain>>().toEqualTypeOf<never>();
       expectTypeOf<FilterableKeys<typeof Custom>>().toEqualTypeOf<never>();
     });
@@ -371,8 +371,8 @@ describe("Resource.filterable / Resource.sortable", () => {
     it("is inherited by extend with inheritId, and not by a fresh id", () => {
       const Inherited = extend(Notes, "pinned-notes", { inheritId: true });
       const Fresh = extend(Notes, "fresh-notes");
-      expect(R.keys(filterable(Inherited))).toEqual(["id", "title"]);
-      expect(R.keys(filterable(Fresh))).toEqual(["title"]);
+      expect(Record.keys(filterable(Inherited))).toEqual(["id", "title"]);
+      expect(Record.keys(filterable(Fresh))).toEqual(["title"]);
       expectTypeOf<FilterableKeys<typeof Inherited>>().toEqualTypeOf<"id" | "title">();
       expectTypeOf<FilterOperators<typeof Inherited, "id">>().toEqualTypeOf<"eq" | "in">();
       expectTypeOf(filterable(Inherited).id.literal.Type).toEqualTypeOf<typeof Inherited.Id.Type>();
@@ -382,7 +382,7 @@ describe("Resource.filterable / Resource.sortable", () => {
     it("is reported through a base-anchored family", () => {
       const Pinned = extend(Notes, "pinned", { inheritId: true });
       const AnyNote = family(Notes, [Notes, Pinned]);
-      expect(R.keys(filterable(AnyNote))).toEqual(["id", "title"]);
+      expect(Record.keys(filterable(AnyNote))).toEqual(["id", "title"]);
     });
   });
 
@@ -486,7 +486,7 @@ describe("Resource.filterable / Resource.sortable", () => {
     });
 
     it("round-trips: encode ∘ decode is identity on canonical strings, decode ∘ encode on values", () => {
-      Arr.forEach(
+      Array.forEach(
         [
           ["title", "Hello"],
           ["count", "42"],
@@ -515,11 +515,11 @@ describe("Resource.filterable / Resource.sortable", () => {
       const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
-          decode: SchemaGetter.transform((s: string) => {
-            const parts = s.split(":").map(Number);
+          decode: SchemaGetter.transform((text: string) => {
+            const parts = text.split(":").map(Number);
             return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
-          encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
+          encode: SchemaGetter.transform((part: typeof Point.Type) => `${part.x}:${part.y}`),
         }),
       );
       const WithOverride = Resource("points", {
@@ -579,8 +579,8 @@ describe("Resource.filterable / Resource.sortable", () => {
     it("rejects `filterLiteral` without `filter`", () => {
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Schema.Finite, {
-          decode: SchemaGetter.transform((s: string) => Number(s)),
-          encode: SchemaGetter.transform((n: number) => String(n)),
+          decode: SchemaGetter.transform((text: string) => Number(text)),
+          encode: SchemaGetter.transform((count: number) => String(count)),
         }),
       );
       expect(() => attribute(Schema.Finite, { filterLiteral: PointFromString })).toThrow(
@@ -737,8 +737,8 @@ describe("Resource.filterable / Resource.sortable", () => {
       const Sugar = Resource("sugar", {
         attributes: { n: attribute(Schema.Finite, { filter: ["eq"], sort: true }) },
       });
-      Arr.forEach([Piped, Wrapped, Sugar], (res) => {
-        expect(R.keys(filterable(res))).toEqual(["n"]);
+      Array.forEach([Piped, Wrapped, Sugar], (res) => {
+        expect(Record.keys(filterable(res))).toEqual(["n"]);
         expect(filterable(res).n.operators).toEqual(["eq"]);
         expect(Schema.decodeSync(filterable(res).n.literal)("2")).toBe(2);
         expect(sortable(res)).toEqual(["n"]);
@@ -771,8 +771,14 @@ describe("Resource.filterable / Resource.sortable", () => {
     it("stamps only the projection config on the descriptor; the inner schema carries the declaration", () => {
       const field = attribute(Schema.Finite, { filter: ["eq"], sort: true });
       const descriptor = Schema.resolveAnnotations(field)?.[AttributeDescriptorAnnotationId];
-      assert(P.hasProperty(descriptor, "schema") && Schema.isSchema(descriptor.schema));
-      expect(R.keys(descriptor)).toEqual(["schema", "resource", "create", "update", "clearable"]);
+      assert(Predicate.hasProperty(descriptor, "schema") && Schema.isSchema(descriptor.schema));
+      expect(Record.keys(descriptor)).toEqual([
+        "schema",
+        "resource",
+        "create",
+        "update",
+        "clearable",
+      ]);
       expect(annotationsOf(descriptor.schema)).toEqual({
         filter: { operators: ["eq"], literal: undefined },
         sort: true,
@@ -781,7 +787,7 @@ describe("Resource.filterable / Resource.sortable", () => {
       const plain = Schema.resolveAnnotations(attribute(Schema.Finite))?.[
         AttributeDescriptorAnnotationId
       ];
-      assert(P.hasProperty(plain, "schema"));
+      assert(Predicate.hasProperty(plain, "schema"));
       expect(plain.schema).toBe(Schema.Finite);
     });
 
@@ -789,11 +795,11 @@ describe("Resource.filterable / Resource.sortable", () => {
       const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
       const PointFromString = Schema.String.pipe(
         Schema.decodeTo(Point, {
-          decode: SchemaGetter.transform((s: string) => {
-            const parts = s.split(":").map(Number);
+          decode: SchemaGetter.transform((text: string) => {
+            const parts = text.split(":").map(Number);
             return { x: parts[0] ?? Number.NaN, y: parts[1] ?? Number.NaN };
           }),
-          encode: SchemaGetter.transform((p: typeof Point.Type) => `${p.x}:${p.y}`),
+          encode: SchemaGetter.transform((part: typeof Point.Type) => `${part.x}:${part.y}`),
         }),
       );
       const Points = Resource("points", {
@@ -825,7 +831,7 @@ describe("Resource.filterable / Resource.sortable", () => {
             b: Schema.optionalKey(declared),
           },
         });
-        expect(R.keys(filterable(res))).toEqual(["a", "b"]);
+        expect(Record.keys(filterable(res))).toEqual(["a", "b"]);
         expect(filterable(res).a.operators).toEqual(["eq", "gte"]);
         expect(filterable(res).b.operators).toEqual(["eq", "gte"]);
         expect(Schema.decodeSync(filterable(res).b.literal)("2")).toBe(2);
@@ -843,7 +849,7 @@ describe("Resource.filterable / Resource.sortable", () => {
             score: attribute(Schema.NullOr(declared), { create: "optional" }),
           },
         });
-        expect(R.keys(filterable(res))).toEqual(["rating", "score"]);
+        expect(Record.keys(filterable(res))).toEqual(["rating", "score"]);
         expect(filterable(res).rating.operators).toEqual(["eq", "gte"]);
         expect(Schema.decodeSync(filterable(res).rating.literal)("4.5")).toBe(4.5);
         expect(() => Schema.decodeSync(filterable(res).rating.literal)("null")).toThrow();
@@ -867,15 +873,17 @@ describe("Resource.filterable / Resource.sortable", () => {
           },
         });
         const res = Resource("by-hand", { attributes: { n: byHand } });
-        expect(R.keys(filterable(res))).toEqual(["n"]);
+        expect(Record.keys(filterable(res))).toEqual(["n"]);
         expect(sortable(res)).toEqual(["n"]);
       });
 
       it("a Schema.suspend — at runtime; the suspension is opaque to the type level", () => {
         const res = Resource("suspended", { attributes: { n: Schema.suspend(() => declared) } });
-        expect(R.keys(filterable(res))).toEqual(["n"]);
-        const entries: R.ReadonlyRecord<string, { readonly operators: ReadonlyArray<string> }> =
-          filterable(res);
+        expect(Record.keys(filterable(res))).toEqual(["n"]);
+        const entries: Record.ReadonlyRecord<
+          string,
+          { readonly operators: ReadonlyArray<string> }
+        > = filterable(res);
         expect(entries.n?.operators).toEqual(["eq", "gte"]);
         expect(sortable(res)).toEqual(["n"]);
         expectTypeOf<FilterableKeys<typeof res>>().toEqualTypeOf<never>();
@@ -888,18 +896,18 @@ describe("Resource.filterable / Resource.sortable", () => {
       const keysOf = <Res extends { readonly type: string }>(
         res: Res & Parameters<typeof filterable>[0],
       ) => ({
-        filterable: R.keys<string, unknown>(filterable(res)),
+        filterable: Record.keys<string, unknown>(filterable(res)),
         sortable: [...sortable(res)],
       });
 
       it("`.annotate({ other })` keeps it at runtime (the type-level marker is dropped: annotate last)", () => {
-        const s = declared.annotate({ title: "price" });
-        expect(Schema.resolveAnnotations(s)?.title).toBe("price");
-        expect(annotationsOf(s)).toEqual({
+        const int = declared.annotate({ title: "price" });
+        expect(Schema.resolveAnnotations(int)?.title).toBe("price");
+        expect(annotationsOf(int)).toEqual({
           filter: { operators: ["eq", "gt"], literal: undefined },
           sort: true,
         });
-        const res = Resource("re-annotated", { attributes: { price: s } });
+        const res = Resource("re-annotated", { attributes: { price: int } });
         expect(keysOf(res)).toEqual({ filterable: ["price"], sortable: ["price"] });
         expectTypeOf<FilterableKeys<typeof res>>().toEqualTypeOf<never>();
         expectTypeOf<SortableKeys<typeof res>>().toEqualTypeOf<never>();
@@ -919,12 +927,12 @@ describe("Resource.filterable / Resource.sortable", () => {
       });
 
       it("`Schema.brand` keeps it at runtime (the type-level marker is dropped: annotate last)", () => {
-        const s = declared.pipe(Schema.brand("Cents"));
-        expect(annotationsOf(s)).toEqual({
+        const state = declared.pipe(Schema.brand("Cents"));
+        expect(annotationsOf(state)).toEqual({
           filter: { operators: ["eq", "gt"], literal: undefined },
           sort: true,
         });
-        const res = Resource("branded-after", { attributes: { price: s } });
+        const res = Resource("branded-after", { attributes: { price: state } });
         expect(keysOf(res)).toEqual({ filterable: ["price"], sortable: ["price"] });
         expectTypeOf<FilterableKeys<typeof res>>().toEqualTypeOf<never>();
         // the other way round keeps both, and the literal keeps the brand
@@ -948,11 +956,11 @@ describe("Resource.filterable / Resource.sortable", () => {
         // Effect's `annotate` stamps the last check and a later `.check` appends
         // a new one, so `Schema.resolveAnnotations` no longer sees the
         // declaration — the accessors scan every check and still do.
-        const s = declared.check(Schema.isGreaterThan(0));
-        expect(annotationsOf(s)).toEqual({ filter: undefined, sort: undefined });
-        const res = Resource("checked-after", { attributes: { price: s } });
+        const int = declared.check(Schema.isGreaterThan(0));
+        expect(annotationsOf(int)).toEqual({ filter: undefined, sort: undefined });
+        const res = Resource("checked-after", { attributes: { price: int } });
         expect(keysOf(res)).toEqual({ filterable: ["price"], sortable: ["price"] });
-        const entries: R.ReadonlyRecord<
+        const entries: Record.ReadonlyRecord<
           string,
           {
             readonly operators: ReadonlyArray<string>;
@@ -966,7 +974,7 @@ describe("Resource.filterable / Resource.sortable", () => {
         expectTypeOf<SortableKeys<typeof res>>().toEqualTypeOf<never>();
         // a second check after that still finds it, as does one before and one after
         const twice = Resource("checked-twice", {
-          attributes: { price: s.check(Schema.isLessThan(1_000_000)) },
+          attributes: { price: int.check(Schema.isLessThan(1_000_000)) },
         });
         expect(keysOf(twice)).toEqual({ filterable: ["price"], sortable: ["price"] });
         // the other way round keeps both levels, and the check still applies to the literal
@@ -995,7 +1003,7 @@ describe("Resource.filterable / Resource.sortable", () => {
       const Spread = Resource("spreads", {
         attributes: { ...attributes(Base), extra: Schema.String },
       });
-      expect(R.keys(filterable(Spread))).toEqual(["n", "s"]);
+      expect(Record.keys(filterable(Spread))).toEqual(["n", "s"]);
       expect(filterable(Spread).n.operators).toEqual(["eq"]);
       expect(sortable(Spread)).toEqual(["n"]);
       expectTypeOf<FilterableKeys<typeof Spread>>().toEqualTypeOf<"n" | "s">();
@@ -1004,7 +1012,7 @@ describe("Resource.filterable / Resource.sortable", () => {
       const Extended = extend(Base, "extendeds", {
         attributes: { t: Schema.String.pipe(Sort.able()) },
       });
-      expect(R.keys(filterable(Extended))).toEqual(["n", "s"]);
+      expect(Record.keys(filterable(Extended))).toEqual(["n", "s"]);
       expect(sortable(Extended)).toEqual(["n", "t"]);
       expectTypeOf<SortableKeys<typeof Extended>>().toEqualTypeOf<"n" | "t">();
     });
@@ -1016,11 +1024,11 @@ describe("Resource.filterable / Resource.sortable", () => {
       // narrower than the attribute: a valid value `"b"` could not be filtered on — rejected by both
       const Narrow = Schema.String.pipe(
         Schema.decodeTo(Schema.Literals(["a"]), {
-          decode: SchemaGetter.transform((s: string): "a" => {
-            assert(s === "a");
-            return s;
+          decode: SchemaGetter.transform((text: string): "a" => {
+            assert(text === "a");
+            return text;
           }),
-          encode: SchemaGetter.transform((a: "a") => a),
+          encode: SchemaGetter.transform((line: "a") => line),
         }),
       );
       const res = Resource("literal-direction", {
@@ -1062,13 +1070,13 @@ describe("Resource.filterable / Resource.sortable", () => {
 
     it("recognises the nullable union once, so a re-annotated NullOr still reads through", () => {
       // rebuilt after wrapping: the union node is new, its non-null member still carries the declaration
-      const s = Schema.NullOr(Schema.Finite.pipe(Filter.able(["eq"]), Sort.able())).annotate({
+      const nullOr = Schema.NullOr(Schema.Finite.pipe(Filter.able(["eq"]), Sort.able())).annotate({
         title: "rating",
       });
       const res = Resource("nullable-annotated", {
-        attributes: { rating: attribute(s) },
+        attributes: { rating: attribute(nullOr) },
       });
-      expect(R.keys(filterable(res))).toEqual(["rating"]);
+      expect(Record.keys(filterable(res))).toEqual(["rating"]);
       expect(sortable(res)).toEqual(["rating"]);
       // the literal is the non-null member's: never null
       expect(Schema.decodeSync(filterable(res).rating.literal)("1")).toBe(1);
@@ -1117,14 +1125,16 @@ describe("Resource.filterable / Resource.sortable", () => {
         ),
       ).toEqual(["n"]);
       expect(
-        R.keys(
+        Record.keys(
           filterable(
             Resource("kept", { attributes: { n: attribute(sortDeclared, { filter: true }) } }),
           ),
         ),
       ).toEqual(["n"]);
       expect(
-        R.keys(filterable(Resource("plain", { attributes: { n: attribute(filterDeclared) } }))),
+        Record.keys(
+          filterable(Resource("plain", { attributes: { n: attribute(filterDeclared) } })),
+        ),
       ).toEqual(["n"]);
     });
   });

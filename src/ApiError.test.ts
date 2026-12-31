@@ -11,7 +11,7 @@ class ArticleNotFound extends ApiError.make<ArticleNotFound>()("ArticleNotFound"
   code: "not_found",
   title: "Resource not found",
   fields: { id: Schema.String },
-  detail: (e) => `Article ${e.id} not found`,
+  detail: (entry) => `Article ${entry.id} not found`,
 }) {}
 
 class TitleTaken extends ApiError.make<TitleTaken>()("TitleTaken", {
@@ -34,7 +34,9 @@ describe("ApiError.make", () => {
 
       // usable in Effect error channels with catchTag
       const recovered = yield* Effect.fail(new ArticleNotFound({ id: "42" })).pipe(
-        Effect.catchTag("ArticleNotFound", (e) => Effect.succeed(`caught ${e.id}`)),
+        Effect.catchTag("ArticleNotFound", (articleNotFound) =>
+          Effect.succeed(`caught ${articleNotFound.id}`),
+        ),
       );
       expect(recovered).toBe("caught 42");
     }),
@@ -176,14 +178,14 @@ describe("ApiError.make source", () => {
   class SlugTaken extends ApiError.make<SlugTaken>()("SlugTaken", {
     status: 409,
     fields: { slug: Schema.String },
-    detail: (e) => `The slug "${e.slug}" is already in use`,
+    detail: (entry) => `The slug "${entry.slug}" is already in use`,
     source: { pointer: Document.pointer.attribute("slug") },
   }) {}
 
   class BadFilter extends ApiError.make<BadFilter>()("BadFilter", {
     status: 400,
     fields: { field: Schema.String },
-    source: (e) => ({ parameter: `filter[${e.field}]` }),
+    source: (entry) => ({ parameter: `filter[${entry.field}]` }),
   }) {}
 
   class NoSource extends ApiError.make<NoSource>()("NoSource", {
@@ -212,7 +214,8 @@ describe("ApiError.make source", () => {
     class MaybePointed extends ApiError.make<MaybePointed>()("MaybePointed", {
       status: 404,
       fields: { id: Schema.String, pointer: Schema.optionalKey(Schema.String) },
-      source: (e) => Option.map(Option.fromUndefinedOr(e.pointer), (pointer) => ({ pointer })),
+      source: (entry) =>
+        Option.map(Option.fromUndefinedOr(entry.pointer), (pointer) => ({ pointer })),
     }) {}
 
     const bare = Schema.encodeSync(MaybePointed.wire)(new MaybePointed({ id: "1" }));
@@ -231,7 +234,7 @@ describe("ApiError.make source", () => {
     class WeirdFieldTaken extends ApiError.make<WeirdFieldTaken>()("WeirdFieldTaken", {
       status: 409,
       fields: { field: Schema.String },
-      source: (e) => ({ pointer: Document.pointer.attribute(e.field) }),
+      source: (entry) => ({ pointer: Document.pointer.attribute(entry.field) }),
     }) {}
 
     const wire = Schema.encodeUnknownSync(WeirdFieldTaken.wire)(
@@ -491,9 +494,9 @@ describe("ApiError.make id, links and meta", () => {
   class MaxSizeExceeded extends ApiError.make<MaxSizeExceeded>()("MaxSizeExceeded", {
     status: 400,
     fields: { maxSize: Schema.Int, traceId: Schema.String },
-    id: (e) => e.traceId,
+    id: (entry) => entry.traceId,
     links: { type: TYPE },
-    meta: (e) => ({ page: { maxSize: e.maxSize }, traceId: e.traceId }),
+    meta: (entry) => ({ page: { maxSize: entry.maxSize }, traceId: entry.traceId }),
     fromMeta: (meta) => ({
       maxSize: Option.getOrUndefined(Schema.decodeUnknownOption(PageMeta)(meta))?.page.maxSize,
       traceId: meta.traceId,
@@ -531,8 +534,8 @@ describe("ApiError.make id, links and meta", () => {
     class Hidden extends ApiError.make<Hidden>()("Hidden", {
       status: 409,
       fields: { reason: Schema.String },
-      links: (e) => ({ about: `/errors/${e.reason}` }),
-      meta: (e) => ({ reason: e.reason, extra: true }),
+      links: (entry) => ({ about: `/errors/${entry.reason}` }),
+      meta: (entry) => ({ reason: entry.reason, extra: true }),
     }) {}
     const wire = Schema.encodeUnknownSync(Hidden.wire)(new Hidden({ reason: "dup" }));
     expect(wire).toMatchObject({ errors: [{ links: { about: "/errors/dup" } }] });

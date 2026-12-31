@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Brand from "effect/Brand";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -414,7 +414,7 @@ describe("Resource relationships", () => {
   });
 
   it("exposes relationship descriptors for graph walking", () => {
-    expect(R.keys(Article.relationships)).toEqual(["author", "comments"]);
+    expect(Record.keys(Article.relationships)).toEqual(["author", "comments"]);
     expect(Article.relationships.author.kind).toBe("optional");
     expect(Article.relationships.comments.kind).toBe("many");
     expect(Comment.relationships.author.kind).toBe("one");
@@ -767,7 +767,7 @@ describe("type-level guarantees", () => {
 
   it("default meta is a free-form record", () => {
     expectTypeOf<NonNullable<(typeof Person.Type)["meta"]>>().toEqualTypeOf<
-      R.ReadonlyRecord<string, unknown>
+      Record.ReadonlyRecord<string, unknown>
     >();
   });
 });
@@ -782,7 +782,7 @@ describe("AnyMeta", () => {
 describe("Resource.attributes / Resource.relationships", () => {
   it("extracts the attribute field map", () => {
     const fields = attributesOf(Article);
-    expect(R.keys(fields)).toEqual(["title", "body", "createdAt"]);
+    expect(Record.keys(fields)).toEqual(["title", "body", "createdAt"]);
     // the extracted schemas are the ones the resource was defined with
     expect(Schema.decodeSync(fields.title)("Hello")).toBe("Hello");
   });
@@ -802,7 +802,7 @@ describe("Resource.attributes / Resource.relationships", () => {
 
   it("extracts the relationship descriptor record", () => {
     const rels = relationshipsOf(Article);
-    expect(R.keys(rels)).toEqual(["author", "comments"]);
+    expect(Record.keys(rels)).toEqual(["author", "comments"]);
     expect(rels.author.kind).toBe("optional");
     expect(rels.comments.ref().type).toBe("comments");
     // it is the same record the resource exposes
@@ -934,7 +934,7 @@ describe("Resource.extend", () => {
       attributes: { firstName: "John", lastName: "Doe", nickname: "JD" },
     });
     expect(decoded.attributes.nickname).toBe("JD");
-    expect(R.keys(Named.relationships)).toEqual([]);
+    expect(Record.keys(Named.relationships)).toEqual([]);
   });
 
   it("derives the included union from the merged relationship graph", () => {
@@ -964,8 +964,8 @@ describe("Resource.extend", () => {
   });
 
   it("leaves the base resource unchanged", () => {
-    expect(R.keys(attributesOf(Account))).toEqual(["email", "createdAt"]);
-    expect(R.keys(Account.relationships)).toEqual(["profile"]);
+    expect(Record.keys(attributesOf(Account))).toEqual(["email", "createdAt"]);
+    expect(Record.keys(Account.relationships)).toEqual(["profile"]);
   });
 });
 
@@ -1259,7 +1259,7 @@ describe("Resource.extend custom id injection", () => {
 
   it("still inherits the base's attributes and relationships", () => {
     expect(attributeKeys(Admin)).toEqual(["email", "level"]);
-    expect(R.keys(Admin.relationships)).toEqual(["organisation"]);
+    expect(Record.keys(Admin.relationships)).toEqual(["organisation"]);
     const decoded = Schema.decodeSync(Admin)({
       type: "admins",
       id: "1",
@@ -1618,16 +1618,16 @@ describe("Resource.attribute", () => {
   });
 
   it("readOnlyAttribute is the { create: false, update: false } shorthand", () => {
-    const A = Resource("as", {
+    const firstResource = Resource("as", {
       attributes: { x: Schema.String, t: readOnlyAttribute(Schema.Date) },
     });
-    const B = Resource("bs", {
+    const secondResource = Resource("bs", {
       attributes: { x: Schema.String, t: attribute(Schema.Date, { create: false, update: false }) },
     });
-    type ACreate = (typeof A.createPayload.Type)["data"]["attributes"];
-    type BCreate = (typeof B.createPayload.Type)["data"]["attributes"];
+    type ACreate = (typeof firstResource.createPayload.Type)["data"]["attributes"];
+    type BCreate = (typeof secondResource.createPayload.Type)["data"]["attributes"];
     expectTypeOf<ACreate>().toEqualTypeOf<BCreate>();
-    expect(attributeKeys(A)).toEqual(attributeKeys(B));
+    expect(attributeKeys(firstResource)).toEqual(attributeKeys(secondResource));
   });
 
   it("carries descriptors through Resource.extend", () => {
@@ -1662,7 +1662,7 @@ describe("Resource.attribute with resource: false (input-only)", () => {
 
   it("omits input-only attributes from the resource object schema", () => {
     expect(attributeKeys(Upload)).toEqual(["fileName"]);
-    expect(R.keys(Upload.fields.attributes.fields)).toEqual(["fileName"]);
+    expect(Record.keys(Upload.fields.attributes.fields)).toEqual(["fileName"]);
     expectTypeOf<(typeof Upload.Type)["attributes"]>().toEqualTypeOf<{
       readonly fileName: string;
     }>();
@@ -1757,7 +1757,7 @@ describe("Resource.attribute with resource: false (input-only)", () => {
   it("keeps input-only attributes out of attributeKeys, attributeAnnotations, filterable and sortable", () => {
     expect(attributeKeys(Upload)).toEqual(["fileName"]);
     expect(Struct.keys(attributeAnnotations(Upload))).toEqual(["fileName"]);
-    expect(R.keys(filterable(Upload))).toEqual(["fileName"]);
+    expect(Record.keys(filterable(Upload))).toEqual(["fileName"]);
     expect(sortable(Upload)).toEqual(["fileName"]);
   });
 
@@ -1775,8 +1775,8 @@ describe("Resource.attribute with resource: false (input-only)", () => {
   });
 
   it("exposes the declared map through declaredAttributes, the resource-object map through attributes", () => {
-    expect(R.keys(attributesOf(Upload))).toEqual(["fileName"]);
-    expect(R.keys(declaredAttributes(Upload))).toEqual(["fileName", "file", "secret", "note"]);
+    expect(Record.keys(attributesOf(Upload))).toEqual(["fileName"]);
+    expect(Record.keys(declaredAttributes(Upload))).toEqual(["fileName", "file", "secret", "note"]);
     expect(Upload.declaredAttributes).toBe(declaredAttributes(Upload));
     expectTypeOf(declaredAttributes(Upload)).toHaveProperty("file");
     expectTypeOf(attributesOf(Upload)).not.toHaveProperty("file");
@@ -1787,7 +1787,7 @@ describe("Resource.attribute with resource: false (input-only)", () => {
   it("is inherited through Resource.extend", () => {
     const Image = extend(Upload, "images", { attributes: { width: Schema.Int } });
     expect(attributeKeys(Image)).toEqual(["fileName", "width"]);
-    expect(R.keys(declaredAttributes(Image))).toEqual([
+    expect(Record.keys(declaredAttributes(Image))).toEqual([
       "fileName",
       "file",
       "secret",
@@ -1818,11 +1818,11 @@ describe("Resource.attribute with resource: false (input-only)", () => {
     const Image = extend(Upload, "images", { inheritId: true, attributes: { width: Schema.Int } });
     // base-anchored: the base's resource-object attributes
     const Anchored = family(Upload, [Image]);
-    expect(R.keys(Anchored.fields.attributes.fields)).toEqual(["fileName"]);
+    expect(Record.keys(Anchored.fields.attributes.fields)).toEqual(["fileName"]);
     expect(attributeKeys(Anchored)).toEqual(["fileName"]);
     // name-only: the by-key intersection of the members' resource-object fields
     const Named = family("blobs", [Upload, Image]);
-    expect(R.keys(Named.fields.attributes.fields)).toEqual(["fileName"]);
+    expect(Record.keys(Named.fields.attributes.fields)).toEqual(["fileName"]);
     // a family declares nothing itself: its declared map is its resource-object map
     expect(declaredAttributes(Named)).toBe(Named.fields.attributes.fields);
     expect(declaredAttributes(Anchored)).toBe(Anchored.fields.attributes.fields);
@@ -2045,9 +2045,9 @@ describe("Resource.annotate / Resource.annotations", () => {
     expect(Schema.decodeSync(annotated.Id)("1")).toBe("1");
     expect(Schema.is(annotated.identifier)({ type: "widgets", id: "1" })).toBe(true);
     expect(Schema.is(annotated.localIdentifier)({ type: "widgets", lid: "a1" })).toBe(true);
-    expect(R.keys(annotated.declaredAttributes)).toEqual(["name"]);
-    expect(R.keys(annotated.createPayload.fields)).toEqual(["data"]);
-    expect(R.keys(annotated.updatePayload.fields)).toEqual(["data"]);
+    expect(Record.keys(annotated.declaredAttributes)).toEqual(["name"]);
+    expect(Record.keys(annotated.createPayload.fields)).toEqual(["data"]);
+    expect(Record.keys(annotated.updatePayload.fields)).toEqual(["data"]);
     expect(attributeKeys(annotated)).toEqual(["name"]);
     expect(annotated.ref("1")).toEqual({ type: "widgets", id: "1" });
     expect(annotated.lidRef("a")).toEqual({ type: "widgets", lid: "a" });
@@ -2076,7 +2076,7 @@ describe("Resource.annotate / Resource.annotations", () => {
     // Effect sees them as the schema annotations they are
     expect(Schema.resolveAnnotations(twice)?.["acme/level"]).toBe(2);
     // the bag is a copy: mutating it cannot corrupt the definition
-    const bag: Types.Mutable<R.ReadonlyRecord<string, unknown>> = annotations(twice);
+    const bag: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = annotations(twice);
     bag["acme/level"] = 99;
     expect(annotations(twice)["acme/level"]).toBe(2);
   });
@@ -2207,7 +2207,7 @@ describe("Resource.attributeDescriptors", () => {
   });
 
   const descriptors = attributeDescriptors(Thing);
-  const byKey = R.fromEntries(descriptors.map((descriptor) => [descriptor.key, descriptor]));
+  const byKey = Record.fromEntries(descriptors.map((descriptor) => [descriptor.key, descriptor]));
 
   it("reports every declared attribute in declaration order, input-only ones included", () => {
     expect(descriptors.map((descriptor) => descriptor.key)).toEqual([

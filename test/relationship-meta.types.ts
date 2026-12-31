@@ -14,7 +14,7 @@
  */
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import {
   Assemble,
   Document,
@@ -50,7 +50,7 @@ export const open =
   assertTrue<
     Equals<
       Pick<Relationships["chair"], "meta">,
-      { readonly meta?: R.ReadonlyRecord<string, unknown> }
+      { readonly meta?: Record.ReadonlyRecord<string, unknown> }
     >
   >();
 
@@ -79,7 +79,7 @@ export const narrowedPaginated =
   >();
 export const untouchedToOne =
   assertTrue<
-    Equals<Pick<Wired["chair"], "meta">, { readonly meta?: R.ReadonlyRecord<string, unknown> }>
+    Equals<Pick<Wired["chair"], "meta">, { readonly meta?: Record.ReadonlyRecord<string, unknown> }>
   >();
 
 // What `Assemble.resource` answers over the resource's own Type fits the flat

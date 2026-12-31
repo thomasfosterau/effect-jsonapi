@@ -18,10 +18,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -110,7 +110,7 @@ export type Vocabulary =
       /** Every value the codec admits: include paths, sortable fields, member names. */
       readonly values: ReadonlyArray<string>;
       /** The operators each field admits, where the filter grammar spells them. */
-      readonly operators?: R.ReadonlyRecord<string, ReadonlyArray<string>>;
+      readonly operators?: Record.ReadonlyRecord<string, ReadonlyArray<string>>;
     }
   | {
       /** A sparse fieldset, whose parameter is bracketed per resource type. */
@@ -143,13 +143,13 @@ export const vocabularyAnnotations = (
   vocabulary: Vocabulary,
   emptyMessage: string,
 ): Schema.Annotations.Annotations =>
-  Arr.match(vocabulary.values, {
+  Array.match(vocabulary.values, {
     onEmpty: () => ({ ...vocabularyAnnotation(vocabulary), message: emptyMessage }),
     onNonEmpty: () => vocabularyAnnotation(vocabulary),
   });
 
 const isVocabulary = (value: unknown): value is Vocabulary =>
-  P.hasProperty(value, "family") && P.hasProperty(value, "values");
+  Predicate.hasProperty(value, "family") && Predicate.hasProperty(value, "values");
 
 /**
  * The vocabulary a schema node publishes through its annotations, if any.
@@ -208,19 +208,19 @@ const drawsOnlyFromEmpty = (
   visiting: Visiting,
 ): boolean =>
   Option.match(ownVocabulary(ast, parameter), {
-    onSome: (vocabulary) => Arr.isReadonlyArrayEmpty(vocabulary.values),
+    onSome: (vocabulary) => Array.isReadonlyArrayEmpty(vocabulary.values),
     onNone: () => {
       const within = (child: SchemaAST.AST) => drawsOnlyFromEmpty(child, parameter, visiting);
       if (SchemaAST.isUnion(ast)) {
-        const members = Arr.filter(ast.types, (member) => !SchemaAST.isUndefined(member));
-        return Arr.isReadonlyArrayNonEmpty(members) && Arr.every(members, within);
+        const members = Array.filter(ast.types, (member) => !SchemaAST.isUndefined(member));
+        return Array.isReadonlyArrayNonEmpty(members) && Array.every(members, within);
       }
       if (SchemaAST.isObjects(ast)) {
-        return Arr.some([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
+        return Array.some([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
           within(type),
         );
       }
-      if (SchemaAST.isArrays(ast)) return Arr.some([...ast.elements, ...ast.rest], within);
+      if (SchemaAST.isArrays(ast)) return Array.some([...ast.elements, ...ast.rest], within);
       if (SchemaAST.isSuspend(ast)) {
         return Option.exists(enter(visiting, ast), (next) =>
           drawsOnlyFromEmpty(ast.thunk(), parameter, next),
@@ -248,28 +248,28 @@ const propertiesFor = (
 ): ReadonlyArray<SchemaAST.AST> => {
   if (SchemaAST.isObjects(ast)) {
     const decoded = (signatures: ReadonlyArray<SchemaAST.PropertySignature>) =>
-      Arr.map(signatures, (signature) => SchemaAST.toType(signature.type));
+      Array.map(signatures, (signature) => SchemaAST.toType(signature.type));
     const settled = wireProperties(ast);
-    const sent = Arr.filter(settled, (property) => property.wire === name);
-    if (Arr.isReadonlyArrayNonEmpty(sent)) {
-      return decoded(Arr.map(sent, ({ property }) => property));
+    const sent = Array.filter(settled, (property) => property.wire === name);
+    if (Array.isReadonlyArrayNonEmpty(sent)) {
+      return decoded(Array.map(sent, ({ property }) => property));
     }
-    const unsettled = Arr.filter(
+    const unsettled = Array.filter(
       ast.propertySignatures,
-      (signature) => !Arr.some(settled, ({ property }) => property === signature),
+      (signature) => !Array.some(settled, ({ property }) => property === signature),
     );
-    const named = Arr.filter(
+    const named = Array.filter(
       unsettled,
       (signature) => signature.name === name || signature.name === family,
     );
-    if (Arr.isReadonlyArrayNonEmpty(named)) return decoded(named);
+    if (Array.isReadonlyArrayNonEmpty(named)) return decoded(named);
     const wire = Option.getOrElse(declaredNames(ast), (): ReadonlyArray<string> => []);
     return wire.includes(name)
-      ? decoded(Arr.filter(unsettled, (signature) => !wire.includes(String(signature.name))))
+      ? decoded(Array.filter(unsettled, (signature) => !wire.includes(String(signature.name))))
       : [];
   }
   if (SchemaAST.isUnion(ast)) {
-    return Arr.flatMap(ast.types, (member) => propertiesFor(member, name, family, visiting));
+    return Array.flatMap(ast.types, (member) => propertiesFor(member, name, family, visiting));
   }
   if (SchemaAST.isSuspend(ast)) {
     return Option.match(enter(visiting, ast), {
@@ -313,8 +313,8 @@ export const admitsNoValue = (query: SchemaAST.AST, name: string): boolean => {
   const parameter: Parameter = { family, type };
   const properties = propertiesFor(query, family === "fields" ? name : family, family, []);
   return (
-    Arr.isReadonlyArrayNonEmpty(properties) &&
-    Arr.every(properties, (property) => drawsOnlyFromEmpty(property, parameter, []))
+    Array.isReadonlyArrayNonEmpty(properties) &&
+    Array.every(properties, (property) => drawsOnlyFromEmpty(property, parameter, []))
   );
 };
 
@@ -329,13 +329,13 @@ const vocabularyValues = (
     onSome: (vocabulary) => vocabulary.values,
     onNone: () => {
       const within = (child: SchemaAST.AST) => vocabularyValues(child, parameter, visiting);
-      if (SchemaAST.isUnion(ast)) return Arr.flatMap(ast.types, within);
+      if (SchemaAST.isUnion(ast)) return Array.flatMap(ast.types, within);
       if (SchemaAST.isObjects(ast)) {
-        return Arr.flatMap([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
+        return Array.flatMap([...ast.propertySignatures, ...ast.indexSignatures], ({ type }) =>
           within(type),
         );
       }
-      if (SchemaAST.isArrays(ast)) return Arr.flatMap([...ast.elements, ...ast.rest], within);
+      if (SchemaAST.isArrays(ast)) return Array.flatMap([...ast.elements, ...ast.rest], within);
       if (SchemaAST.isSuspend(ast)) {
         return Option.match(enter(visiting, ast), {
           onNone: () => [],
@@ -351,9 +351,9 @@ const vocabularyValues = (
 const publishedVocabulary = (ast: SchemaAST.AST, parameter: Parameter): Option.Option<Vocabulary> =>
   Option.orElse(ownVocabulary(ast, parameter), () =>
     SchemaAST.isArrays(ast)
-      ? Arr.head(
-          Arr.getSomes(
-            Arr.map([...ast.elements, ...ast.rest], (item) => ownVocabulary(item, parameter)),
+      ? Array.head(
+          Array.getSomes(
+            Array.map([...ast.elements, ...ast.rest], (item) => ownVocabulary(item, parameter)),
           ),
         )
       : Option.none(),
@@ -366,10 +366,10 @@ const parameterValues = (
   name: string,
   parameter: Parameter,
 ): Option.Option<ReadonlyArray<string>> => {
-  const values = Arr.flatMap(propertiesFor(query, name, parameter.family, []), (property) =>
+  const values = Array.flatMap(propertiesFor(query, name, parameter.family, []), (property) =>
     vocabularyValues(property, parameter, []),
   );
-  return Arr.isReadonlyArrayNonEmpty(values) ? Option.some(Arr.dedupe(values)) : Option.none();
+  return Array.isReadonlyArrayNonEmpty(values) ? Option.some(Array.dedupe(values)) : Option.none();
 };
 
 /**
@@ -427,8 +427,8 @@ export interface CountParameter {
  */
 export const countParameter = (query: SchemaAST.AST): Option.Option<CountParameter> =>
   SchemaAST.isObjects(query)
-    ? Arr.head(
-        Arr.filterMap(query.propertySignatures, ({ name, type }) =>
+    ? Array.head(
+        Array.filterMap(query.propertySignatures, ({ name, type }) =>
           Result.fromOption(
             Option.map(
               publishedVocabulary(SchemaAST.toType(type), {
@@ -452,8 +452,8 @@ export const countParameter = (query: SchemaAST.AST): Option.Option<CountParamet
 export const filterVocabulary = (
   query: SchemaAST.AST,
 ): Option.Option<Exclude<Vocabulary, { readonly family: "fields" }>> =>
-  Arr.head(
-    Arr.filterMap(propertiesFor(query, "filter", "filter", []), (property) =>
+  Array.head(
+    Array.filterMap(propertiesFor(query, "filter", "filter", []), (property) =>
       Result.fromOption(
         Option.filter(
           ownVocabulary(property, { family: "filter", type: Option.none() }),

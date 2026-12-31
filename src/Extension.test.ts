@@ -3,10 +3,10 @@
  * members and query parameters over an api served in process, negotiated and
  * not.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import {
@@ -141,8 +141,9 @@ const app = HttpApiBuilder.layer(Api).pipe(
 const served = Effect.fnUntraced(function* () {
   const requests = yield* Ref.make<ReadonlyArray<HttpClientRequest.HttpClientRequest>>([]);
   const handler = yield* HttpRouter.toHttpEffect(app);
+
   const httpClient = HttpClient.make((request) =>
-    Ref.update(requests, Arr.append(request)).pipe(
+    Ref.update(requests, Array.append(request)).pipe(
       Effect.andThen(
         handler.pipe(
           Effect.provideService(
@@ -179,6 +180,7 @@ const send = Effect.fnUntraced(function* (path: string, sent: Sent = {}) {
   const response = yield* httpClient.execute(
     body === undefined ? request : HttpClientRequest.bodyText(request, text(body), contentType),
   );
+
   return {
     status: response.status,
     type: response.headers["content-type"],
@@ -231,8 +233,10 @@ describe("Extension.make", () => {
       title: "Note",
     });
     const members = ["version:id", "audit:by"];
-    expect(R.keys(Note.fields)).toEqual(expect.arrayContaining(members));
-    expect(R.keys(Note.updatePayload.fields.data.fields)).toEqual(expect.arrayContaining(members));
+    expect(Record.keys(Note.fields)).toEqual(expect.arrayContaining(members));
+    expect(Record.keys(Note.updatePayload.fields.data.fields)).toEqual(
+      expect.arrayContaining(members),
+    );
   });
 });
 

@@ -58,10 +58,10 @@
  * @see {@link https://jsonapi.org/ext/atomic/}
  * @since 0.1.0
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { atomicMembers } from "./internal/atomicExtension.js";
 import { named } from "./internal/components.js";
@@ -389,15 +389,15 @@ const maxUndeclaredMemberErrorsOf = (operation: string, resource: Any): number =
 const addRelationshipMembers = (resource: Any, cap: number) => {
   const relationships = resource.relationships;
   const fields: Record<string, Schema.Top> = {};
-  const entries = R.toEntries(relationships);
-  Arr.forEach(entries, ([key, descriptor]) => {
+  const entries = Record.toEntries(relationships);
+  Array.forEach(entries, ([key, descriptor]) => {
     if (!descriptor.writable) return;
     fields[key] =
       descriptor.kind === "one"
         ? refSchemaFor(descriptor)
         : Schema.optionalKey(refSchemaFor(descriptor));
   });
-  const required = Arr.some(
+  const required = Array.some(
     entries,
     ([, descriptor]) => descriptor.kind === "one" && descriptor.writable,
   );
@@ -406,7 +406,7 @@ const addRelationshipMembers = (resource: Any, cap: number) => {
 
 const updateRelationshipFields = (resource: Any, cap: number): Schema.Top => {
   const fields: Record<string, Schema.Top> = {};
-  Arr.forEach(R.toEntries(resource.relationships), ([key, descriptor]) => {
+  Array.forEach(Record.toEntries(resource.relationships), ([key, descriptor]) => {
     if (!descriptor.writable) return;
     fields[key] = Schema.optionalKey(refSchemaFor(descriptor));
   });
@@ -786,7 +786,7 @@ interface ErasedOperations {
   readonly add: Schema.Top;
   readonly update: Schema.Top;
   readonly remove: Schema.Top;
-  readonly relationships: R.ReadonlyRecord<string, R.ReadonlyRecord<string, Schema.Top>>;
+  readonly relationships: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, Schema.Top>>;
 }
 
 /**
@@ -834,7 +834,7 @@ export function operationsFor(
   options?: OperationOptions<false | ClientIdPresence>,
 ): ErasedOperations {
   const relationships: Record<string, Record<string, Schema.Top>> = {};
-  Arr.forEach(R.toEntries(resource.relationships), ([key, descriptor]) => {
+  Array.forEach(Record.toEntries(resource.relationships), ([key, descriptor]) => {
     const ref = RelationshipRef(resource, key);
     if (Relationship.isToOne(descriptor)) {
       relationships[key] = {
@@ -848,7 +848,7 @@ export function operationsFor(
       };
     } else {
       const data = Schema.Array(Ref(descriptor.ref));
-      relationships[key] = R.fromEntries(
+      relationships[key] = Record.fromEntries(
         (["add", "update", "remove"] as const).map((op) => [
           op,
           Schema.Struct({
@@ -930,7 +930,9 @@ export interface Operations<
 const flattenOperations = (
   operations: ResourceOperations<Any, false | ClientIdPresence>,
 ): Array<Schema.Top> => [
-  ...R.values(operations.relationships).flatMap((ops) => R.values<string, Schema.Top>(ops)),
+  ...Record.values(operations.relationships).flatMap((ops) =>
+    Record.values<string, Schema.Top>(ops),
+  ),
   operations.add,
   operations.update,
   operations.remove,
@@ -1165,18 +1167,18 @@ export function ResultDocument(
 // ---------------------------------------------------------------------------
 
 const targetRef = (type: string, target: string | { readonly lid: string }): RefValue =>
-  P.isString(target) ? { type, id: target } : { type, lid: target.lid };
+  Predicate.isString(target) ? { type, id: target } : { type, lid: target.lid };
 
 // An operation value with its resource erased, which the constructors'
 // overloads type per resource.
 interface OperationValue {
   readonly op: "add" | "update" | "remove";
   readonly data?: unknown;
-  readonly ref?: R.ReadonlyRecord<string, unknown>;
+  readonly ref?: Record.ReadonlyRecord<string, unknown>;
   readonly meta?: MetaValue;
 }
 
-type OperationData = R.ReadonlyRecord<string, unknown>;
+type OperationData = Record.ReadonlyRecord<string, unknown>;
 
 /**
  * Builds an `add` operation value: creates a resource.
@@ -1803,7 +1805,9 @@ export const operationPointer = (index: number): string => `/atomic:operations/$
 export const isRelationshipOperation = <Op extends { readonly op: string }>(
   operation: Op,
 ): operation is Extract<Op, { readonly ref: { readonly relationship: string } }> => {
-  return P.hasProperty(operation, "ref") && P.hasProperty(operation.ref, "relationship");
+  return (
+    Predicate.hasProperty(operation, "ref") && Predicate.hasProperty(operation.ref, "relationship")
+  );
 };
 
 /**
@@ -1832,12 +1836,12 @@ export type TargetsResource<Op, Res extends Any> = Extract<Op, ResourceOperation
 
 const targetsResourceImpl = (operation: { readonly op: string }, resource: Any): boolean => {
   if (isRelationshipOperation(operation)) return false;
-  if (P.hasProperty(operation, "data") && P.isObject(operation.data)) {
-    return P.hasProperty(operation.data, "type") && operation.data.type === resource.type;
+  if (Predicate.hasProperty(operation, "data") && Predicate.isObject(operation.data)) {
+    return Predicate.hasProperty(operation.data, "type") && operation.data.type === resource.type;
   }
   return (
-    P.hasProperty(operation, "ref") &&
-    P.hasProperty(operation.ref, "type") &&
+    Predicate.hasProperty(operation, "ref") &&
+    Predicate.hasProperty(operation.ref, "type") &&
     operation.ref.type === resource.type
   );
 };
@@ -1935,11 +1939,11 @@ const targetsRelationshipImpl = (
   resource: Any,
   relationship: string,
 ): boolean => {
-  if (!P.hasProperty(operation, "ref")) return false;
+  if (!Predicate.hasProperty(operation, "ref")) return false;
   const ref = operation.ref;
   return (
-    P.hasProperty(ref, "type") &&
-    P.hasProperty(ref, "relationship") &&
+    Predicate.hasProperty(ref, "type") &&
+    Predicate.hasProperty(ref, "relationship") &&
     ref.type === resource.type &&
     ref.relationship === relationship
   );

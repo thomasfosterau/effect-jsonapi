@@ -143,6 +143,7 @@ const waiting = <E, R>(
     const answer = yield* Effect.flatMap(ask(location), HttpClientResponse.filterStatusOk);
     const body = yield* answer.json;
     const { data } = yield* Schema.decodeUnknownEffect(PrimaryType)(body);
+
     const decode = (schema: Schema.Top) =>
       Schema.decodeEffect(serviceFree(Schema.toCodecJson(schema)))(body);
     return data.type === job

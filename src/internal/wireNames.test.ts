@@ -147,8 +147,8 @@ describe("wireProperties", () => {
       Schema.decodeTo(
         Schema.Struct({ y: Schema.String, x: Schema.String }),
         SchemaTransformation.transform({
-          decode: ({ x }) => ({ y: "", x }),
-          encode: ({ x }) => ({ x }),
+          decode: ({ x: text }) => ({ y: "", x: text }),
+          encode: ({ x: text }) => ({ x: text }),
         }),
       ),
     );
@@ -160,8 +160,8 @@ describe("wireProperties", () => {
       Schema.decodeTo(
         Schema.Struct({ x: Schema.String, y: Schema.String }),
         SchemaTransformation.transform({
-          decode: ({ a }) => ({ x: a, y: a }),
-          encode: ({ x }) => ({ a: x }),
+          decode: ({ a: line }) => ({ x: line, y: line }),
+          encode: ({ x: text }) => ({ a: text }),
         }),
       ),
     );
@@ -177,8 +177,8 @@ describe("wireProperties", () => {
           Schema.Struct({ a: Schema.String }),
           // `BigInt` throws a `SyntaxError` on the probe's non-numeric value.
           SchemaTransformation.transform({
-            decode: ({ a }) => ({ a: String(BigInt(a)) }),
-            encode: ({ a }) => ({ a }),
+            decode: ({ a: line }) => ({ a: String(BigInt(line)) }),
+            encode: ({ a: line }) => ({ a: line }),
           }),
         ),
       ),
@@ -218,8 +218,8 @@ describe("wireProperties", () => {
         Schema.decodeTo(
           Schema.Struct({ a: Schema.String }).pipe(Schema.encodeKeys({ a: "y" })),
           SchemaTransformation.transform({
-            decode: ({ x }) => ({ y: x }),
-            encode: ({ y }) => ({ x: y }),
+            decode: ({ x: text }) => ({ y: text }),
+            encode: ({ y: text }) => ({ x: text }),
           }),
         ),
       ),
@@ -237,7 +237,10 @@ describe("wireProperties", () => {
       Schema.String.pipe(
         Schema.decodeTo(
           Schema.Struct({ a: Schema.String }),
-          SchemaTransformation.transform({ decode: (a) => ({ a }), encode: ({ a }) => a }),
+          SchemaTransformation.transform({
+            decode: (line) => ({ a: line }),
+            encode: ({ a: line }) => line,
+          }),
         ),
       ),
     ],
@@ -264,8 +267,8 @@ describe("wireProperties", () => {
       Schema.decodeTo(
         Schema.Struct({ x: Schema.String, y: Schema.Finite }),
         SchemaTransformation.transform({
-          decode: ({ a, b }) => ({ x: a + b, y: a.length }),
-          encode: ({ x }) => ({ a: x, b: "" }),
+          decode: ({ a: left, b: right }) => ({ x: left + right, y: left.length }),
+          encode: ({ x: text }) => ({ a: text, b: "" }),
         }),
       ),
     );
@@ -357,11 +360,11 @@ describe("wireProperties", () => {
       Schema.decodeTo(
         Schema.Struct({ x: Schema.optionalKey(Schema.String) }),
         SchemaTransformation.transform({
-          decode: ({ a, b, c }) => {
-            const x = b === undefined ? undefined : (a ?? c);
-            return x === undefined ? {} : { x };
+          decode: ({ a: left, b: right, c: character }) => {
+            const currentUndefined = right === undefined ? undefined : (left ?? character);
+            return currentUndefined === undefined ? {} : { x: currentUndefined };
           },
-          encode: ({ x }) => (x === undefined ? {} : { a: x, b: "" }),
+          encode: ({ x: text }) => (text === undefined ? {} : { a: text, b: "" }),
         }),
       ),
     );
@@ -379,8 +382,8 @@ describe("wireProperties", () => {
         Schema.Struct({ x: Schema.String }),
         SchemaTransformation.transform({
           // `BigInt` throws a `SyntaxError` on the probe's non-numeric value.
-          decode: ({ a, b }) => ({ x: a ?? String(BigInt(b ?? "")) }),
-          encode: ({ x }) => ({ a: x }),
+          decode: ({ a: left, b: right }) => ({ x: left ?? String(BigInt(right ?? "")) }),
+          encode: ({ x: text }) => ({ a: text }),
         }),
       ),
     );
@@ -430,7 +433,7 @@ describe("wireProperties", () => {
             probes.push(wire);
             return { a: wire.x, b: wire.y };
           },
-          encode: ({ a, b }) => ({ x: a, y: b }),
+          encode: ({ a: left, b: right }) => ({ x: left, y: right }),
         }),
       ),
     );

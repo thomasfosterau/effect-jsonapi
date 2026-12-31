@@ -5,11 +5,11 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import { declarationError } from "./errors.js";
 import { render } from "./json.js";
 import { isMemberName } from "./memberName.js";
@@ -27,15 +27,20 @@ export type MemberNames =
   | ((key: string) => string);
 
 // An upper-case letter: one `toLowerCase` changes, `toUpperCase` doesn't.
-const isUpper = (c: string): boolean => c !== c.toLowerCase() && c === c.toUpperCase();
+const isUpper = (character: string): boolean =>
+  character !== character.toLowerCase() && character === character.toUpperCase();
 
 // Lower-cases each upper-case letter, putting `separator` before it unless it
 // starts the key, and turns the other separator into this one.
 const separated =
   (separator: "-" | "_", other: "-" | "_") =>
   (key: string): string =>
-    Arr.map(Arr.fromIterable(key), (c, i) =>
-      c === other ? separator : isUpper(c) ? `${i === 0 ? "" : separator}${c.toLowerCase()}` : c,
+    Array.map(Array.fromIterable(key), (character, index) =>
+      character === other
+        ? separator
+        : isUpper(character)
+          ? `${index === 0 ? "" : separator}${character.toLowerCase()}`
+          : character,
     ).join("");
 
 // `createdAt` / `created_at` → `created-at`.
@@ -45,7 +50,8 @@ const kebab: (key: string) => string = separated("-", "_");
 const snake: (key: string) => string = separated("_", "-");
 
 // `created-at` / `created_at` → `createdAt`.
-const camel = (key: string): string => key.replace(/[-_](.)/gu, (_, c: string) => c.toUpperCase());
+const camel = (key: string): string =>
+  key.replace(/[-_](.)/gu, (_, character: string) => character.toUpperCase());
 
 // The type-level mirrors of the presets, character by character.
 type Separated<
@@ -99,8 +105,8 @@ export const wireName = (names: Option.Option<MemberNames>, key: string): string
       if (format === "kebab") return kebab(key);
       if (format === "snake") return snake(key);
       if (format === "camel") return camel(key);
-      if (P.isFunction(format)) return format(key);
-      return Option.getOrElse(R.get(format, key), () => key);
+      if (Predicate.isFunction(format)) return format(key);
+      return Option.getOrElse(Record.get(format, key), () => key);
     },
   });
 
@@ -113,12 +119,12 @@ export const resolveWireNames = (
   context: string,
   names: Option.Option<MemberNames>,
   keys: ReadonlyArray<string>,
-): R.ReadonlyRecord<string, string> => {
+): Record.ReadonlyRecord<string, string> => {
   if (Option.isNone(names)) return {};
   const format = names.value;
-  if (P.isObject(format) && !P.isFunction(format)) {
-    const unknown = R.keys(format).filter((key) => !keys.includes(key));
-    if (Arr.isArrayNonEmpty(unknown)) {
+  if (Predicate.isObject(format) && !Predicate.isFunction(format)) {
+    const unknown = Record.keys(format).filter((key) => !keys.includes(key));
+    if (Array.isArrayNonEmpty(unknown)) {
       throw declarationError(
         `${context}: memberNames names ${unknown.map((key) => render(key)).join(", ")}, which the resource does not declare`,
       );
@@ -126,9 +132,9 @@ export const resolveWireNames = (
   }
   const seen = MutableHashMap.empty<string, string>();
   const changed: Record<string, string> = {};
-  Arr.forEach(keys, (key) => {
+  Array.forEach(keys, (key) => {
     const wire = wireName(names, key);
-    if (!P.isString(wire) || !isMemberName(wire)) {
+    if (!Predicate.isString(wire) || !isMemberName(wire)) {
       throw declarationError(
         `${context}: member ${render(key)} is formatted as ${render(wire)}, which is not a legal JSON:API member name`,
       );

@@ -4,7 +4,7 @@
  */
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Document from "./Document.js";
 import * as Relationship from "./Relationship.js";
@@ -35,7 +35,7 @@ describe("Document.wire", () => {
       },
       links: { self: "https://example.test/people/1" },
     });
-    expect(P.isString(wired.links?.self)).toBe(true);
+    expect(Predicate.isString(wired.links?.self)).toBe(true);
     expect(wired.relationships?.birthPlace?.links?.related).toBe(
       "https://example.test/people/1/birthPlace",
     );

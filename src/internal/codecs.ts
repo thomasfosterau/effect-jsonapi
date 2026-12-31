@@ -3,10 +3,10 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Types from "effect/Types";
@@ -64,7 +64,7 @@ export const Repeatable: Repeatable = ((): Repeatable =>
     Schema.decodeTo(
       Schema.String,
       SchemaTransformation.transform<string, string | ReadonlyArray<string>>({
-        decode: (value) => (P.isString(value) ? value : value.join(",")),
+        decode: (value) => (Predicate.isString(value) ? value : value.join(",")),
         encode: (value) => value,
       }),
     ),
@@ -123,9 +123,9 @@ export function renamedLiterals(
 ): Schema.Top {
   const wire = values.map(toWire);
   const literals = Schema.Literals(values);
-  if (Arr.every(values, (value, i) => wire[i] === value))
+  if (Array.every(values, (value, index) => wire[index] === value))
     return literals.annotate(annotations(wire));
-  const keys = R.fromEntries(Arr.zip(wire, values));
+  const keys = Record.fromEntries(Array.zip(wire, values));
   return Schema.Literals(wire)
     .annotate(annotations(wire))
     .pipe(
@@ -212,8 +212,8 @@ export const nest = <V>(flat: { readonly [key: string]: V }) => {
   const nested: Record<string, V | Record<string, V>> = {};
   // Whether a bare key holds `name`, wherever it sits in `flat`.
   const holdsBare = (name: string): boolean =>
-    Option.getOrUndefined(R.get(flat, name)) !== undefined;
-  Arr.forEach(R.toEntries(flat), ([key, value]) => {
+    Option.getOrUndefined(Record.get(flat, name)) !== undefined;
+  Array.forEach(Record.toEntries(flat), ([key, value]) => {
     if (value === undefined) return;
     const [, name, member] = bracketKey.exec(key) ?? [];
     if (name === undefined || member === undefined || holdsBare(name)) {
@@ -221,11 +221,14 @@ export const nest = <V>(flat: { readonly [key: string]: V }) => {
     } else {
       // No bare key holds the name, so an own entry under it is a group this
       // loop made.
-      const group = Option.getOrElse(Option.filter(R.get(nested, name), P.isObject), () => {
-        const made: Record<string, V> = {};
-        define(nested, name, made);
-        return made;
-      });
+      const group = Option.getOrElse(
+        Option.filter(Record.get(nested, name), Predicate.isObject),
+        () => {
+          const made: Record<string, V> = {};
+          define(nested, name, made);
+          return made;
+        },
+      );
       define(group, member, value);
     }
   });
@@ -235,12 +238,12 @@ export const nest = <V>(flat: { readonly [key: string]: V }) => {
 /**
  * Inverse of {@link nest}: flattens nested groups back to bracket keys.
  */
-export const flatten = (nested: R.ReadonlyRecord<string, unknown>) => {
-  const flat: Types.Mutable<R.ReadonlyRecord<string, unknown>> = {};
-  Arr.forEach(R.toEntries(nested), ([key, value]) => {
+export const flatten = (nested: Record.ReadonlyRecord<string, unknown>) => {
+  const flat: Types.Mutable<Record.ReadonlyRecord<string, unknown>> = {};
+  Array.forEach(Record.toEntries(nested), ([key, value]) => {
     if (value === undefined) return;
-    if (P.isObject(value)) {
-      Arr.forEach(R.toEntries(value), ([sub, subValue]) => {
+    if (Predicate.isObject(value)) {
+      Array.forEach(Record.toEntries(value), ([sub, subValue]) => {
         if (subValue === undefined) return;
         define<unknown>(flat, `${key}[${sub}]`, subValue);
       });

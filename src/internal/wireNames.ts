@@ -12,7 +12,7 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,8 +20,8 @@ import { memoize } from "effect/Function";
 import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -63,8 +63,8 @@ const decodeProbe = <RD, RE>(
   transformation: SchemaTransformation.Transformation<unknown, unknown, RD, RE>,
   entries: ReadonlyArray<readonly [name: string, index: number]>,
 ): Option.Option<ReadonlyArray<readonly [key: PropertyKey, value: unknown]>> => {
-  const input = R.fromEntries(
-    Arr.map(entries, ([name, index]) => [name, sentinel(index)] as const),
+  const input = Record.fromEntries(
+    Array.map(entries, ([name, index]) => [name, sentinel(index)] as const),
   );
   const decode = Effect.suspend(() =>
     SchemaGetter.run(transformation.decode, Option.some(input), {}),
@@ -77,8 +77,8 @@ const decodeProbe = <RD, RE>(
     },
     onSuccess: (decoded) => decoded,
   });
-  return Option.map(Option.filter(output, P.isObject), (decoded) =>
-    Arr.map(Reflect.ownKeys(decoded), (key) => [key, decoded[key]] as const),
+  return Option.map(Option.filter(output, Predicate.isObject), (decoded) =>
+    Array.map(Reflect.ownKeys(decoded), (key) => [key, decoded[key]] as const),
   );
 };
 
@@ -87,7 +87,7 @@ const landing = (
   decoded: ReadonlyArray<readonly [key: PropertyKey, value: unknown]>,
   index: number,
 ): ReadonlyArray<PropertyKey> =>
-  Arr.filterMap(decoded, ([key, value]) =>
+  Array.filterMap(decoded, ([key, value]) =>
     value === sentinel(index) ? Result.succeed(key) : Result.failVoid,
   );
 
@@ -98,7 +98,7 @@ const landsOn = (
   index: number,
 ): Option.Option<PropertyKey> => {
   const [key, ...more] = landing(decoded, index);
-  return key !== undefined && Arr.isReadonlyArrayEmpty(more) ? Option.some(key) : Option.none();
+  return key !== undefined && Array.isReadonlyArrayEmpty(more) ? Option.some(key) : Option.none();
 };
 
 // Where a struct transformation's decode moves each wire property. It runs
@@ -122,12 +122,12 @@ const probe = (
   return Option.match(
     decodeProbe(
       transformation,
-      Arr.map(wire, (name, index) => [name, index] as const),
+      Array.map(wire, (name, index) => [name, index] as const),
     ),
     {
       onNone: () => [],
       onSome: (full) => {
-        const solos = Arr.map(wire, (name, index) => ({
+        const solos = Array.map(wire, (name, index) => ({
           name,
           index,
           decoded: decodeProbe(transformation, [[name, index]]),
@@ -141,15 +141,15 @@ const probe = (
           Option.match(solo, {
             onNone: () => true,
             onSome: (decoded) =>
-              Arr.some(decoded, ([other, value]) => other === key && value !== undefined),
+              Array.some(decoded, ([other, value]) => other === key && value !== undefined),
           });
-        return Arr.filterMap(solos, ({ name, index, decoded }) =>
+        return Array.filterMap(solos, ({ name, index, decoded }) =>
           Option.match(
             Option.filter(
               landsOn(full, index),
               (key) =>
                 Option.exists(decoded, (solo) => Option.contains(landsOn(solo, index), key)) &&
-                !Arr.some(solos, (other) => other.index !== index && reaches(other.decoded, key)),
+                !Array.some(solos, (other) => other.index !== index && reaches(other.decoded, key)),
             ),
             {
               onNone: () => Result.failVoid,
@@ -204,20 +204,20 @@ const probe = (
  */
 export const wireProperties = memoize((ast: SchemaAST.Objects): ReadonlyArray<WireProperty> => {
   const names = (struct: SchemaAST.Objects) =>
-    Arr.map(struct.propertySignatures, ({ name }) => String(name));
+    Array.map(struct.propertySignatures, ({ name }) => String(name));
   const routes = Option.match(Option.fromNullishOr(ast.encoding), {
-    onNone: () => Arr.map(ast.propertySignatures, ({ name }) => [String(name), name] as const),
+    onNone: () => Array.map(ast.propertySignatures, ({ name }) => [String(name), name] as const),
     onSome: ([link, ...rest]) =>
-      Arr.isReadonlyArrayEmpty(rest) &&
+      Array.isReadonlyArrayEmpty(rest) &&
       SchemaAST.isObjects(link.to) &&
       link.to.encoding === undefined
         ? probe(link.transformation, names(link.to))
         : [],
   });
-  const settled = Arr.flatMap(routes, ([wire, name]) =>
-    Arr.fromOption(
+  const settled = Array.flatMap(routes, ([wire, name]) =>
+    Array.fromOption(
       Option.map(
-        Arr.findFirst(ast.propertySignatures, (property) => property.name === name),
+        Array.findFirst(ast.propertySignatures, (property) => property.name === name),
         (property) => ({ property, wire }),
       ),
     ),
@@ -234,7 +234,7 @@ const wireNameOf = (ast: SchemaAST.AST): ((key: PropertyKey) => Option.Option<st
   const settled = SchemaAST.isObjects(ast) ? wireProperties(ast) : [];
   return (key) =>
     Option.map(
-      Arr.findFirst(settled, ({ property }) => property.name === key),
+      Array.findFirst(settled, ({ property }) => property.name === key),
       ({ wire }) => wire,
     );
 };
@@ -268,9 +268,9 @@ const formatted = (
   at: At,
   message: Option.Option<string>,
 ): ReadonlyArray<WireLeaf> =>
-  Arr.map(format(issue).issues, (leaf) => {
-    const below = Arr.map(leaf.path ?? [], (segment) =>
-      P.isPropertyKey(segment) ? segment : segment.key,
+  Array.map(format(issue).issues, (leaf) => {
+    const below = Array.map(leaf.path ?? [], (segment) =>
+      Predicate.isPropertyKey(segment) ? segment : segment.key,
     );
     return {
       message: Option.getOrElse(message, () => leaf.message),
@@ -336,12 +336,12 @@ const leavesOf = (
           Match.tag("Filter", (filter) => walkCheck(filter, at, carried, enter)),
           Match.orElse((other) => leavesOf(other, at, carried)),
         );
-      return Arr.flatMap(composite.issues, (child) => enter(child, message));
+      return Array.flatMap(composite.issues, (child) => enter(child, message));
     }),
     Match.tag("AnyOf", (anyOf) =>
-      Arr.match(anyOf.issues, {
+      Array.match(anyOf.issues, {
         onEmpty: () => formatted(anyOf, at, message),
-        onNonEmpty: (issues) => Arr.flatMap(issues, (child) => leavesOf(child, at, message)),
+        onNonEmpty: (issues) => Array.flatMap(issues, (child) => leavesOf(child, at, message)),
       }),
     ),
     Match.orElse((other) => formatted(other, at, message)),

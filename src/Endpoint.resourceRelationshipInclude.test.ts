@@ -9,13 +9,13 @@
  * `test/relationship-include.types.ts`.
  */
 import { assert, describe, expect, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -72,12 +72,12 @@ const wire = {
   revisions: { type: "revisions", id: "3", attributes: { editedAt: "2026-01-01" } },
 } as const;
 type WireType = keyof typeof wire;
-const types: ReadonlyArray<WireType> = R.keys(wire);
+const types: ReadonlyArray<WireType> = Record.keys(wire);
 
 // The generated endpoint named `name`.
 const named = (endpoints: ReadonlyArray<HttpApiEndpoint.Top>, name: string) =>
   Option.getOrElse(
-    Arr.findFirst(endpoints, (candidate) => candidate.identifier === name),
+    Array.findFirst(endpoints, (candidate) => candidate.identifier === name),
     () => expect.unreachable(`no generated endpoint "${name}"`),
   );
 
@@ -117,13 +117,13 @@ const admitted = (
 // value with the member `key` (a query that declares no such family drops it).
 const decodesInto = (
   endpoint: HttpApiEndpoint.Top,
-  input: R.ReadonlyRecord<string, string>,
+  input: Record.ReadonlyRecord<string, string>,
   key: string,
 ): boolean => {
   const query = endpoint.query;
   assert(isCodec(query));
   const decoded = Schema.decodeExit(query)(input);
-  return Exit.isSuccess(decoded) && P.hasProperty(decoded.value, key);
+  return Exit.isSuccess(decoded) && Predicate.hasProperty(decoded.value, key);
 };
 
 // Whether a relationship endpoint's query accepts `?include=<paths>`.
@@ -132,7 +132,7 @@ const accepts = (endpoint: HttpApiEndpoint.Top, paths: string): boolean =>
 
 // The types whose `fields[TYPE]` a relationship endpoint's query declares: a
 // fieldset naming one of the type's attributes decodes into `fields`.
-const fieldsetAttribute: R.ReadonlyRecord<WireType | "articles", string> = {
+const fieldsetAttribute: Record.ReadonlyRecord<WireType | "articles", string> = {
   articles: "title",
   comments: "body",
   people: "name",
@@ -140,7 +140,7 @@ const fieldsetAttribute: R.ReadonlyRecord<WireType | "articles", string> = {
   revisions: "editedAt",
 };
 const declaresFieldsets = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<string> =>
-  R.keys(fieldsetAttribute).filter((type) =>
+  Record.keys(fieldsetAttribute).filter((type) =>
     decodesInto(endpoint, { [`fields[${type}]`]: fieldsetAttribute[type] }, "fields"),
   );
 

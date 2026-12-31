@@ -53,14 +53,14 @@
  */
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import { Digest } from "effect/crypto";
 import * as Layer from "effect/Layer";
-import * as Opt from "effect/Option";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { HttpServerRequest } from "effect/http/HttpServerRequest";
@@ -297,14 +297,24 @@ export type HeadersRequired = typeof HeadersRequired.Type;
 // ---------------------------------------------------------------------------
 
 /**
- * The `idempotency` option of the write endpoint constructors: `false` (the
- * default — the endpoint knows nothing of keys), `true` (the header is
- * accepted), or `"required"` (a write without a key is a 400).
+ * What `Option` names here, where `Option` is already Effect's module.
  *
  * @since 0.15.0
  * @category models
  */
-export type Option = boolean | "required";
+type IdempotencyOption = boolean | "required";
+
+export type {
+  /**
+   * The `idempotency` option of the write endpoint constructors: `false` (the
+   * default — the endpoint knows nothing of keys), `true` (the header is
+   * accepted), or `"required"` (a write without a key is a 400).
+   *
+   * @since 0.15.0
+   * @category models
+   */
+  IdempotencyOption as Option,
+};
 
 /**
  * The header schema an {@link Option} declares — none at all when the option
@@ -315,7 +325,7 @@ export type Option = boolean | "required";
  * @since 0.15.0
  * @category type-level
  */
-export type HeadersFor<O extends Option> = [O] extends [false]
+export type HeadersFor<O extends IdempotencyOption> = [O] extends [false]
   ? never
   : [O] extends ["required"]
     ? HeadersRequiredSchema
@@ -330,7 +340,7 @@ export type HeadersFor<O extends Option> = [O] extends [false]
  * @since 0.15.0
  * @category type-level
  */
-export type Applied<E, O extends Option> = [O] extends [false]
+export type Applied<E, O extends IdempotencyOption> = [O] extends [false]
   ? E
   : E extends HttpApiEndpoint.HttpApiEndpoint<
         infer Id,
@@ -368,10 +378,12 @@ export type Applied<E, O extends Option> = [O] extends [false]
  * @category utils
  * @internal
  */
-export const headersFor = (option?: Option): Opt.Option<HeadersSchema | HeadersRequiredSchema> =>
+export const headersFor = (
+  option?: IdempotencyOption,
+): Option.Option<HeadersSchema | HeadersRequiredSchema> =>
   option === undefined || option === false
-    ? Opt.none()
-    : Opt.some(option === "required" ? HeadersRequired : Headers);
+    ? Option.none()
+    : Option.some(option === "required" ? HeadersRequired : Headers);
 
 /**
  * Attaches {@link Middleware} to an endpoint when the {@link Option} is on.
@@ -380,12 +392,15 @@ export const headersFor = (option?: Option): Opt.Option<HeadersSchema | HeadersR
  * @category utils
  * @internal
  */
-export function applied<E extends HttpApiEndpoint.Top, O extends Option = false>(
+export function applied<E extends HttpApiEndpoint.Top, O extends IdempotencyOption = false>(
   endpoint: E,
   option?: O,
 ): Applied<E, O>;
 // Erased: `Applied` names the middleware the endpoint gains.
-export function applied(endpoint: HttpApiEndpoint.Top, option?: Option): HttpApiEndpoint.Top {
+export function applied(
+  endpoint: HttpApiEndpoint.Top,
+  option?: IdempotencyOption,
+): HttpApiEndpoint.Top {
   return option === undefined || option === false ? endpoint : endpoint.middleware(Middleware);
 }
 
@@ -394,19 +409,20 @@ export function applied(endpoint: HttpApiEndpoint.Top, option?: Option): HttpApi
 // ---------------------------------------------------------------------------
 
 // `Array.isArray` does not narrow a readonly JSON array out of its false branch.
-const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray =>
+  globalThis.Array.isArray(value);
 
 /** Recursively orders object keys so re-serialisation is stable. */
 const canonicalValue = (value: Schema.Json): Schema.Json => {
   if (isJsonArray(value)) return value.map(canonicalValue);
-  if (P.isObjectKeyword(value)) {
-    const keys = Arr.sort(R.keys<string, Schema.Json>(value), Order.String);
+  if (Predicate.isObjectKeyword(value)) {
+    const keys = Array.sort(Record.keys<string, Schema.Json>(value), Order.String);
     const out: Array<readonly [string, Schema.Json]> = [];
-    Arr.forEach(keys, (key) => {
+    Array.forEach(keys, (key) => {
       const member = value[key];
       if (member !== undefined) out.push([key, canonicalValue(member)]);
     });
-    return R.fromEntries(out);
+    return Record.fromEntries(out);
   }
   return value;
 };
@@ -459,13 +475,13 @@ export interface Fingerprinted {
 export const canonical = (request: Fingerprinted): string => {
   const [path, ...rest] = request.url.split("?");
   const query = rest.join("?");
-  const pairs = query === "" ? [] : Arr.sort(query.split("&"), Order.String);
+  const pairs = query === "" ? [] : Array.sort(query.split("&"), Order.String);
   const body =
     request.body === ""
       ? request.body
       : // Not JSON — compare the bytes as received.
-        Opt.getOrElse(
-          Opt.liftThrowable(() => stringify(canonicalValue(parse(request.body))))(),
+        Option.getOrElse(
+          Option.liftThrowable(() => stringify(canonicalValue(parse(request.body))))(),
           () => request.body,
         );
   return `${request.method.toUpperCase()}\n${path ?? ""}\n${pairs.join("&")}\n${body}`;
@@ -735,7 +751,7 @@ export const memoryStore = (): Store => {
   return {
     claim: (attempt) =>
       Effect.sync(() => {
-        const entry = Opt.getOrUndefined(MutableHashMap.get(entries, attempt.key));
+        const entry = Option.getOrUndefined(MutableHashMap.get(entries, attempt.key));
         if (entry === undefined) {
           MutableHashMap.set(entries, attempt.key, {
             state: "in-progress",
@@ -838,7 +854,7 @@ const UNRECORDED_HEADERS = MutableHashSet.fromIterable([
 ]);
 
 const recordableHeaders = (headers: Record<string, string>): Record<string, string> =>
-  R.filter(headers, (_, name) => !MutableHashSet.has(UNRECORDED_HEADERS, name.toLowerCase()));
+  Record.filter(headers, (_, name) => !MutableHashSet.has(UNRECORDED_HEADERS, name.toLowerCase()));
 
 // ---------------------------------------------------------------------------
 // The middleware
@@ -955,10 +971,12 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
   Layer.effect(
     Middleware,
     Effect.map(Digest.Digest, (digest): typeof Middleware.Service => {
-      const scopeFn: Opt.Option<
+      const scopeFn: Option.Option<
         (request: ServerRequest.HttpServerRequest) => Effect.Effect<string>
       > =
-        options?.scope === "global" ? Opt.none() : Opt.some(options?.scope ?? defaultScope(digest));
+        options?.scope === "global"
+          ? Option.none()
+          : Option.some(options?.scope ?? defaultScope(digest));
       return Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest;
         const raw = request.headers[HEADER];
@@ -973,12 +991,12 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
         });
         // The scope folds into the stored key, so even a store keyed by
         // `attempt.key` alone keeps one record per principal.
-        const scopeId: Opt.Option<string> = yield* Opt.match(scopeFn, {
-          onNone: () => Effect.succeed(Opt.none<string>()),
+        const scopeId: Option.Option<string> = yield* Option.match(scopeFn, {
+          onNone: () => Effect.succeed(Option.none<string>()),
           onSome: (fn) => Effect.asSome(fn(request)),
         });
         const attempt: Attempt = {
-          key: Opt.match(scopeId, {
+          key: Option.match(scopeId, {
             onNone: () => key,
             onSome: (sid) => `${sid}\n${key}`,
           }),
@@ -989,10 +1007,10 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
         const claim = yield* store.claim(attempt);
         // A key already seen: a different request under it is a mismatch;
         // the same one is still in flight, or replays its recorded response.
-        if (P.isTagged(claim, "InProgress")) {
+        if (Predicate.isTagged(claim, "InProgress")) {
           return yield* claim.fingerprint !== print ? new KeyMismatch() : new KeyInProgress();
         }
-        if (P.isTagged(claim, "Completed")) {
+        if (Predicate.isTagged(claim, "Completed")) {
           if (claim.fingerprint !== print) return yield* new KeyMismatch();
           return replay(claim.response);
         }
@@ -1000,7 +1018,7 @@ export const layer = (store: Store, options?: LayerOptions): Layer.Layer<Middlew
         return yield* httpEffect.pipe(
           Effect.tap((response) => {
             const text = bodyText(response);
-            return response.status >= 500 || Opt.isNone(text)
+            return response.status >= 500 || Option.isNone(text)
               ? store.release(attempt)
               : store.complete(attempt, {
                   status: response.status,

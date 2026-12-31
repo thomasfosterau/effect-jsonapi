@@ -100,6 +100,7 @@ const articleLive = (resolve?: { readonly depth: number }) =>
         }),
       ],
     });
+
     return ResourceService.layer(
       Api,
       "articles",
@@ -143,12 +144,9 @@ describe("ResourceService.layer's include walk depth", () => {
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.included.map((r: { type: string; id: string }) => `${r.type}:${r.id}`)).toEqual([
-      "comments:m1",
-      "people:p1",
-      "companies:c1",
-      "countries:au",
-    ]);
+    expect(
+      body.included.map((result: { type: string; id: string }) => `${result.type}:${result.id}`),
+    ).toEqual(["comments:m1", "people:p1", "companies:c1", "countries:au"]);
   });
 
   it.effect("dies when `resolve.depth` is short of a legal path", () =>

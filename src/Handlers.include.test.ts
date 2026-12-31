@@ -1,9 +1,9 @@
 import * as Option from "effect/Option";
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { it } from "@effect/vitest";
 import { assert, describe, expect, expectTypeOf } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -33,7 +33,7 @@ const store = (
     string,
     MutableHashMap.MutableHashMap<string, Handlers.ResourceValue>
   >();
-  Arr.forEach(rows, (row) => {
+  Array.forEach(rows, (row) => {
     const existing = Option.getOrElse(MutableHashMap.get(byType, row.type), () =>
       MutableHashMap.empty<string, Handlers.ResourceValue>(),
     );
@@ -47,7 +47,7 @@ const store = (
       Effect.suspend(() => {
         calls.push({ type, ids });
         const found = ids.flatMap((id) => {
-          return Arr.fromOption(
+          return Array.fromOption(
             Option.flatMap(MutableHashMap.get(byType, type), (rowsOfType) =>
               MutableHashMap.get(rowsOfType, id),
             ),
@@ -60,7 +60,7 @@ const store = (
       });
 
   const targets = (...types: ReadonlyArray<string>): Record<string, Handlers.IncludeTarget> =>
-    R.fromEntries(types.map((type) => [type, target(type)]));
+    Record.fromEntries(types.map((type) => [type, target(type)]));
 
   return {
     calls,
@@ -269,17 +269,23 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
   // 50 articles; 25 distinct authors (each shared by two articles); 5 distinct
   // employers (each shared by five authors). The naïve resolver issues 50 + 50
   // reads here; this one issues two.
-  const page: ReadonlyArray<Handlers.ResourceValue> = Array.from({ length: 50 }, (_, index) => ({
-    type: "articles",
-    id: String(index),
-    relationships: { author: one("people", String(index % 25)) },
-  }));
-  const people: ReadonlyArray<Handlers.ResourceValue> = Array.from({ length: 25 }, (_, index) => ({
-    type: "people",
-    id: String(index),
-    relationships: { employer: one("companies", String(index % 5)) },
-  }));
-  const companies: ReadonlyArray<Handlers.ResourceValue> = Array.from(
+  const page: ReadonlyArray<Handlers.ResourceValue> = globalThis.Array.from(
+    { length: 50 },
+    (_, index) => ({
+      type: "articles",
+      id: String(index),
+      relationships: { author: one("people", String(index % 25)) },
+    }),
+  );
+  const people: ReadonlyArray<Handlers.ResourceValue> = globalThis.Array.from(
+    { length: 25 },
+    (_, index) => ({
+      type: "people",
+      id: String(index),
+      relationships: { employer: one("companies", String(index % 5)) },
+    }),
+  );
+  const companies: ReadonlyArray<Handlers.ResourceValue> = globalThis.Array.from(
     { length: 5 },
     (_, index) => ({
       type: "companies",
@@ -300,7 +306,7 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
       expect(db.calls[0]?.type).toBe("people");
       // 50 articles, 25 distinct authors: the level is deduplicated before loading
       expect(db.calls[0]?.ids.length).toBe(25);
-      expect(Arr.dedupe(db.calls[0]?.ids ?? []).length).toBe(25);
+      expect(Array.dedupe(db.calls[0]?.ids ?? []).length).toBe(25);
       expect(db.calls[1]?.type).toBe("companies");
       expect(db.calls[1]?.ids.length).toBe(5);
 
@@ -331,6 +337,7 @@ describe("Handlers.resolveIncluded — batching is per level, not per resource",
             inFlight.now++;
             inFlight.peak = Math.max(inFlight.peak, inFlight.now);
             yield* Effect.sleep(Duration.millis(10));
+
             inFlight.now--;
             return rows;
           });

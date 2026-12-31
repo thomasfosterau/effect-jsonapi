@@ -6,7 +6,7 @@
  */
 import { it } from "@effect/vitest";
 import { describe, expect, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -54,7 +54,7 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
       const page = yield* CursorPagination.resolve(query.page ?? {}, options);
       const index = (cursor: string, parameter: "page[after]" | "page[before]") =>
         Effect.fromOption(
-          Arr.findFirstIndex(ids, (id) => id === cursor),
+          Array.findFirstIndex(ids, (id) => id === cursor),
           () => new CursorPagination.InvalidCursor({ parameter }),
         );
       const start = Option.isSome(page.after)
@@ -63,6 +63,7 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
       const end = Option.isSome(page.before)
         ? yield* index(page.before.value, "page[before]")
         : ids.length;
+
       // under `page[before]` the page is the items nearest the cursor
       const window = ids.slice(start, end);
       const items = Option.isSome(page.before)
@@ -72,11 +73,11 @@ const ArticlesLive = HttpApiBuilder.group(Api, "articles", (handlers) =>
       return Handlers.collection(items.map(article), {
         meta: { page: { total: ids.length } },
         links: CursorPagination.links("/articles", page, {
-          first: Arr.head(items),
-          last: Arr.last(items),
-          hasPrev: Option.some(Arr.isReadonlyArrayNonEmpty(items) ? from > 0 : start > 0),
+          first: Array.head(items),
+          last: Array.last(items),
+          hasPrev: Option.some(Array.isReadonlyArrayNonEmpty(items) ? from > 0 : start > 0),
           hasNext: Option.some(
-            Arr.isReadonlyArrayNonEmpty(items)
+            Array.isReadonlyArrayNonEmpty(items)
               ? from + items.length < ids.length
               : end < ids.length,
           ),
@@ -174,7 +175,7 @@ describe("a cursor-paginated collection", () => {
     );
     expect(answers.map(({ status }) => status)).toEqual([400, 400, 400, 400]);
     expect(answers.map(({ body }) => body)).toMatchObject(
-      Arr.replicate({ errors: [{ source: { parameter: "page[size]" } }] }, 4),
+      Array.replicate({ errors: [{ source: { parameter: "page[size]" } }] }, 4),
     );
   });
 

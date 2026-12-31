@@ -139,6 +139,7 @@ describe("Conformance: Report.samples", () => {
         )({ url: "/articles/1", headers: { accept: "application/json" } });
         yield* Samples.recording(answering(200), ledger)({ url: `${BASE_URL}/articles/1` });
         yield* Samples.recording(answering(500), ledger)({ url: "/articles/1" });
+
         return Samples.snapshot(ledger);
       });
       expect(samples).toEqual([{ type: "articles", id: "1", url: "/articles/1", status: 200 }]);

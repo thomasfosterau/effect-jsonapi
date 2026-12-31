@@ -11,9 +11,9 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as SchemaAST from "effect/SchemaAST";
 
 /**
@@ -38,7 +38,7 @@ export const declaredNames = (ast: SchemaAST.AST): Option.Option<ReadonlyArray<s
     );
   }
   if (SchemaAST.isUnion(encoded)) {
-    return Option.map(Option.all(encoded.types.map(declaredNames)), Arr.flatten);
+    return Option.map(Option.all(encoded.types.map(declaredNames)), Array.flatten);
   }
   if (SchemaAST.isSuspend(encoded)) return declaredNames(encoded.thunk());
   return Option.none();
@@ -67,7 +67,7 @@ const familyPrefix = (parameter: SchemaAST.AST): Option.Option<string> => {
   const [head] = parameter.parts;
   return head !== undefined &&
     SchemaAST.isLiteral(head) &&
-    P.isString(head.literal) &&
+    Predicate.isString(head.literal) &&
     head.literal.includes("[")
     ? Option.some(head.literal)
     : Option.none();

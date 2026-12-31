@@ -5,10 +5,10 @@
  * path-match that keeps a page-only URL out of the JSON:API namespace, and
  * an alternate representation negotiated ahead of JSON:API.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { describe, expect, it } from "vite-plus/test";
 import { MimeType } from "@thomasfosterau/effect-ext/Mime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ApiError from "./ApiError.js";
@@ -86,7 +86,7 @@ describe("isApiPath", () => {
   });
 
   it("accepts the group list the api was assembled from, equivalently", () => {
-    const fromGroups = Negotiation.make({ api: R.values(Api.groups) });
+    const fromGroups = Negotiation.make({ api: Record.values(Api.groups) });
     expect(fromGroups.isApiPath("/contests")).toBe(true);
     expect(fromGroups.isApiPath("/about")).toBe(false);
   });
@@ -114,10 +114,10 @@ describe("negotiate — reads (Accept)", () => {
   });
 
   it("normalises distinct browser Accept strings to one cache-key token", () => {
-    const a = negotiate(get("/contests", "text/html,*/*;q=0.8"));
-    const b = negotiate(get("/contests", "text/html,application/xml;q=0.9"));
-    expect(a.representation).toBe("text/html");
-    expect(b.representation).toBe(a.representation);
+    const firstVerdict = negotiate(get("/contests", "text/html,*/*;q=0.8"));
+    const secondVerdict = negotiate(get("/contests", "text/html,application/xml;q=0.9"));
+    expect(firstVerdict.representation).toBe("text/html");
+    expect(secondVerdict.representation).toBe(firstVerdict.representation);
   });
 
   it("never matches application/json or the wildcard range", () => {
@@ -162,8 +162,8 @@ describe("negotiate — reads (Accept)", () => {
 
   it.each(["", "0x0", "-1", "1e-9", "2", ".5"])(
     "treats q=%s, outside the RFC 9110 qvalue grammar, as unparseable — never as a q=0 refusal",
-    (q) => {
-      expect(negotiate(get("/contests", `${MEDIA_TYPE};q=${q}`)).dispatch).toBe(true);
+    (query) => {
+      expect(negotiate(get("/contests", `${MEDIA_TYPE};q=${query}`)).dispatch).toBe(true);
     },
   );
 
@@ -328,15 +328,15 @@ describe("onExplicitRefusal", () => {
   // option answers with a 406.
   it.each(["", "0x0", "-1", "abc", "2", ".5"])(
     "dispatches a lone JSON:API range weighted `q=%s`",
-    (q) => {
-      const verdict = refusing.negotiate(get("/contests", `${MEDIA_TYPE};q=${q}`));
+    (query) => {
+      const verdict = refusing.negotiate(get("/contests", `${MEDIA_TYPE};q=${query}`));
       expect(verdict.error).toBeUndefined();
       expect(verdict).toEqual({ representation: MEDIA_TYPE, dispatch: true });
     },
   );
 
-  it.each(["0", "0.000"])("still 406s a lone JSON:API range weighted `q=%s`", (q) => {
-    expect(refusing.negotiate(get("/contests", `${MEDIA_TYPE};q=${q}`)).error).toBe(
+  it.each(["0", "0.000"])("still 406s a lone JSON:API range weighted `q=%s`", (query) => {
+    expect(refusing.negotiate(get("/contests", `${MEDIA_TYPE};q=${query}`)).error).toBe(
       Negotiation.NOT_ACCEPTABLE_REFUSED,
     );
   });
@@ -396,11 +396,11 @@ describe("onExplicitRefusal", () => {
 
 describe("isMutatingMethod", () => {
   it("classifies mutating methods", () => {
-    Arr.forEach(["POST", "put", "Patch", "DELETE"], (m) => {
-      expect(Negotiation.isMutatingMethod(m)).toBe(true);
+    Array.forEach(["POST", "put", "Patch", "DELETE"], (message) => {
+      expect(Negotiation.isMutatingMethod(message)).toBe(true);
     });
-    Arr.forEach(["GET", "HEAD", "OPTIONS"], (m) => {
-      expect(Negotiation.isMutatingMethod(m)).toBe(false);
+    Array.forEach(["GET", "HEAD", "OPTIONS"], (message) => {
+      expect(Negotiation.isMutatingMethod(message)).toBe(false);
     });
   });
 });
@@ -501,7 +501,7 @@ describe("toApiError", () => {
   const markdown = { mediaType: "text/markdown" };
   const firstError = (outcome: Negotiation.Outcome) =>
     Option.flatMap(Negotiation.toApiError(outcome), (error) =>
-      Arr.head(ApiError.toDocument(error).errors),
+      Array.head(ApiError.toDocument(error).errors),
     );
   const statusOf = (outcome: Negotiation.Outcome): Option.Option<string> =>
     Option.flatMap(firstError(outcome), (error) => Option.fromNullishOr(error.status));
@@ -533,8 +533,8 @@ describe("toApiError", () => {
 
 describe("negotiation error codes", () => {
   const codeOf = (error: ApiError.Any): Option.Option<string> =>
-    Option.flatMap(Arr.head(ApiError.toDocument(error).errors), (e) =>
-      Option.fromNullishOr(e.code),
+    Option.flatMap(Array.head(ApiError.toDocument(error).errors), (entry) =>
+      Option.fromNullishOr(entry.code),
     );
 
   it("spell the seam constants' codes as the ApiError classes do", () => {

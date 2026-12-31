@@ -88,7 +88,7 @@
  *
  * @since 0.15.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -96,7 +96,7 @@ import * as Layer from "effect/Layer";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { FileSystem } from "effect/FileSystem";
 import type { Path } from "effect/Path";
@@ -1015,21 +1015,22 @@ const execute = <ApiId extends string, Groups extends HttpApiGroup.Constraint>(
     // everything the run reads (`Context.observed` in
     // `./internal/conformance/core.ts`). Each outcome carries its rule's
     // position in the suite, so the report keeps the suite's order.
-    const chosen = Arr.map(selected(options), (implementation, index) => ({
+    const chosen = Array.map(selected(options), (implementation, index) => ({
       implementation,
       index,
     }));
     const ran = yield* Effect.forEach(
       [
-        ...Arr.filter(chosen, ({ implementation }) => implementation.creates !== true),
-        ...Arr.filter(chosen, ({ implementation }) => implementation.creates === true),
+        ...Array.filter(chosen, ({ implementation }) => implementation.creates !== true),
+        ...Array.filter(chosen, ({ implementation }) => implementation.creates === true),
       ],
       ({ implementation, index }) =>
         Effect.map(Core.runRule(implementation, ctx), (outcome) => ({ outcome, index })),
       { concurrency: 1 },
     );
-    const outcomes = Arr.map(
-      Arr.sortWith(ran, ({ index }) => index, Order.Number),
+
+    const outcomes = Array.map(
+      Array.sortWith(ran, ({ index }) => index, Order.Number),
       ({ outcome }) => outcome,
     );
     return {
@@ -1148,6 +1149,7 @@ const verifyErased = Effect.fnUntraced(function* (api: HttpApi.Top, options?: Op
       yield* HttpEffect.toHandled(Core.answeredAsDeployed(handler), (_, response) =>
         Deferred.succeed(sent, response),
       ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, serverRequest));
+
       return HttpServerResponse.toClientResponse(yield* Deferred.await(sent));
     }, Effect.scoped),
   );
@@ -1348,7 +1350,9 @@ export const summarise = (report: Report): Summary => ReportFormat.summarise(rep
  * @category accessors
  */
 export const findings = (report: Report): ReadonlyArray<Finding> =>
-  report.outcomes.flatMap((outcome) => (P.isTagged(outcome, "Failed") ? outcome.findings : []));
+  report.outcomes.flatMap((outcome) =>
+    Predicate.isTagged(outcome, "Failed") ? outcome.findings : [],
+  );
 
 /**
  * Fails with the report's first {@link ContractViolation}, or succeeds with the
@@ -1410,8 +1414,8 @@ export const findings = (report: Report): ReadonlyArray<Finding> =>
  */
 export const assert = (report: Report): Effect.Effect<Report, ContractViolation> =>
   Option.match(
-    Arr.findFirst(report.outcomes, (outcome) =>
-      P.isTagged(outcome, "Errored") ? Option.some(outcome) : Option.none(),
+    Array.findFirst(report.outcomes, (outcome) =>
+      Predicate.isTagged(outcome, "Errored") ? Option.some(outcome) : Option.none(),
     ),
     {
       onSome: (died) =>

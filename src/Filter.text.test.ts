@@ -1,4 +1,4 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -22,11 +22,11 @@ const Article = Resource("articles", {
 
 const codec = Query.Filter(Article);
 type Ast = typeof codec.Type;
-const decode = (record: R.ReadonlyRecord<string, unknown>): Ast =>
+const decode = (record: Record.ReadonlyRecord<string, unknown>): Ast =>
   Schema.decodeUnknownSync(codec)(record);
 const encode = (ast: Ast): Record<string, string> => Schema.encodeSync(codec)(ast);
 
-const failure = (record: R.ReadonlyRecord<string, unknown>): string => {
+const failure = (record: Record.ReadonlyRecord<string, unknown>): string => {
   const result = Schema.decodeUnknownResult(codec)(record);
   assert(Result.isFailure(result), "expected the decode to fail");
   return SchemaIssue.makeFormatterStandardSchemaV1()(result.failure.issue)

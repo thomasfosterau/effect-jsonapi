@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder, OpenApi } from "effect/http-api";
@@ -100,7 +100,7 @@ describe("an endpoint's applied profiles", () => {
   it("are the media type the OpenAPI document gives the success response", () => {
     const spec = OpenApi.fromApi(Api);
     const content = (path: string, method: "get" | "post", status: number) =>
-      R.keys(spec.paths[path]?.[method]?.responses?.[status]?.content ?? {});
+      Record.keys(spec.paths[path]?.[method]?.responses?.[status]?.content ?? {});
     expect(content("/articles/{id}", "get", 200)).toEqual([profiled(PROFILE)]);
     expect(content("/articles", "get", 200)).toEqual([MEDIA_TYPE]);
   });

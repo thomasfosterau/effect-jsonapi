@@ -8,7 +8,7 @@ import { describe, expect } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as R from "effect/Record";
+import type * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http";
 import { HttpApi, HttpApiBuilder, OpenApi } from "effect/http-api";
@@ -112,6 +112,7 @@ const inMemory = HttpClient.make((sent) =>
       try: () => fetchApp(web),
       catch: (cause) => new Cause.UnknownError(cause),
     });
+
     return HttpClientResponse.fromWeb(sent, response);
   }).pipe(Effect.orDie),
 );
@@ -174,7 +175,7 @@ describe("memberNames over HTTP", () => {
 
   it("hands the handler a create payload under keys, and points at wire names", async () => {
     seen.length = 0;
-    const body = (attributes: R.ReadonlyRecord<string, unknown>) =>
+    const body = (attributes: Record.ReadonlyRecord<string, unknown>) =>
       Schema.encodeSync(Json)({
         data: {
           type: "articles",

@@ -28,9 +28,9 @@ import * as MutableHashSet from "effect/MutableHashSet";
 import * as Bounded from "@thomasfosterau/effect-ext/Bounded";
 import * as Ids from "@thomasfosterau/effect-ext/Ids";
 import * as TriState from "@thomasfosterau/effect-ext/TriState";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Resource from "./Resource.js";
@@ -208,7 +208,7 @@ const SortFields = Schema.Array(
 const parseSortFields = (value: string): ReadonlyArray<SortField> => {
   const seen = MutableHashSet.empty<string>();
   const fields: Array<SortField> = [];
-  Arr.forEach(value.split(","), (key) => {
+  Array.forEach(value.split(","), (key) => {
     const descending = key.startsWith("-");
     const field = descending ? key.slice(1) : key;
     if (MutableHashSet.has(seen, field)) return;
@@ -256,7 +256,7 @@ export const SortParam: Schema.Codec<
   Schema.decodeTo(
     Schema.String.check(Schema.isPattern(SORT_PATTERN)),
     SchemaTransformation.transform<string, string | ReadonlyArray<string>>({
-      decode: (value) => (P.isString(value) ? value : value.join(",")),
+      decode: (value) => (Predicate.isString(value) ? value : value.join(",")),
       encode: (value) => value,
     }),
   ),

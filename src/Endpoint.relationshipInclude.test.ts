@@ -21,12 +21,12 @@
  */
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
@@ -98,7 +98,7 @@ const wire = {
   revisions: { type: "revisions", id: "3", attributes: { editedAt: "2026-01-01" } },
 } as const;
 type WireType = keyof typeof wire;
-const types: ReadonlyArray<WireType> = R.keys(wire);
+const types: ReadonlyArray<WireType> = Record.keys(wire);
 
 const successOf = (endpoint: {
   readonly success: Iterable<Schema.Top>;
@@ -145,7 +145,7 @@ const admitted = (
 // it with a 400, as the HTTP cases below show).
 const accepts = (endpoint: Pick<HttpApiEndpoint.Top, "query">, paths: string): boolean => {
   const decoded = Schema.decodeExit(queryOf(endpoint))({ include: paths });
-  return Exit.isSuccess(decoded) && P.hasProperty(decoded.value, "include");
+  return Exit.isSuccess(decoded) && Predicate.hasProperty(decoded.value, "include");
 };
 
 const commentIds = [{ type: "comments", id: "5" }];
@@ -270,15 +270,15 @@ const firstAttribute = {
 // endpoint's query decodes into a `fields` member (one it does not declare is
 // dropped; `Middleware` answers it with a 400, as the HTTP cases below show).
 const fieldsets = (endpoint: Parameters<typeof queryOf>[0]): ReadonlyArray<string> =>
-  R.toEntries(firstAttribute)
+  Record.toEntries(firstAttribute)
     .filter(([type, attribute]) => {
       const decoded = Schema.decodeExit(queryOf(endpoint))({
         [`fields[${type}]`]: attribute,
       });
       return (
         Exit.isSuccess(decoded) &&
-        P.hasProperty(decoded.value, "fields") &&
-        P.hasProperty(decoded.value.fields, type)
+        Predicate.hasProperty(decoded.value, "fields") &&
+        Predicate.hasProperty(decoded.value.fields, type)
       );
     })
     .map(([type]) => `fields[${type}]`)
@@ -290,19 +290,19 @@ const fieldsets = (endpoint: Parameters<typeof queryOf>[0]): ReadonlyArray<strin
 // keeps none.
 const narrowed = <
   T extends {
-    readonly attributes: R.ReadonlyRecord<string, unknown>;
-    readonly relationships?: R.ReadonlyRecord<string, unknown>;
+    readonly attributes: Record.ReadonlyRecord<string, unknown>;
+    readonly relationships?: Record.ReadonlyRecord<string, unknown>;
   },
 >(
   resource: T,
   ...names: ReadonlyArray<string>
 ) => {
   const { relationships, ...rest } = resource;
-  const kept = R.filter(relationships ?? {}, (_, key) => names.includes(key));
+  const kept = Record.filter(relationships ?? {}, (_, key) => names.includes(key));
   return {
     ...rest,
-    attributes: R.filter(resource.attributes, (_, key) => names.includes(key)),
-    ...definedMember("relationships", R.isEmptyRecord(kept) ? undefined : kept),
+    attributes: Record.filter(resource.attributes, (_, key) => names.includes(key)),
+    ...definedMember("relationships", Record.isEmptyRecord(kept) ? undefined : kept),
   };
 };
 
@@ -456,7 +456,7 @@ describe("a compound relationship document served over HTTP", () => {
               ...someMember(
                 "included",
                 Option.map(Option.fromUndefinedOr(query.include), (include) => [
-                  ...(Arr.isReadonlyArrayNonEmpty(include) ? [comment] : []),
+                  ...(Array.isReadonlyArrayNonEmpty(include) ? [comment] : []),
                   ...(include.includes("comments.author") ? [person] : []),
                 ]),
               ),

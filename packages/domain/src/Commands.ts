@@ -6,12 +6,12 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -212,8 +212,8 @@ export type CommandServices<Name extends string> =
 
 /** A write's `data` member, erased: what every derived payload decodes to. */
 interface WriteData {
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, { readonly data?: Linkage }>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, { readonly data?: Linkage }>;
 }
 
 /** A relationship's linkage as the wire spells it. */
@@ -229,17 +229,17 @@ interface Identifier {
 const linkedId = (identifier: Identifier): Option.Option<string> =>
   Option.fromUndefinedOr(identifier.id);
 
-const isMany = (data: Linkage): data is ReadonlyArray<Identifier> => Arr.isArray(data);
+const isMany = (data: Linkage): data is ReadonlyArray<Identifier> => Array.isArray(data);
 
 /** A payload's attributes and linkage as the instance's fields. */
-const fieldsOf = (data: WriteData): R.ReadonlyRecord<string, unknown> => ({
+const fieldsOf = (data: WriteData): Record.ReadonlyRecord<string, unknown> => ({
   ...data.attributes,
-  ...R.filterMap(data.relationships ?? {}, (relationship): Result.Result<unknown, void> =>
+  ...Record.filterMap(data.relationships ?? {}, (relationship): Result.Result<unknown, void> =>
     Option.match(Option.fromNullishOr(relationship.data), {
       onNone: () => Result.failVoid,
       onSome: (data) =>
         isMany(data)
-          ? Result.succeed(Arr.getSomes(Arr.map(data, linkedId)))
+          ? Result.succeed(Array.getSomes(Array.map(data, linkedId)))
           : Result.fromOption(linkedId(data), () => {}),
     }),
   ),
@@ -307,7 +307,9 @@ export function service(
     ((failure: unknown) =>
       new ApiError.UnprocessableEntity({
         detail:
-          P.hasProperty(failure, "_tag") && P.isString(failure._tag) ? failure._tag : "rejected",
+          Predicate.hasProperty(failure, "_tag") && Predicate.isString(failure._tag)
+            ? failure._tag
+            : "rejected",
       }));
   const run = (id: string, command: Aggregate.Tagged) =>
     Effect.mapError(

@@ -8,12 +8,12 @@
  */
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApi } from "effect/http-api";
 import type { HttpApiGroup } from "effect/http-api";
@@ -54,7 +54,7 @@ const unpagedApi = HttpApi.make("unpaged").add(
 type Wire = {
   readonly type: "tasks";
   readonly id: string;
-  readonly attributes: R.ReadonlyRecord<string, unknown>;
+  readonly attributes: Record.ReadonlyRecord<string, unknown>;
 };
 
 /**
@@ -84,10 +84,10 @@ type Value = Option.Option<Scalar>;
 
 const valueOf = (task: Wire, field: string): Value => {
   const value =
-    P.hasProperty(task, "attributes") && P.hasProperty(task.attributes, field)
+    Predicate.hasProperty(task, "attributes") && Predicate.hasProperty(task.attributes, field)
       ? task.attributes[field]
       : undefined;
-  return P.isString(value) || P.isNumber(value) || P.isBoolean(value)
+  return Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)
     ? Option.some(value)
     : Option.none();
 };
@@ -98,7 +98,7 @@ const codePointOrder = (left: string, right: string): number =>
 
 /** Code-point order between two values that are not NULL (S-ORD-1). */
 const scalarAscending = (left: Scalar, right: Scalar): number => {
-  if (P.isString(left) && P.isString(right)) return codePointOrder(left, right);
+  if (Predicate.isString(left) && Predicate.isString(right)) return codePointOrder(left, right);
   return left < right ? -1 : left > right ? 1 : 0;
 };
 
@@ -156,14 +156,14 @@ const ordered = (
       sign: flip * (sorter.oneDirection === true ? (terms[0]?.sign ?? sign) : sign),
     }),
   );
-  const sorted = Arr.sort(
+  const sorted = Array.sort(
     rows,
-    orderOf<(typeof rows)[number]>((a, b) => {
-      const decided = Arr.findFirst(applied, ({ field, sign }) => {
-        const order = sign * sorter.compare(valueOf(a, field), valueOf(b, field), field);
+    orderOf<(typeof rows)[number]>((left, right) => {
+      const decided = Array.findFirst(applied, ({ field, sign }) => {
+        const order = sign * sorter.compare(valueOf(left, field), valueOf(right, field), field);
         return order !== 0 ? Option.some(order) : Option.none();
       });
-      return Option.getOrElse(decided, () => scalarAscending(a.id, b.id));
+      return Option.getOrElse(decided, () => scalarAscending(left.id, right.id));
     }),
   );
   return reversed ? sorted.toReversed() : sorted;
@@ -255,6 +255,7 @@ const runAgainst = <ApiId extends string, Groups extends HttpApiGroup.Constraint
       ids: { projects: "1" },
       only: [ruleId],
     });
+
     const outcome = report.outcomes.find((candidate) => candidate.rule.id === ruleId);
     assert(outcome !== undefined, `no outcome for ${ruleId}`);
     return { outcome, sent };
@@ -265,7 +266,7 @@ const run = (answer: (path: string) => Answer, ruleId: string = RULE) =>
 
 const findingsOf = (outcome: Conformance.Outcome) => {
   expect(outcome._tag).toBe("Failed");
-  return P.isTagged(outcome, "Failed") ? outcome.findings : [];
+  return Predicate.isTagged(outcome, "Failed") ? outcome.findings : [];
 };
 
 describe("Conformance: sort order (filter-grammar §10)", () => {
@@ -322,10 +323,10 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
         ...task,
         attributes: { rank: task.attributes["rank"] },
       }));
-      const tasks = Arr.sort(
+      const tasks = Array.sort(
         ranked,
-        orderOf<(typeof ranked)[number]>((a, b) =>
-          ascending(valueOf(a, "rank"), valueOf(b, "rank")),
+        orderOf<(typeof ranked)[number]>((left, right) =>
+          ascending(valueOf(left, "rank"), valueOf(right, "rank")),
         ),
       );
       const { outcome } = yield* run(serve({ ...profileSorter, ignores: true }, tasks));
@@ -364,7 +365,7 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
       const reversedNullsLast = (path: string) => {
         const answer = serve(profileSorter)(path);
         if (!path.includes("sort=-")) return answer;
-        assert(P.hasProperty(answer.body, "data") && Arr.isArray(answer.body.data));
+        assert(Predicate.hasProperty(answer.body, "data") && Array.isArray(answer.body.data));
         const data = answer.body.data.filter(isWire);
         return {
           ...answer,
@@ -389,7 +390,7 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
     () =>
       Effect.gen(function* () {
         const { outcome, sent } = yield* run(serve({ ...profileSorter, refuses: ["due"] }));
-        assert(P.isTagged(outcome, "Passed"));
+        assert(Predicate.isTagged(outcome, "Passed"));
         expect(outcome.note).toBe(
           "NULL placement (S-ORD-3) not observed: no attribute decided held a NULL in its answers",
         );
@@ -411,8 +412,8 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
         compare: (left, right) =>
           Option.isSome(left) &&
           Option.isSome(right) &&
-          P.isString(left.value) &&
-          P.isString(right.value)
+          Predicate.isString(left.value) &&
+          Predicate.isString(right.value)
             ? left.value.localeCompare(right.value, "en", { sensitivity: "base" })
             : ascending(left, right),
       };
@@ -441,7 +442,7 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
       const { outcome } = yield* run(
         serve({ ...profileSorter, refuses: ["title", "rank", "due"] }),
       );
-      assert(P.isTagged(outcome, "Skipped"));
+      assert(Predicate.isTagged(outcome, "Skipped"));
       expect(outcome.reason).toBe(
         "no attribute's order could be observed: /tasks: refused `sort` by `due`, `title`, `rank` with a 400 (not sortable there); /projects/1/tasks: refused `sort` by `due`, `title`, `rank` with a 400 (not sortable there)",
       );
@@ -455,7 +456,7 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
           ? { status: 503, body: { errors: [{ status: "503" }] } }
           : serve(profileSorter)(path);
       const { outcome } = yield* run(failing);
-      assert(P.isTagged(outcome, "Skipped"));
+      assert(Predicate.isTagged(outcome, "Skipped"));
       expect(outcome.reason).toContain("`due`: `?sort=due` answered 503");
     }),
   );
@@ -491,8 +492,8 @@ describe("Conformance: sort order (filter-grammar §10)", () => {
     Effect.gen(function* () {
       // Twenty-one list endpoints, each costing a baseline and two sorted requests.
       const many = HttpApi.make("many").add(
-        ...Arr.map(
-          Arr.makeBy(21, (n) => `t${n}`),
+        ...Array.map(
+          Array.makeBy(21, (index) => `t${index}`),
           (type) => {
             const Numbered = Resource.make(type, { attributes: { title: Schema.String } });
             return Group.make(Numbered, Endpoint.list(Numbered, { sort: true }));

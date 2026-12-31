@@ -7,8 +7,8 @@
  * @since 0.15.0
  * @internal
  */
-import * as R from "effect/Record";
-import * as Arr from "effect/Array";
+import * as Record from "effect/Record";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as EffectContext from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -18,7 +18,7 @@ import * as HashSet from "effect/HashSet";
 import * as Match from "effect/Match";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -192,7 +192,7 @@ export const topLevel = (body: Body, member: string): Option.Option<Schema.Json>
 export const firstResourceOf = (body: Body): Option.Option<Schema.JsonObject> =>
   Option.flatMap(topLevel(body, "data"), (data) =>
     isJsonArray(data)
-      ? Arr.findFirst(data, isJsonObject)
+      ? Array.findFirst(data, isJsonObject)
       : Option.filter(Option.some(data), isJsonObject),
   );
 
@@ -558,7 +558,7 @@ const documentCardinality = (ast: SchemaAST.AST): Cardinality => {
 
 /** The request payload schemas an endpoint declares, over every content type. */
 const payloadSchemas = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Schema.Top> =>
-  Array.from(endpoint.payload.values(), ({ schemas }) => schemas).flat();
+  globalThis.Array.from(endpoint.payload.values(), ({ schemas }) => schemas).flat();
 
 /**
  * How many identifiers a relationship endpoint's success schemas agree it
@@ -568,11 +568,14 @@ const payloadSchemas = (endpoint: HttpApiEndpoint.Top): ReadonlyArray<Schema.Top
 /** Whether a create endpoint's declared `clientId` policy accepts a client-generated id. */
 const declaredClientId = (endpoint: HttpApiEndpoint.Top): Option.Option<boolean> =>
   Option.flatMap(
-    Option.filter(EffectContext.getOption(endpoint.annotations, Operation), P.isTagged("create")),
+    Option.filter(
+      EffectContext.getOption(endpoint.annotations, Operation),
+      Predicate.isTagged("create"),
+    ),
     (operation) =>
       Option.map(
         Option.fromUndefinedOr(
-          P.hasProperty(operation, "clientId") ? operation.clientId : undefined,
+          Predicate.hasProperty(operation, "clientId") ? operation.clientId : undefined,
         ),
         (clientId) => clientId !== false,
       ),
@@ -580,7 +583,9 @@ const declaredClientId = (endpoint: HttpApiEndpoint.Top): Option.Option<boolean>
 
 const declaredCardinality = (endpoint: HttpApiEndpoint.Top, role: Role): Cardinality => {
   if (role === "relationship")
-    return agreed(Array.from(endpoint.success, (success) => documentCardinality(success.ast)));
+    return agreed(
+      globalThis.Array.from(endpoint.success, (success) => documentCardinality(success.ast)),
+    );
   if (role === "relationshipWrite")
     return agreed(payloadSchemas(endpoint).map((payload) => documentCardinality(payload.ast)));
   return "unshown";
@@ -591,7 +596,9 @@ const literalsOf = (ast: SchemaAST.AST): ReadonlyArray<string> => {
   const encoded = SchemaAST.toEncoded(ast);
   if (SchemaAST.isSuspend(encoded)) return literalsOf(encoded.thunk());
   if (SchemaAST.isUnion(encoded)) return encoded.types.flatMap(literalsOf);
-  return SchemaAST.isLiteral(encoded) && P.isString(encoded.literal) ? [encoded.literal] : [];
+  return SchemaAST.isLiteral(encoded) && Predicate.isString(encoded.literal)
+    ? [encoded.literal]
+    : [];
 };
 
 /** The `type` literals of the resource identifiers linkage of this schema's wire shape holds. */
@@ -637,7 +644,7 @@ const documentAdmitsNull = (ast: SchemaAST.AST): boolean => {
 /** Whether every payload of a relationship write endpoint admits `data: null`; `false` for any other role. */
 const declaredNullable = (endpoint: HttpApiEndpoint.Top, role: Role): boolean =>
   role === "relationshipWrite" &&
-  Arr.match(payloadSchemas(endpoint), {
+  Array.match(payloadSchemas(endpoint), {
     onEmpty: () => false,
     onNonEmpty: (payloads) => payloads.every((payload) => documentAdmitsNull(payload.ast)),
   });
@@ -645,7 +652,7 @@ const declaredNullable = (endpoint: HttpApiEndpoint.Top, role: Role): boolean =>
 /** The resource types a relationship write endpoint's payload links to; none for any other role. */
 const declaredLinkageTypes = (endpoint: HttpApiEndpoint.Top, role: Role): ReadonlyArray<string> =>
   role === "relationshipWrite"
-    ? Arr.dedupe(payloadSchemas(endpoint).flatMap((payload) => documentTypes(payload.ast)))
+    ? Array.dedupe(payloadSchemas(endpoint).flatMap((payload) => documentTypes(payload.ast)))
     : [];
 
 /**
@@ -660,16 +667,16 @@ export function discover<ApiId extends string, Groups extends HttpApiGroup.Const
 ): ReadonlyArray<Discovered>;
 export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
   const groups = api.groups;
-  return Arr.flatMap(R.keys(groups), (group) => {
-    const groupValue = R.get(groups, group);
+  return Array.flatMap(Record.keys(groups), (group) => {
+    const groupValue = Record.get(groups, group);
     if (Option.isNone(groupValue)) return [];
     const endpoints = groupValue.value.endpoints;
-    return Arr.getSomes(
-      Arr.map(R.keys(endpoints), (name) =>
-        Option.map(R.get(endpoints, name), (endpoint): Discovered => {
+    return Array.getSomes(
+      Array.map(Record.keys(endpoints), (name) =>
+        Option.map(Record.get(endpoints, name), (endpoint): Discovered => {
           const segments = endpoint.path.split("/").filter((segment) => segment !== "");
           const query = wireKeys(Option.fromUndefinedOr(endpoint.query));
-          const responseMediaType = Arr.findFirst(endpoint.success, (success) =>
+          const responseMediaType = Array.findFirst(endpoint.success, (success) =>
             Option.fromUndefinedOr(resolveEncoding(success.ast)?.contentType),
           );
           const atomic = Option.exists(responseMediaType, (mediaType) =>
@@ -686,7 +693,7 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
             linkage: declaredCardinality(endpoint, role),
             linkageTypes: declaredLinkageTypes(endpoint, role),
             linkageNullable: declaredNullable(endpoint, role),
-            segment: Arr.findFirst(segments, (segment) => !segment.startsWith(":")),
+            segment: Array.findFirst(segments, (segment) => !segment.startsWith(":")),
             params: segments
               .filter((segment) => segment.startsWith(":"))
               .map((segment) => segment.slice(1)),
@@ -717,9 +724,9 @@ export function discover(api: HttpApi.Top): ReadonlyArray<Discovered> {
  */
 export interface Payload {
   readonly type: string;
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
-  readonly relationships?: R.ReadonlyRecord<string, unknown>;
-  readonly meta?: R.ReadonlyRecord<string, unknown>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
+  readonly relationships?: Record.ReadonlyRecord<string, unknown>;
+  readonly meta?: Record.ReadonlyRecord<string, unknown>;
 }
 
 /** @internal */
@@ -836,7 +843,7 @@ export const resolvePath = (endpoint: Discovered, options: ResolvedOptions): Res
   const key = `${endpoint.group}.${endpoint.name}`;
   const override = options.paths[key];
   if (override !== undefined) return { _tag: "Resolved", path: override };
-  if (Arr.isReadonlyArrayEmpty(endpoint.params)) return { _tag: "Resolved", path: endpoint.path };
+  if (Array.isReadonlyArrayEmpty(endpoint.params)) return { _tag: "Resolved", path: endpoint.path };
   if (Option.isNone(endpoint.segment)) {
     return {
       _tag: "Unresolved",
@@ -903,7 +910,7 @@ const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 const headerRecord = (headers: Readonly<Record<string, string>>) => {
   const out: Record<string, string> = {};
-  Arr.forEach(R.keys(headers), (key) => {
+  Array.forEach(Record.keys(headers), (key) => {
     const value = headers[key];
     if (value !== undefined) out[key.toLowerCase()] = value;
   });
@@ -1346,6 +1353,7 @@ export const runner =
         if (!HashSet.has(REDIRECTS, response.status) || location === undefined || location === "") {
           return answered(yield* answerOf(record, response, redirects));
         }
+
         const hop = hopOf({ status: response.status, location }, { ...sent, sentTo }, origin, {
           hops: redirects.length,
           allowed,
@@ -1367,7 +1375,7 @@ export const runner =
       redirects: ReadonlyArray<string>,
     ): Effect.Effect<Observation, never, Scope.Scope> =>
       Effect.flatMap(timed(step(sent, redirects), record, redirects, requestTimeout), (taken) =>
-        P.isTagged(taken, "Answered")
+        Predicate.isTagged(taken, "Answered")
           ? Effect.succeed(taken.observation)
           : send(taken.next, [...redirects, taken.next.url]),
       );
@@ -1382,6 +1390,7 @@ const answerOf = (
 ): Effect.Effect<Observation> =>
   Effect.gen(function* () {
     const textResult = yield* Effect.result(response.text);
+
     const text = Result.isSuccess(textResult) ? textResult.success : "";
     const headersOut = headerRecord(response.headers);
     const body: Body = text === "" ? Option.none() : parseJson(text);
@@ -1389,7 +1398,7 @@ const answerOf = (
       probe,
       status: response.status,
       headers: headersOut,
-      contentType: R.get(headersOut, "content-type"),
+      contentType: Record.get(headersOut, "content-type"),
       text,
       body,
       transportError: Option.none(),
@@ -1509,9 +1518,9 @@ export const renderThrown = (thrown: unknown): string =>
     Result.try({
       try: () =>
         capped(
-          P.isError(thrown)
+          Predicate.isError(thrown)
             ? errorMessage(thrown)
-            : P.isString(thrown)
+            : Predicate.isString(thrown)
               ? thrown
               : Formatter.format(thrown),
         ),
@@ -1576,18 +1585,18 @@ export const undecidedByRedirects = (
   const unread = sent.filter(({ unfollowed }) => Option.isSome(unfollowed));
   // A rule's `run` never returns `Errored` itself — `runRule` makes one from a
   // defect, after this — but `Outcome` admits it, and it is kept as it is.
-  if (Arr.isReadonlyArrayEmpty(unread) || P.isTagged(outcome, "Errored")) {
+  if (Array.isReadonlyArrayEmpty(unread) || Predicate.isTagged(outcome, "Errored")) {
     return outcome;
   }
   const every = unread.length === sent.length;
   const redirected = `${every ? "every request the rule sent was" : `${unread.length} of ${sent.length} requests the rule sent were`} answered by a redirect the kit does not follow or read (${redirectsNamed(unread)})`;
-  if (P.isTagged(outcome, "Skipped")) {
+  if (Predicate.isTagged(outcome, "Skipped")) {
     return { ...outcome, reason: `${outcome.reason}; ${redirected}` };
   }
   const stands = failedOnRead(outcome, unread);
   if (Option.isSome(stands)) return stands.value;
   const own =
-    P.isTagged(outcome, "Passed") && outcome.note !== undefined
+    Predicate.isTagged(outcome, "Passed") && outcome.note !== undefined
       ? `; the rule's own note: ${outcome.note}`
       : "";
   return skip(
@@ -1603,19 +1612,19 @@ const failedOnRead = (
   outcome: Passed | Failed,
   unread: ReadonlyArray<Observation>,
 ): Option.Option<Failed> => {
-  if (P.isTagged(outcome, "Passed")) return Option.none();
+  if (Predicate.isTagged(outcome, "Passed")) return Option.none();
   const lost = unread.map(({ probe }) => probe);
   const findings = outcome.findings.filter(
-    ({ probe }) => probe === undefined || !Arr.some(lost, (read) => read === probe),
+    ({ probe }) => probe === undefined || !Array.some(lost, (read) => read === probe),
   );
-  return Arr.isReadonlyArrayNonEmpty(findings)
+  return Array.isReadonlyArrayNonEmpty(findings)
     ? Option.some({ ...outcome, findings })
     : Option.none();
 };
 
 /** The redirects that answered `unread`, the first {@link REASON_LIMIT} named and the rest counted. */
 const redirectsNamed = (unread: ReadonlyArray<Observation>): string => {
-  const notes = Arr.dedupe(
+  const notes = Array.dedupe(
     unread.map(
       (observation) =>
         `${observation.probe.method} ${observation.probe.url} answered ${statusOf(observation)}`,
@@ -1639,7 +1648,7 @@ export const settle = (
   findings: ReadonlyArray<Finding>,
   note: Option.Option<string> = Option.none(),
 ): Outcome =>
-  Arr.isReadonlyArrayEmpty(findings)
+  Array.isReadonlyArrayEmpty(findings)
     ? pass(rule, probes, note)
     : { _tag: "Failed", rule, probes, findings };
 
@@ -1721,8 +1730,8 @@ const locatedIn = (
 ): ReadonlyArray<Located> => {
   const value = body[member];
   if (isJsonObject(value)) return [{ pointer: `/${member}`, resource: value }];
-  if (!Array.isArray(value)) return [];
-  return Arr.filterMap(value, (item, index) =>
+  if (!globalThis.Array.isArray(value)) return [];
+  return Array.filterMap(value, (item, index) =>
     isJsonObject(item)
       ? Result.succeed({ pointer: `/${member}/${index}`, resource: item })
       : Result.failVoid,
@@ -1760,7 +1769,7 @@ export const resourceObjectsOf = (body: Body): ReadonlyArray<Located> =>
     onSome: (document) => {
       const primary = locatedIn(document, "data");
       const included = locatedIn(document, "included");
-      return isLinkageData(Arr.map(primary, ({ resource }) => resource))
+      return isLinkageData(Array.map(primary, ({ resource }) => resource))
         ? included
         : [...primary, ...included];
     },
@@ -1784,15 +1793,15 @@ export const resourceLabel = (resource: {
   readonly lid?: unknown;
 }): string => {
   const { id, lid } = resource;
-  const member = P.isString(id) ? id : P.isString(lid) ? lid : (id ?? lid);
-  return Arr.map([resource.type, member], (value) =>
-    P.isString(value) ? value : Formatter.format(value),
+  const member = Predicate.isString(id) ? id : Predicate.isString(lid) ? lid : (id ?? lid);
+  return Array.map([resource.type, member], (value) =>
+    Predicate.isString(value) ? value : Formatter.format(value),
   ).join(":");
 };
 
 /** Every identity a response's document shows: its resource objects' own, and those their relationships name. */
 const shownBy = (observation: Observation): ReadonlyArray<string> =>
-  Arr.flatMap(resourcesOf(observation.body), ({ resource }) => [
+  Array.flatMap(resourcesOf(observation.body), ({ resource }) => [
     ...Option.toArray(identity(resource)),
     ...linkageOf(resource),
   ]);
@@ -1808,7 +1817,7 @@ export const isLive = (entry: Pick<WriteRecord, "disposal">): boolean =>
 /** The `idKey` of every resource the ledger holds live, by the id the kit took for it. */
 const heldBy = (writes: ReadonlyArray<WriteRecord>): HashSet.HashSet<string> =>
   HashSet.fromIterable(
-    Arr.filterMap(writes, (entry) =>
+    Array.filterMap(writes, (entry) =>
       entry.id !== undefined && isLive(entry)
         ? Result.succeed(idKey(entry.type, entry.id))
         : Result.failVoid,
@@ -1837,7 +1846,7 @@ export const observing =
           const read = (probe.method ?? "GET") === "GET";
           if (!read || observation.status < 200 || observation.status >= 300) return;
           const held = heldBy(writes);
-          Arr.forEach(shownBy(observation), (key) => {
+          Array.forEach(shownBy(observation), (key) => {
             if (!HashSet.has(held, key)) MutableHashSet.add(observed, key);
           });
         }),
@@ -1848,7 +1857,7 @@ export const observing =
 export const errorObjectsOf = (body: Body): ReadonlyArray<Schema.JsonObject> =>
   Option.match(topLevel(body, "errors"), {
     onNone: () => [],
-    onSome: (errors) => (isJsonArray(errors) ? Arr.filter(errors, isJsonObject) : []),
+    onSome: (errors) => (isJsonArray(errors) ? Array.filter(errors, isJsonObject) : []),
   });
 
 /**
@@ -1862,7 +1871,7 @@ export const sourceParametersOf = (observation: Observation): ReadonlyArray<stri
     .map((error) => error["source"])
     .filter(isJsonObject)
     .map((source) => source["parameter"])
-    .filter(P.isString);
+    .filter(Predicate.isString);
 
 /**
  * Appends query pairs to a path, percent-encoding values but leaving brackets
@@ -1875,7 +1884,7 @@ export const withQuery = (
   path: string,
   pairs: ReadonlyArray<readonly [string, string]>,
 ): string => {
-  if (Arr.isReadonlyArrayEmpty(pairs)) return path;
+  if (Array.isReadonlyArrayEmpty(pairs)) return path;
   const query = pairs.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
   return `${path}${path.includes("?") ? "&" : "?"}${query}`;
 };
@@ -1922,10 +1931,11 @@ interface Probeable {
 export const probeable = (ctx: Context, roles: ReadonlyArray<Role>): Probeable => {
   const resolved: Array<{ endpoint: Discovered; path: string }> = [];
   const unresolved: Array<string> = [];
-  Arr.forEach(ctx.endpoints, (endpoint) => {
+  Array.forEach(ctx.endpoints, (endpoint) => {
     if (!roles.includes(endpoint.role)) return;
     const resolution = resolvePath(endpoint, ctx.options);
-    if (P.isTagged(resolution, "Resolved")) resolved.push({ endpoint, path: resolution.path });
+    if (Predicate.isTagged(resolution, "Resolved"))
+      resolved.push({ endpoint, path: resolution.path });
     else unresolved.push(resolution.reason);
   });
   return { resolved, unresolved };
@@ -1939,7 +1949,7 @@ export const probeable = (ctx: Context, roles: ReadonlyArray<Role>): Probeable =
  * @internal
  */
 export const coverageNote = (unresolved: ReadonlyArray<string>): Option.Option<string> =>
-  Arr.match(unresolved, {
+  Array.match(unresolved, {
     onEmpty: () => Option.none(),
     onNonEmpty: (missing) =>
       Option.some(
@@ -1954,7 +1964,7 @@ export const coverageNote = (unresolved: ReadonlyArray<string>): Option.Option<s
  * @internal
  */
 export const joinNotes = (notes: ReadonlyArray<string>): Option.Option<string> =>
-  Arr.isReadonlyArrayEmpty(notes) ? Option.none() : Option.some(notes.join("; "));
+  Array.isReadonlyArrayEmpty(notes) ? Option.none() : Option.some(notes.join("; "));
 
 /**
  * The standard skip reason when a rule found no endpoint of the shape it needs:
@@ -1964,7 +1974,7 @@ export const joinNotes = (notes: ReadonlyArray<string>): Option.Option<string> =
  * @internal
  */
 export const noProbeReason = (what: string, unresolved: ReadonlyArray<string>): string =>
-  Arr.match(unresolved, {
+  Array.match(unresolved, {
     onEmpty: () => `no ${what} in this api`,
     onNonEmpty: (missing) => `no ${what} with a resolvable URL: ${missing.join("; ")}`,
   });

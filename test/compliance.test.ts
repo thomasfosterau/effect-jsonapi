@@ -229,6 +229,7 @@ type MiddlewareLayer = Layer.Layer<
 const serverClient = (middleware: MiddlewareLayer) =>
   Effect.gen(function* () {
     const handler = yield* HttpRouter.toHttpEffect(appLive(middleware));
+
     return HttpClient.make(
       Effect.fnUntraced(function* (request) {
         const response = yield* handler.pipe(
@@ -238,6 +239,7 @@ const serverClient = (middleware: MiddlewareLayer) =>
           ),
           Effect.orDie,
         );
+
         return HttpServerResponse.toClientResponse(response);
       }, Effect.scoped),
     );
@@ -262,6 +264,7 @@ const request = Effect.fnUntraced(function* (
     HttpClientRequest.setHeaders(withBody, { accept: MEDIA_TYPE, ...options.headers }),
   );
   const text = yield* response.text;
+
   const answer: Answer = {
     status: response.status,
     headers: response.headers,

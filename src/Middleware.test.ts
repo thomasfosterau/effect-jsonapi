@@ -97,8 +97,8 @@ describe("acceptIsAcceptable", () => {
   // in `Negotiation` — never a refusal, so never a 406 on its own.
   it.each(["abc", "", "0x0", "-1", "-0", "1e-9", "2", "1.0001", ".5", '"0"'])(
     "treats q=%s, outside the RFC 9110 qvalue grammar, as the default weight — acceptable",
-    (q) => {
-      expect(acceptIsAcceptable(`${MEDIA_TYPE};q=${q}`)).toBe(true);
+    (query) => {
+      expect(acceptIsAcceptable(`${MEDIA_TYPE};q=${query}`)).toBe(true);
     },
   );
 
@@ -432,11 +432,14 @@ const requestTraced = async (
 describe("Middleware.layer and a malformed Accept weight", () => {
   const url = "http://localhost/articles/1";
 
-  it.each(["", "abc", "2", "-1", ".5"])("answers 200 to a lone range weighted q=%s", async (q) => {
-    const response = await request(layer, url, { accept: `${MEDIA_TYPE};q=${q}` });
-    expect(response.status).toBe(200);
-    expect(response.body.data).toMatchObject({ type: "articles", id: "1" });
-  });
+  it.each(["", "abc", "2", "-1", ".5"])(
+    "answers 200 to a lone range weighted q=%s",
+    async (query) => {
+      const response = await request(layer, url, { accept: `${MEDIA_TYPE};q=${query}` });
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({ type: "articles", id: "1" });
+    },
+  );
 
   it("still answers 406 to a lone range weighted q=0", async () => {
     expect((await request(layer, url, { accept: `${MEDIA_TYPE};q=0` })).status).toBe(406);
@@ -510,7 +513,7 @@ describe("tracing", () => {
   it("emits Span.negotiate with an accepted outcome for a clean request", async () => {
     const { spans, status } = await requestTraced(layer, url);
     expect(status).toBe(200);
-    const span = spans.find((s) => s.name === Span.negotiate);
+    const span = spans.find((nativeSpan) => nativeSpan.name === Span.negotiate);
     expect(span).toBeDefined();
     expect(span?.attributes.get("jsonapi.negotiation.outcome")).toBe("accepted");
     expect(span?.attributes.has("jsonapi.negotiation.rule")).toBe(false);
@@ -521,7 +524,7 @@ describe("tracing", () => {
     const contentType = `${MEDIA_TYPE}; charset=utf-8`;
     const { spans, status } = await requestTraced(layer, url, { "content-type": contentType });
     expect(status).toBe(415);
-    const span = spans.find((s) => s.name === Span.negotiate);
+    const span = spans.find((nativeSpan) => nativeSpan.name === Span.negotiate);
     expect(span?.attributes.get("jsonapi.negotiation.outcome")).toBe("rejected");
     expect(span?.attributes.get("jsonapi.negotiation.rule")).toBe("content_type");
     // the raw header value is never captured as an attribute
@@ -533,7 +536,7 @@ describe("tracing", () => {
     const accept = `${MEDIA_TYPE}; charset=utf-8`;
     const { spans, status } = await requestTraced(layer, url, { accept });
     expect(status).toBe(406);
-    const span = spans.find((s) => s.name === Span.negotiate);
+    const span = spans.find((nativeSpan) => nativeSpan.name === Span.negotiate);
     expect(span?.attributes.get("jsonapi.negotiation.outcome")).toBe("rejected");
     expect(span?.attributes.get("jsonapi.negotiation.rule")).toBe("accept");
   });
@@ -544,7 +547,7 @@ describe("tracing", () => {
       "http://localhost/articles?page[limit]=not-a-number",
     );
     expect(status).toBe(400);
-    const span = spans.find((s) => s.name === Span.schemaError);
+    const span = spans.find((nativeSpan) => nativeSpan.name === Span.schemaError);
     expect(span).toBeDefined();
     expect(span?.attributes.get("jsonapi.request_part")).toBe("Query");
     // only the fixed request-part enum is attached — never the offending
@@ -557,7 +560,7 @@ describe("tracing", () => {
   it("does not emit Span.schemaError for a request that never fails validation", async () => {
     const { spans, status } = await requestTraced(layer, url);
     expect(status).toBe(200);
-    expect(spans.some((s) => s.name === Span.schemaError)).toBe(false);
+    expect(spans.some((span) => span.name === Span.schemaError)).toBe(false);
   });
 
   it("adds no layer and changes no response when nothing provides a Tracer", async () => {
@@ -712,7 +715,7 @@ describe("layerSchemaErrors() and response encoding", () => {
         },
       ],
     });
-    const span = response.spans.find((s) => s.name === Span.schemaError);
+    const span = response.spans.find((nativeSpan) => nativeSpan.name === Span.schemaError);
     expect(span?.attributes.get("jsonapi.request_part")).toBe("Payload");
     // a client error is the caller's mistake, not the server's: nothing is reported
     expect(response.reports).toEqual([]);

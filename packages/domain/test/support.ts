@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
   Headers,
@@ -27,7 +27,7 @@ interface Answer {
 }
 
 /** A request document. */
-type Body = R.ReadonlyRecord<string, unknown>;
+type Body = Record.ReadonlyRecord<string, unknown>;
 
 const atomicMediaType = `${MEDIA_TYPE};ext="${Atomic.EXTENSION_URI}"`;
 
@@ -36,6 +36,7 @@ export const serve = Effect.fn("serve")(function* () {
   const backend = yield* Layer.build(BackendLive);
   // A web handler, so that headers set as the response leaves are on it.
   const app = yield* HttpRouter.toHttpEffect(AppLive);
+
   const handle = HttpEffect.toWebHandler(Effect.provideContext(app, backend));
   const client = HttpClient.make((request) =>
     Effect.map(
@@ -48,7 +49,7 @@ export const serve = Effect.fn("serve")(function* () {
   const send = Effect.fnUntraced(function* (
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
-    headers: R.ReadonlyRecord<string, string> = {},
+    headers: Record.ReadonlyRecord<string, string> = {},
     body: Option.Option<Body> = Option.none(),
   ) {
     const mediaType = path === "/operations" ? atomicMediaType : MEDIA_TYPE;
@@ -61,6 +62,7 @@ export const serve = Effect.fn("serve")(function* () {
       HttpClientRequest.setHeaders(request, { accept: mediaType, ...headers }),
     );
     const text = yield* response.text;
+
     const answer: Answer = {
       status: response.status,
       location: Headers.get(response.headers, "location"),
@@ -70,16 +72,16 @@ export const serve = Effect.fn("serve")(function* () {
     return answer;
   });
   return {
-    get: (path: string, headers: R.ReadonlyRecord<string, string> = {}) =>
+    get: (path: string, headers: Record.ReadonlyRecord<string, string> = {}) =>
       send("GET", path, headers),
-    post: (path: string, body: Body, headers: R.ReadonlyRecord<string, string> = {}) =>
+    post: (path: string, body: Body, headers: Record.ReadonlyRecord<string, string> = {}) =>
       send("POST", path, headers, Option.some(body)),
-    patch: (path: string, body: Body, headers: R.ReadonlyRecord<string, string> = {}) =>
+    patch: (path: string, body: Body, headers: Record.ReadonlyRecord<string, string> = {}) =>
       send("PATCH", path, headers, Option.some(body)),
     delete: (path: string) => send("DELETE", path),
   };
 });
 
 /** A GET against a fresh backend. */
-export const get = (path: string, headers: R.ReadonlyRecord<string, string> = {}) =>
+export const get = (path: string, headers: Record.ReadonlyRecord<string, string> = {}) =>
   Effect.scoped(Effect.flatMap(serve(), (api) => api.get(path, headers)));

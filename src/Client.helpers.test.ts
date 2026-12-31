@@ -87,7 +87,7 @@ describe("Client.make({ decodeErrors: true })", () => {
         assert(Client.isErrorResponse(error));
         expect(error.status).toBe(409);
         expect(error.message).toBe("taken");
-        expect(Option.map(error.document, (d) => d.errors[0]?.code)).toEqual(
+        expect(Option.map(error.document, (data) => data.errors[0]?.code)).toEqual(
           Option.some("conflict"),
         );
       }),
@@ -183,7 +183,7 @@ describe("decodeInput", () => {
   it.effect("decodes a stripped input and applies the schema's defaults", () =>
     Effect.gen(function* () {
       // A page's search term, which it may not have.
-      const search = (q?: string) => decode(Client.stripUndefined({ limit: 5, q }));
+      const search = (query?: string) => decode(Client.stripUndefined({ limit: 5, q: query }));
       expect(yield* search()).toEqual({
         offset: 0,
         limit: 5,
@@ -245,18 +245,21 @@ describe("hydration", () => {
 
   it("resolves a to-one as an Option and a to-many in linkage order, skipping unresolved refs", () => {
     const publisher = Client.related(Book, document.data, "publisher", index);
-    expect(Option.map(publisher, (p) => p.attributes.name)).toEqual(Option.some("Chilton"));
+    expect(Option.map(publisher, (people) => people.attributes.name)).toEqual(
+      Option.some("Chilton"),
+    );
     expect(Option.isNone(Client.related(Book, document.data, "editor", index))).toBe(true);
     // Linkage order (c1, c2), not `included` order (c2, c1); c3 was not hoisted.
-    expect(Client.related(Book, document.data, "authors", index).map((c) => c.id)).toEqual([
-      "c1",
-      "c2",
-    ]);
+    expect(
+      Client.related(Book, document.data, "authors", index).map((credits) => credits.id),
+    ).toEqual(["c1", "c2"]);
   });
 
   it("walks a dotted path hop by hop, deduplicating the last hop", () => {
     expect(
-      Client.walk(Book, document.data, "authors.contributor", index).map((p) => p.attributes.name),
+      Client.walk(Book, document.data, "authors.contributor", index).map(
+        (people) => people.attributes.name,
+      ),
     ).toEqual(["Frank Herbert"]);
     expect(Client.walk(Book, { relationships: {} }, "authors.contributor", index)).toEqual([]);
   });
@@ -276,8 +279,8 @@ describe("hydration", () => {
   it("hydrate binds the definition and the index once", () => {
     const book = Client.hydrate(Book, document);
     expect(HashMap.size(book.index)).toBe(4);
-    expect(book.walk("authors.contributor").map((p) => p.id)).toEqual(["p1"]);
-    expect(Option.map(book.related("publisher"), (p) => p.id)).toEqual(Option.some("p9"));
+    expect(book.walk("authors.contributor").map((people) => people.id)).toEqual(["p1"]);
+    expect(Option.map(book.related("publisher"), (people) => people.id)).toEqual(Option.some("p9"));
     expect(Client.hydrate(Book, { data: null, included: [] }).related("authors")).toEqual([]);
   });
 });
@@ -386,7 +389,7 @@ describe("pageWindow", () => {
     });
     const first = Client.pageWindow({ offset: 0, limit: 10 }, 25);
     expect(Option.isNone(first.prev)).toBe(true);
-    expect(first.items.map((i) => (i.kind === "gap" ? "…" : i.page))).toEqual([1, 2, 3]);
+    expect(first.items.map((item) => (item.kind === "gap" ? "…" : item.page))).toEqual([1, 2, 3]);
     const last = Client.pageWindow({ offset: 20, limit: 10 }, 25);
     expect(Option.isNone(last.next)).toBe(true);
     expect(last.to).toBe(25);

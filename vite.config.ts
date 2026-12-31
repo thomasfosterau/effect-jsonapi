@@ -63,6 +63,9 @@ export default defineConfig({
       perf: "error",
     },
     rules: {
+      // `Resource.make`, `ApiError.make` and `Extension.make` build definitions
+      // and error classes, not services; the rule matches the `make` name alone.
+      "effect/no-service-constructor-imports": "off",
       "eslint/no-unused-vars": [
         "warn",
         {
@@ -172,7 +175,7 @@ export default defineConfig({
           "effect/no-length-comparison": "off",
           "effect/no-runtime-typeof": "off",
           "effect/no-unsafe-dictionary-type": "off",
-          "effect/prefer-arr-match": "off",
+          "effect/prefer-array-match": "off",
           "effect/prefer-effect-is": "off",
           "effect/prefer-option-over-null": "off",
           "effect/use-command-executor-service": "off",

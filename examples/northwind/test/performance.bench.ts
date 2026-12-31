@@ -7,7 +7,7 @@
  * Vitest v5 runs benchmarks through the `bench` test fixture.
  */
 import { test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,18 +31,18 @@ const categories = [
   }),
 ];
 const suppliers = [exotic, tokyo];
-const products: Array<Product> = Arr.map(Arr.range(1, 100), (n) =>
+const products: Array<Product> = Array.map(Array.range(1, 100), (count) =>
   Product.make({
-    id: Product.Id.make(`p${n}`),
+    id: Product.Id.make(`p${count}`),
     attributes: {
-      name: `Product ${n}`,
-      unitPrice: n,
-      unitsInStock: n % 20,
-      discontinued: n % 7 === 0,
+      name: `Product ${count}`,
+      unitPrice: count,
+      unitsInStock: count % 20,
+      discontinued: count % 7 === 0,
     },
     relationships: {
-      category: { data: Category.ref(Category.Id.make(n % 2 === 0 ? "1" : "c2")) },
-      supplier: { data: Supplier.ref(Supplier.Id.make(n % 2 === 0 ? "1" : "2")) },
+      category: { data: Category.ref(Category.Id.make(count % 2 === 0 ? "1" : "c2")) },
+      supplier: { data: Supplier.ref(Supplier.Id.make(count % 2 === 0 ? "1" : "2")) },
     },
   }),
 );
@@ -82,7 +82,9 @@ const BenchProduct = Resource.make("benchProducts", {
 });
 
 test("filter grammar: a 50-condition tree encodes and decodes", async ({ bench }) => {
-  const tree = Filter.and(...Arr.map(Arr.range(1, 50), (n) => Filter.eq("name", `Product ${n}`)));
+  const tree = Filter.and(
+    ...Array.map(Array.range(1, 50), (count) => Filter.eq("name", `Product ${count}`)),
+  );
   const codec = Query.Filter(BenchProduct);
   await bench("encode+decode", () => {
     const wire = Schema.encodeSync(codec)(tree);
@@ -116,18 +118,18 @@ test("sparse fieldsets: a fields[products] value decodes and encodes", async ({ 
 
 test("atomic request: 50 operations encode + decode", async ({ bench }) => {
   const Request = Atomic.RequestDocument([Product]);
-  const operations = Arr.map(Arr.range(1, 50), (n) =>
+  const operations = Array.map(Array.range(1, 50), (count) =>
     Atomic.add(Product, {
-      lid: `op${n}`,
+      lid: `op${count}`,
       attributes: {
-        name: `Product ${n}`,
-        unitPrice: n,
-        unitsInStock: n % 20,
-        discontinued: n % 7 === 0,
+        name: `Product ${count}`,
+        unitPrice: count,
+        unitsInStock: count % 20,
+        discontinued: count % 7 === 0,
       },
       relationships: {
-        category: { data: Category.ref(Category.Id.make(n % 2 === 0 ? "1" : "c2")) },
-        supplier: { data: Supplier.ref(Supplier.Id.make(n % 2 === 0 ? "1" : "2")) },
+        category: { data: Category.ref(Category.Id.make(count % 2 === 0 ? "1" : "c2")) },
+        supplier: { data: Supplier.ref(Supplier.Id.make(count % 2 === 0 ? "1" : "2")) },
       },
     }),
   );

@@ -16,12 +16,12 @@
  */
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { declaresName } from "../declaredQuery.js";
@@ -164,7 +164,7 @@ const responseMediaType: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/content-negotiation/response-media-type")(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(responseMediaType.rule, noProbeReason("JSON:API read endpoint", unresolved));
       const findings: Array<Finding> = [];
       yield* eachSuccessfulRead(ctx, resolved, (path, observation) => {
@@ -194,10 +194,10 @@ const responseMediaType: RuleImpl = {
           return;
         }
         const illegal = parameters.filter(([name]) => name !== "ext" && name !== "profile");
-        if (Arr.isReadonlyArrayNonEmpty(illegal)) {
+        if (Array.isReadonlyArrayNonEmpty(illegal)) {
           findings.push(
             finding(responseMediaType.rule, {
-              detail: `${path} answered with the media type parameter(s) ${illegal.map(([n]) => n).join(", ")}`,
+              detail: `${path} answered with the media type parameter(s) ${illegal.map(([name]) => name).join(", ")}`,
               expected: `${MEDIA_TYPE} with only \`ext\` / \`profile\` parameters`,
               observed: describe(observation),
               probe: observation.probe,
@@ -205,6 +205,7 @@ const responseMediaType: RuleImpl = {
           );
         }
       });
+
       return settle(responseMediaType.rule, resolved.length, findings, coverageNote(unresolved));
     })(),
 };
@@ -244,6 +245,7 @@ const varyAccept: RuleImpl = {
         url: target.path,
         headers: { accept: `${MEDIA_TYPE};charset=utf-8` },
       });
+
       if (refused.status === 406) check(`the 406 from ${target.path}`, refused);
       return settle(varyAccept.rule, resolved.length + 1, findings, coverageNote(unresolved));
     })(),
@@ -261,9 +263,9 @@ const contentTypeRefused = (rule: Rule, parameter: string, what: string): RuleIm
       // nothing of the caller's to change. Then an update, whose `{}` body
       // names no member to change, before a relationship write, whose URL is
       // a relationship of the caller's `ids` sample.
-      const target = Arr.head(
-        Arr.flatMap(roles, (role) =>
-          Arr.filter(resolved, ({ endpoint }) => endpoint.role === role),
+      const target = Array.head(
+        Array.flatMap(roles, (role) =>
+          Array.filter(resolved, ({ endpoint }) => endpoint.role === role),
         ),
       ).pipe(Option.getOrUndefined);
       if (target === undefined) {
@@ -279,6 +281,7 @@ const contentTypeRefused = (rule: Rule, parameter: string, what: string): RuleIm
         // reads the body before the Content-Type must find nothing to write.
         body: {},
       });
+
       if (observation.status !== 415) {
         findings.push(
           finding(rule, {
@@ -333,7 +336,7 @@ const namedExtensions = (observation: Observation): ReadonlyArray<string> =>
   Option.match(observation.contentType, {
     onNone: () => [],
     onSome: (header) =>
-      Arr.flatMap(parseMediaType(header).parameters, ([name, value]) =>
+      Array.flatMap(parseMediaType(header).parameters, ([name, value]) =>
         name === "ext" ? value.split(/\s+/) : [],
       ),
   });
@@ -352,10 +355,10 @@ const appliedExtensionNamed: RuleImpl = {
       const { resolved, unresolved } = readable({
         ...ctx,
         endpoints: ctx.endpoints.filter(({ extensions }) =>
-          Arr.isReadonlyArrayNonEmpty(extensions),
+          Array.isReadonlyArrayNonEmpty(extensions),
         ),
       });
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(rule, noProbeReason("read endpoint declaring an extension", unresolved));
       const findings = yield* Effect.forEach(
         resolved,
@@ -367,11 +370,12 @@ const appliedExtensionNamed: RuleImpl = {
               headers: { accept: mediaTypeWith(uris) },
             });
             const plain = yield* ctx.request({ url: path, headers: jsonApiAccept });
+
             const missing = uris.filter((uri) => !namedExtensions(asked).includes(uri));
             const unnamed = unnamedMembers(endpoint, plain);
             const refused = asked.status === 406 || asked.status === 415;
             return [
-              ...((succeeded(asked) || refused) && Arr.isReadonlyArrayNonEmpty(missing)
+              ...((succeeded(asked) || refused) && Array.isReadonlyArrayNonEmpty(missing)
                 ? [
                     finding(rule, {
                       detail: `${path} declares ${missing.join(", ")} and did not apply it when \`Accept\` asked for it`,
@@ -381,7 +385,7 @@ const appliedExtensionNamed: RuleImpl = {
                     }),
                   ]
                 : []),
-              ...(succeeded(plain) && Arr.isReadonlyArrayNonEmpty(unnamed)
+              ...(succeeded(plain) && Array.isReadonlyArrayNonEmpty(unnamed)
                 ? [
                     finding(rule, {
                       detail: `${path} answered with an extension's members and no \`ext\` naming it`,
@@ -395,7 +399,8 @@ const appliedExtensionNamed: RuleImpl = {
           }),
         { concurrency: 1 },
       );
-      return settle(rule, resolved.length * 2, Arr.flatten(findings), coverageNote(unresolved));
+
+      return settle(rule, resolved.length * 2, Array.flatten(findings), coverageNote(unresolved));
     })(),
 };
 
@@ -416,6 +421,7 @@ const acceptParameters: RuleImpl = {
         url: target.path,
         headers: { accept: `${MEDIA_TYPE};charset=utf-8` },
       });
+
       const findings =
         observation.status === 406
           ? []
@@ -473,6 +479,7 @@ const acceptWeight: RuleImpl = {
           }),
         { concurrency: 1, discard: true },
       );
+
       return settle(acceptWeight.rule, accepts.length, findings);
     })(),
 };
@@ -494,6 +501,7 @@ const acceptWeightZero: RuleImpl = {
         url: target.path,
         headers: { accept: `${MEDIA_TYPE};q=0` },
       });
+
       const findings =
         observation.status === 406
           ? []
@@ -526,6 +534,7 @@ const unknownProfileIgnored: RuleImpl = {
         url: target.path,
         headers: { accept: `${MEDIA_TYPE};profile="https://example.com/unrecognised-profile"` },
       });
+
       const findings =
         observation.status === 406 || observation.status === 415
           ? [
@@ -558,6 +567,7 @@ const unsupportedExtension: RuleImpl = {
         url: target.path,
         headers: { accept: `${MEDIA_TYPE};ext="https://example.com/unsupported-extension"` },
       });
+
       const findings =
         observation.status === 406
           ? []
@@ -589,7 +599,7 @@ const includableOf = (body: Body): ReadonlyArray<string> =>
     onSome: (first) => {
       const relationships = first["relationships"];
       if (!isJsonObject(relationships)) return [];
-      return R.keys<string, Schema.Json>(relationships).filter((name) => {
+      return Record.keys<string, Schema.Json>(relationships).filter((name) => {
         const relationship = relationships[name];
         return isJsonObject(relationship) && "data" in relationship;
       });
@@ -603,7 +613,7 @@ const includableOf = (body: Body): ReadonlyArray<string> =>
  * resource linkage, which carries no relationships to learn a path from.
  */
 const relationshipIncludable = (path: string): ReadonlyArray<string> =>
-  Arr.fromNullishOr(/\/relationships\/([^/:][^/]*)$/.exec(path)?.[1]);
+  Array.fromNullishOr(/\/relationships\/([^/:][^/]*)$/.exec(path)?.[1]);
 
 /**
  * The include paths an endpoint's compound probe asks for: its own
@@ -640,7 +650,7 @@ const documentProbes = (ctx: Context) =>
           out.push({ where: path, observation: bare });
           if (!endpoint.queryKeys.includes("include")) return;
           const includable = compoundIncludable(endpoint, bare);
-          if (Arr.isReadonlyArrayEmpty(includable)) return;
+          if (Array.isReadonlyArrayEmpty(includable)) return;
           const url = withQuery(path, [["include", includable.join(",")]]);
           const compound = yield* ctx.request({ url, headers: jsonApiAccept });
           if (compound.status >= 200 && compound.status < 300)
@@ -648,6 +658,7 @@ const documentProbes = (ctx: Context) =>
         }),
       { concurrency: 1, discard: true },
     );
+
     return out;
   });
 
@@ -674,13 +685,14 @@ const overDocuments =
   (ctx) =>
     Effect.gen(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(impl, noProbeReason("JSON:API read endpoint", unresolved));
       const documents = yield* documentProbes(ctx);
+
       const note = coverageNote(unresolved);
       const findings: Array<Finding> = [];
       let evaluated = 0;
-      Arr.forEach(documents, ({ observation, where }) => {
+      Array.forEach(documents, ({ observation, where }) => {
         if (Option.isNone(observation.body)) return;
         const body = observation.body.value;
         if (options.applicable !== undefined && !options.applicable(body)) return;
@@ -719,13 +731,13 @@ const topLevelMembers: RuleImpl = {
             ];
           }
           const has = ["data", "errors", "meta"].filter((member) => member in body);
-          return Arr.isReadonlyArrayNonEmpty(has)
+          return Array.isReadonlyArrayNonEmpty(has)
             ? []
             : [
                 finding(topLevelMembers.rule, {
                   detail: `${where} answered a document with none of \`data\`, \`errors\`, \`meta\``,
                   expected: "at least one of `data`, `errors`, `meta`",
-                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ") || "(none)"}`,
+                  observed: `top-level members: ${Record.keys<string, Schema.Json>(body).join(", ") || "(none)"}`,
                   probe: observation.probe,
                 }),
               ];
@@ -752,7 +764,7 @@ const dataAndErrorsExclusive: RuleImpl = {
                 finding(dataAndErrorsExclusive.rule, {
                   detail: `${where} answered a document carrying both \`data\` and \`errors\``,
                   expected: "one of `data` / `errors`, never both",
-                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
+                  observed: `top-level members: ${Record.keys<string, Schema.Json>(body).join(", ")}`,
                   probe: observation.probe,
                 }),
               ]
@@ -780,7 +792,7 @@ const includedRequiresData: RuleImpl = {
                 finding(includedRequiresData.rule, {
                   detail: `${where} answered \`included\` with no top-level \`data\``,
                   expected: "`included` only alongside `data`",
-                  observed: `top-level members: ${R.keys<string, Schema.Json>(body).join(", ")}`,
+                  observed: `top-level members: ${Record.keys<string, Schema.Json>(body).join(", ")}`,
                   probe: observation.probe,
                 }),
               ]
@@ -803,15 +815,15 @@ const fullLinkage: RuleImpl = {
       return yield* overDocuments(fullLinkage.rule, {
         applicable: (body) =>
           isRecord(body) &&
-          Array.isArray(body["included"]) &&
-          Arr.isReadonlyArrayNonEmpty(body["included"]),
+          globalThis.Array.isArray(body["included"]) &&
+          Array.isReadonlyArrayNonEmpty(body["included"]),
         inapplicable:
           "no endpoint returned a compound document — either none declares `include`, or no resource it returned carries inline relationship linkage to include",
         check: (body, observation, where) => {
           // The request's `fields[TYPE]` carry the spec's one exemption.
           const fields = Linkage.requestedFieldsets(new URLSearchParams(where.split("?")[1] ?? ""));
           const orphans = isJsonObject(body) ? Linkage.unlinkedIncluded(body, fields) : [];
-          return Arr.isReadonlyArrayEmpty(orphans)
+          return Array.isReadonlyArrayEmpty(orphans)
             ? []
             : [
                 finding(fullLinkage.rule, {
@@ -843,7 +855,7 @@ const noDuplicateResources: RuleImpl = {
           const resources = resourceObjectsOf(Option.some(body));
           const seen = MutableHashMap.empty<string, string>();
           const duplicates: Array<string> = [];
-          Arr.forEach(resources, ({ pointer, resource }) => {
+          Array.forEach(resources, ({ pointer, resource }) => {
             const key = identity(resource);
             if (Option.isNone(key)) return;
             Option.match(MutableHashMap.get(seen, key.value), {
@@ -852,7 +864,7 @@ const noDuplicateResources: RuleImpl = {
                 duplicates.push(`${resourceLabel(resource)} at ${first} and ${pointer}`),
             });
           });
-          return Arr.isReadonlyArrayEmpty(duplicates)
+          return Array.isReadonlyArrayEmpty(duplicates)
             ? []
             : [
                 finding(noDuplicateResources.rule, {
@@ -889,19 +901,19 @@ const includedOnInclude: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/document/included-on-include")(function* () {
       const { resolved, unresolved } = readable(ctx);
-      const including = Arr.filter(resolved, ({ endpoint }) =>
+      const including = Array.filter(resolved, ({ endpoint }) =>
         endpoint.queryKeys.includes("include"),
       );
-      if (Arr.isReadonlyArrayEmpty(including))
+      if (Array.isReadonlyArrayEmpty(including))
         return skip(
           includedOnInclude.rule,
           noProbeReason("read endpoint declaring `include`", unresolved),
         );
-      const compound = Arr.filter(yield* documentProbes(ctx), ({ where }) =>
+      const compound = Array.filter(yield* documentProbes(ctx), ({ where }) =>
         suppliesInclude(where),
       );
       const empty = yield* Effect.forEach(
-        Arr.filter(including, ({ path }) => !suppliesInclude(path)),
+        Array.filter(including, ({ path }) => !suppliesInclude(path)),
         ({ path }) => {
           const url = withQuery(path, [["include", ""]]);
           return Effect.map(ctx.request({ url, headers: jsonApiAccept }), (observation) => ({
@@ -911,10 +923,11 @@ const includedOnInclude: RuleImpl = {
         },
         { concurrency: 1 },
       );
-      const answered = Arr.filter([...compound, ...empty], ({ observation }) =>
+
+      const answered = Array.filter([...compound, ...empty], ({ observation }) =>
         succeeded(observation),
       );
-      const findings = Arr.flatMap(answered, ({ observation, where }) => {
+      const findings = Array.flatMap(answered, ({ observation, where }) => {
         const document = documentOf(observation.body);
         if (Option.exists(document, (body) => isJsonArray(body["included"]))) return [];
         return [
@@ -924,13 +937,13 @@ const includedOnInclude: RuleImpl = {
             observed: Option.match(document, {
               onNone: () => describe(observation),
               onSome: (body) =>
-                `top-level members: ${Arr.map(Arr.fromRecord(body), ([member]) => member).join(", ") || "(none)"}`,
+                `top-level members: ${Array.map(Array.fromRecord(body), ([member]) => member).join(", ") || "(none)"}`,
             }),
             probe: observation.probe,
           }),
         ];
       });
-      return Arr.match(answered, {
+      return Array.match(answered, {
         onEmpty: () =>
           skip(
             includedOnInclude.rule,
@@ -953,13 +966,13 @@ const resourceIdentification: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/document/resource-identification")(function* () {
       return yield* overDocuments(resourceIdentification.rule, {
-        applicable: (body) => Arr.isReadonlyArrayNonEmpty(resourcesOf(Option.some(body))),
+        applicable: (body) => Array.isReadonlyArrayNonEmpty(resourcesOf(Option.some(body))),
         inapplicable: "no endpoint returned a document carrying a resource object",
         check: (body, observation, where) => {
           const findings: Array<Finding> = [];
-          Arr.forEach(resourcesOf(Option.some(body)), ({ pointer, resource }) => {
+          Array.forEach(resourcesOf(Option.some(body)), ({ pointer, resource }) => {
             const type = resource["type"];
-            if (!P.isString(type) || type === "") {
+            if (!Predicate.isString(type) || type === "") {
               findings.push(
                 finding(resourceIdentification.rule, {
                   detail: `${where} answered a resource object at ${pointer} with no string \`type\``,
@@ -970,7 +983,7 @@ const resourceIdentification: RuleImpl = {
               );
             }
             const id = resource["id"];
-            if (!P.isString(id) || id === "") {
+            if (!Predicate.isString(id) || id === "") {
               findings.push(
                 finding(resourceIdentification.rule, {
                   detail: `${where} answered a resource object at ${pointer} with no string \`id\``,
@@ -1014,7 +1027,7 @@ const jsonApiObject: RuleImpl = {
             ];
           }
           const findings: Array<Finding> = [];
-          if ("version" in value && !P.isString(value["version"])) {
+          if ("version" in value && !Predicate.isString(value["version"])) {
             findings.push(
               finding(jsonApiObject.rule, {
                 detail: `${where} answered a non-string \`jsonapi.version\``,
@@ -1024,10 +1037,10 @@ const jsonApiObject: RuleImpl = {
               }),
             );
           }
-          Arr.forEach(["ext", "profile"] as const, (member) => {
+          Array.forEach(["ext", "profile"] as const, (member) => {
             if (!(member in value)) return;
             const list = value[member];
-            if (!Array.isArray(list) || list.some((uri) => !P.isString(uri))) {
+            if (!globalThis.Array.isArray(list) || list.some((uri) => !Predicate.isString(uri))) {
               findings.push(
                 finding(jsonApiObject.rule, {
                   detail: `${where} answered a \`jsonapi.${member}\` that is not an array of strings`,
@@ -1076,6 +1089,7 @@ const errorProbes = (ctx: Context) =>
         yield* ctx.request({ url: first.path, headers: { accept: `${MEDIA_TYPE};charset=utf-8` } }),
       );
     }
+
     return out.filter((observation) => observation.status >= 400);
   });
 
@@ -1090,18 +1104,19 @@ const errorDocumentStructure: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/errors/error-document-shape")(function* () {
       const observations = yield* errorProbes(ctx);
-      if (Arr.isReadonlyArrayEmpty(observations)) {
+
+      if (Array.isReadonlyArrayEmpty(observations)) {
         return skip(
           errorDocumentStructure.rule,
           "no error response could be provoked without mutating the target",
         );
       }
       const findings: Array<Finding> = [];
-      Arr.forEach(observations, (observation) => {
+      Array.forEach(observations, (observation) => {
         if (observation.status === 404 && observation.text === "") return;
         const errors = topLevel(observation.body, "errors");
         if (
-          !Option.exists(errors, (list) => isJsonArray(list) && Arr.isReadonlyArrayNonEmpty(list))
+          !Option.exists(errors, (list) => isJsonArray(list) && Array.isReadonlyArrayNonEmpty(list))
         ) {
           findings.push(
             finding(errorDocumentStructure.rule, {
@@ -1128,15 +1143,16 @@ const errorMemberTypes: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/errors/error-member-types")(function* () {
       const observations = yield* errorProbes(ctx);
+
       const errors = observations.flatMap((observation) =>
         errorObjectsOf(observation.body).map((error) => ({ error, observation })),
       );
-      if (Arr.isReadonlyArrayEmpty(errors))
+      if (Array.isReadonlyArrayEmpty(errors))
         return skip(errorMemberTypes.rule, "no error object could be provoked");
       const findings: Array<Finding> = [];
-      Arr.forEach(errors, ({ error, observation }) => {
-        Arr.forEach(["id", "status", "code", "title", "detail"] as const, (member) => {
-          if (member in error && !P.isString(error[member])) {
+      Array.forEach(errors, ({ error, observation }) => {
+        Array.forEach(["id", "status", "code", "title", "detail"] as const, (member) => {
+          if (member in error && !Predicate.isString(error[member])) {
             findings.push(
               finding(errorMemberTypes.rule, {
                 detail: `a ${observation.status} error object's \`${member}\` is not a string`,
@@ -1147,7 +1163,7 @@ const errorMemberTypes: RuleImpl = {
             );
           }
         });
-        Arr.forEach(["links", "source", "meta"] as const, (member) => {
+        Array.forEach(["links", "source", "meta"] as const, (member) => {
           if (member in error && !isRecord(error[member])) {
             findings.push(
               finding(errorMemberTypes.rule, {
@@ -1175,21 +1191,22 @@ const errorSourceDiscrimination: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/errors/error-source-discrimination")(function* () {
       const observations = yield* errorProbes(ctx);
+
       const sources = observations.flatMap((observation) =>
         errorObjectsOf(observation.body)
           .map((error) => error["source"])
           .filter(isJsonObject)
           .map((source) => ({ source, observation })),
       );
-      if (Arr.isReadonlyArrayEmpty(sources)) {
+      if (Array.isReadonlyArrayEmpty(sources)) {
         return skip(
           errorSourceDiscrimination.rule,
           "no provoked error object carried a `source` member",
         );
       }
       const findings: Array<Finding> = [];
-      Arr.forEach(sources, ({ observation, source }) => {
-        Arr.forEach(R.keys<string, Schema.Json>(source), (key) => {
+      Array.forEach(sources, ({ observation, source }) => {
+        Array.forEach(Record.keys<string, Schema.Json>(source), (key) => {
           if (key !== "pointer" && key !== "parameter" && key !== "header") {
             findings.push(
               finding(errorSourceDiscrimination.rule, {
@@ -1202,7 +1219,7 @@ const errorSourceDiscrimination: RuleImpl = {
             return;
           }
           const value = source[key];
-          if (!P.isString(value)) {
+          if (!Predicate.isString(value)) {
             findings.push(
               finding(errorSourceDiscrimination.rule, {
                 detail: `a ${observation.status} error object's \`source.${key}\` is not a string`,
@@ -1242,14 +1259,15 @@ const errorStatusMatches: RuleImpl = {
       const observations = (yield* errorProbes(ctx)).filter(
         (observation) => errorObjectsOf(observation.body).length === 1,
       );
-      if (Arr.isReadonlyArrayEmpty(observations))
+
+      if (Array.isReadonlyArrayEmpty(observations))
         return skip(errorStatusMatches.rule, "no single-error document could be provoked");
       const findings: Array<Finding> = [];
-      Arr.forEach(observations, (observation) => {
+      Array.forEach(observations, (observation) => {
         const error = errorObjectsOf(observation.body)[0];
         if (error === undefined) return;
         const status = error["status"];
-        if (P.isString(status) && status !== String(observation.status)) {
+        if (Predicate.isString(status) && status !== String(observation.status)) {
           findings.push(
             finding(errorStatusMatches.rule, {
               detail: "a single-error document's `status` disagrees with the response status",
@@ -1284,12 +1302,12 @@ const inSlot = (pointer: string, where: Slot): boolean =>
  * `relationships` keys — the two are its "fields" together (§Resource Object
  * Fields).
  */
-const fieldNamesOf = (resource: R.ReadonlyRecord<string, unknown>): ReadonlyArray<string> => {
+const fieldNamesOf = (resource: Record.ReadonlyRecord<string, unknown>): ReadonlyArray<string> => {
   const attributes = resource["attributes"];
   const relationships = resource["relationships"];
   return [
-    ...(isRecord(attributes) ? R.keys(attributes) : []),
-    ...(isRecord(relationships) ? R.keys(relationships) : []),
+    ...(isRecord(attributes) ? Record.keys(attributes) : []),
+    ...(isRecord(relationships) ? Record.keys(relationships) : []),
   ];
 };
 
@@ -1303,10 +1321,10 @@ const fieldsByType = (
   where: Slot,
 ): MutableHashMap.MutableHashMap<string, ReadonlyArray<string>> => {
   const byType = MutableHashMap.empty<string, ReadonlyArray<string>>();
-  Arr.forEach(resourcesOf(body), ({ pointer, resource }) => {
+  Array.forEach(resourcesOf(body), ({ pointer, resource }) => {
     if (!inSlot(pointer, where)) return;
     const type = resource["type"];
-    if (P.isString(type) && !MutableHashMap.has(byType, type))
+    if (Predicate.isString(type) && !MutableHashMap.has(byType, type))
       MutableHashMap.set(byType, type, fieldNamesOf(resource));
   });
   return byType;
@@ -1336,15 +1354,16 @@ const overFieldsetEndpoints = (
 ) =>
   Effect.gen(function* () {
     const candidates = readable(ctx).resolved.filter(({ endpoint }) =>
-      Arr.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys)),
+      Array.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys)),
     );
-    if (Arr.isReadonlyArrayEmpty(candidates))
+    if (Array.isReadonlyArrayEmpty(candidates))
       return skip(impl, "no endpoint declares `fields[TYPE]`");
     const tally: Tally = { findings: [], probes: 0, evaluated: 0 };
     yield* Effect.forEach(candidates, (target) => probe(target, tally), {
       concurrency: 1,
       discard: true,
     });
+
     if (tally.evaluated === 0) return skip(impl, inapplicable);
     return settle(impl, tally.probes, tally.findings);
   });
@@ -1384,7 +1403,7 @@ const sparseFieldsets = (where: Slot): RuleImpl => {
               if (where === "included") {
                 if (!endpoint.queryKeys.includes("include")) return;
                 const includable = compoundIncludable(endpoint, baseline);
-                if (Arr.isReadonlyArrayEmpty(includable)) return;
+                if (Array.isReadonlyArrayEmpty(includable)) return;
                 base = withQuery(path, [["include", includable.join(",")]]);
                 source = yield* ctx.request({ url: base, headers: jsonApiAccept });
                 tally.probes += 1;
@@ -1409,11 +1428,11 @@ const sparseFieldsets = (where: Slot): RuleImpl => {
                     );
                     // A projection request that returned no resource of that type in
                     // that slot proves nothing either way.
-                    if (Arr.isReadonlyArrayEmpty(subjects)) return;
+                    if (Array.isReadonlyArrayEmpty(subjects)) return;
                     tally.evaluated += 1;
-                    Arr.forEach(subjects, ({ pointer, resource }) => {
+                    Array.forEach(subjects, ({ pointer, resource }) => {
                       const extra = fieldNamesOf(resource).filter((key) => key !== requested);
-                      if (Arr.isReadonlyArrayNonEmpty(extra)) {
+                      if (Array.isReadonlyArrayNonEmpty(extra)) {
                         tally.findings.push(
                           finding(impl, {
                             detail: `\`fields[${type}]=${requested}\` still returned other fields at ${pointer}`,
@@ -1461,7 +1480,8 @@ const sparseFieldsetsEmpty: RuleImpl = {
             const types = MutableHashSet.fromIterable(
               resourcesOf(baseline.body).flatMap(({ resource }) => {
                 const type = resource["type"];
-                return P.isString(type) && Arr.isReadonlyArrayNonEmpty(fieldNamesOf(resource))
+                return Predicate.isString(type) &&
+                  Array.isReadonlyArrayNonEmpty(fieldNamesOf(resource))
                   ? [type]
                   : [];
               }),
@@ -1479,11 +1499,11 @@ const sparseFieldsetsEmpty: RuleImpl = {
                   const subjects = resourcesOf(observation.body).filter(
                     ({ resource }) => resource["type"] === type,
                   );
-                  if (Arr.isReadonlyArrayEmpty(subjects)) return;
+                  if (Array.isReadonlyArrayEmpty(subjects)) return;
                   tally.evaluated += 1;
-                  Arr.forEach(subjects, ({ pointer, resource }) => {
+                  Array.forEach(subjects, ({ pointer, resource }) => {
                     const names = fieldNamesOf(resource);
-                    if (Arr.isReadonlyArrayNonEmpty(names)) {
+                    if (Array.isReadonlyArrayNonEmpty(names)) {
                       tally.findings.push(
                         finding(sparseFieldsetsEmpty.rule, {
                           detail: `\`fields[${type}]=\` (no fields) still returned fields at ${pointer}`,
@@ -1519,6 +1539,7 @@ const unsupportedInclude: RuleImpl = {
         return skip(unsupportedInclude.rule, "no endpoint declares `include`");
       const url = withQuery(target.path, [["include", "notARelationshipPath"]]);
       const observation = yield* ctx.request({ url, headers: jsonApiAccept });
+
       const findings =
         observation.status === 400
           ? []
@@ -1550,6 +1571,7 @@ const unsupportedSort: RuleImpl = {
       if (target === undefined) return skip(unsupportedSort.rule, "no endpoint declares `sort`");
       const url = withQuery(target.path, [["sort", "notASortableField"]]);
       const observation = yield* ctx.request({ url, headers: jsonApiAccept });
+
       const findings =
         observation.status === 400
           ? []
@@ -1620,14 +1642,14 @@ const candidatesOf = (
 
 /** `true` when `probeable` found no endpoint at all, resolvable or not. */
 const noEndpoint = (found: ReturnType<typeof probeable>): boolean =>
-  Arr.isReadonlyArrayEmpty(found.resolved) && Arr.isReadonlyArrayEmpty(found.unresolved);
+  Array.isReadonlyArrayEmpty(found.resolved) && Array.isReadonlyArrayEmpty(found.unresolved);
 
 /**
  * The skip reason when no endpoint is a candidate because every one makes
  * `claim` true, or has a query whose names cannot be enumerated.
  */
 const everyEndpoint = (claim: string, opaque: ReadonlyArray<string>): string =>
-  Arr.isReadonlyArrayEmpty(opaque)
+  Array.isReadonlyArrayEmpty(opaque)
     ? `every ${claim}`
     : `every ${claim} or has a query whose parameter names cannot be enumerated (${opaque.join(", ")})`;
 
@@ -1640,15 +1662,15 @@ const everyDeclares = (what: string, family: string, opaque: ReadonlyArray<strin
  * true, naming the ones whose query names cannot be enumerated.
  */
 const noEndpointWhere = (claim: string, opaque: ReadonlyArray<string>): string =>
-  Arr.isReadonlyArrayEmpty(opaque)
+  Array.isReadonlyArrayEmpty(opaque)
     ? `no ${claim}`
     : `no ${claim}, and ${opaque.join(", ")} cannot say: ${opaque.length === 1 ? "its query's" : "their queries'"} parameter names cannot be enumerated`;
 
 /** The attribute names the first resource object of a collection carries. */
 const attributeNamesOf = (data: Schema.JsonArray): ReadonlyArray<string> =>
-  Option.match(Arr.findFirst(data, isJsonObject), {
+  Option.match(Array.findFirst(data, isJsonObject), {
     onNone: () => [],
-    onSome: (first) => R.keys(objectIn(first["attributes"])),
+    onSome: (first) => Record.keys(objectIn(first["attributes"])),
   });
 
 /** The attribute names the first primary resource object of a response carries. */
@@ -1694,14 +1716,14 @@ const settleRefusal = (
       }),
     ]);
   }
-  return Arr.match(sourceParametersOf(observation), {
+  return Array.match(sourceParametersOf(observation), {
     onEmpty: () =>
       settle(
         impl,
         probes,
         [],
         Option.some(
-          Arr.isReadonlyArrayEmpty(errorObjectsOf(observation.body))
+          Array.isReadonlyArrayEmpty(errorObjectsOf(observation.body))
             ? `the 400 for ${sent} carried no JSON:API error objects, so its status alone decided this rule`
             : `the 400 for ${sent} named no \`source.parameter\` (optional in JSON:API), so its status alone decided this rule`,
         ),
@@ -1779,7 +1801,7 @@ const probeFirstUsable = (
   passedOver: ReadonlyArray<string> = [],
   spent = 0,
 ): Effect.Effect<Outcome> =>
-  Arr.matchLeft(probe.targets, {
+  Array.matchLeft(probe.targets, {
     onEmpty: () => Effect.succeed(skip(impl, `${probe.none} (${passedOver.join("; ")})`)),
     onNonEmpty: ({ endpoint, path }, rest) =>
       // A baseline and its probe both need a request.
@@ -1812,6 +1834,7 @@ const probeFirstUsable = (
               headers: jsonApiAccept,
               requests: REFUSAL_BUDGET - afterBaseline,
             });
+
             if (saysNothingOfRefusal(observation)) {
               return skip(
                 impl,
@@ -1859,7 +1882,7 @@ const refusalRule = (refusal: Refusal): RuleImpl => ({
       const candidates = candidatesOf(ctx, refusal.roles, refusal.candidate);
       if (noEndpoint(candidates))
         return yield* Effect.succeed(skip(impl, refusal.noCandidate(candidates.opaque)));
-      if (Arr.isReadonlyArrayEmpty(candidates.resolved))
+      if (Array.isReadonlyArrayEmpty(candidates.resolved))
         return yield* Effect.succeed(
           skip(impl, noProbeReason(refusal.what, candidates.unresolved)),
         );
@@ -1897,7 +1920,7 @@ const parameterNameRefused = (decides: Rule, name: string, why: string): RuleImp
   run: (ctx) =>
     Effect.fn(decides.id)(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return yield* Effect.succeed(
           skip(decides, noProbeReason("JSON:API read endpoint", unresolved)),
         );
@@ -1942,7 +1965,7 @@ const includeUnsupportedEndpoint: RuleImpl = refusalRule({
   queryFrom: onSucceeded((baseline) =>
     Result.succeed([
       "include",
-      Option.getOrElse(Arr.head(includableOf(baseline.body)), () => "notARelationshipPath"),
+      Option.getOrElse(Array.head(includableOf(baseline.body)), () => "notARelationshipPath"),
     ]),
   ),
   none: "no read endpoint without `include` answered its baseline request with 2xx",
@@ -1970,7 +1993,7 @@ const sortUnsupportedEndpoint: RuleImpl = refusalRule({
     return isJsonArray(data)
       ? Result.succeed([
           "sort",
-          Option.getOrElse(Arr.head(attributeNamesOf(data)), () => "notASortableField"),
+          Option.getOrElse(Array.head(attributeNamesOf(data)), () => "notASortableField"),
         ])
       : Result.fail(`${baseline.status}, not a resource collection`);
   },
@@ -2018,10 +2041,10 @@ const unsupportedExtensionParameter: RuleImpl = parameterNameRefused(
 const typesShown = (
   baseline: Observation,
 ): ReadonlyArray<{ readonly type: string; readonly attributes: ReadonlyArray<string> }> =>
-  Arr.dedupeWith(
-    Arr.filterMap(resourcesOf(baseline.body), ({ resource }) => {
+  Array.dedupeWith(
+    Array.filterMap(resourcesOf(baseline.body), ({ resource }) => {
       const type = resource["type"];
-      return P.isString(type) && keySafe(type)
+      return Predicate.isString(type) && keySafe(type)
         ? Result.succeed({ type, attributes: attributeNamesOf([resource]) })
         : Result.failVoid;
     }),
@@ -2047,18 +2070,18 @@ const fieldsUnsupportedEndpoint: RuleImpl = refusalRule({
     const shown = typesShown(baseline);
     const declared = declaredOf(endpoint);
     return Option.match(
-      Arr.findFirst(shown, ({ type }) => !declaresName(declared, `fields[${type}]`)),
+      Array.findFirst(shown, ({ type }) => !declaresName(declared, `fields[${type}]`)),
       {
         onNone: () =>
           Result.fail(
-            Arr.isReadonlyArrayEmpty(shown)
+            Array.isReadonlyArrayEmpty(shown)
               ? `${baseline.status}, showing no resource object to name a type for`
               : `declares \`fields[TYPE]\` for every type its baseline shows (${shown.map(({ type }) => type).join(", ")})`,
           ),
         onSome: ({ type, attributes }) =>
           Result.succeed([
             `fields[${type}]`,
-            Option.getOrElse(Arr.findFirst(attributes, keySafe), () => "notAField"),
+            Option.getOrElse(Array.findFirst(attributes, keySafe), () => "notAField"),
           ]),
       },
     );
@@ -2094,7 +2117,7 @@ const filterUnsupportedEndpoint: RuleImpl = refusalRule({
   // is sent would act on.
   queryFrom: onSucceeded((baseline) =>
     Result.succeed([
-      `filter[${Option.getOrElse(Arr.findFirst(primaryAttributeNamesOf(baseline), keySafe), () => "x")}]`,
+      `filter[${Option.getOrElse(Array.findFirst(primaryAttributeNamesOf(baseline), keySafe), () => "x")}]`,
       "1",
     ]),
   ),
@@ -2137,7 +2160,7 @@ const undeclaredMember = (family: "page" | "filter", applied: string): RuleImpl 
     rule: generalRule(`spec/query/${family}-undeclared-member`, applied),
     roles: READ_ROLES,
     kind: "JSON:API read endpoint",
-    candidate: (endpoint) => Arr.isReadonlyArrayNonEmpty(declaredMembers(endpoint, family)),
+    candidate: (endpoint) => Array.isReadonlyArrayNonEmpty(declaredMembers(endpoint, family)),
     noCandidate: (opaque) =>
       noEndpointWhere(
         `read endpoint declares \`${family}[…]\` members by name without an open \`${family}[\` record`,
@@ -2145,7 +2168,7 @@ const undeclaredMember = (family: "page" | "filter", applied: string): RuleImpl 
       ),
     what: `read endpoint declaring \`${family}[…]\` members by name`,
     queryFrom: onSucceeded((_, endpoint) =>
-      Option.match(Arr.head(declaredMembers(endpoint, family)), {
+      Option.match(Array.head(declaredMembers(endpoint, family)), {
         onNone: () => Result.fail(`declares no \`${family}[…]\` member by name`),
         onSome: (member) =>
           Result.succeed([undeclaredBeside(member, declaredOf(endpoint)), "1"] as const),
@@ -2191,12 +2214,12 @@ const bracketed = (
 // The value is one the bare parameter would act on, so a server that reads
 // `include[]` as `include` is caught answering it.
 const includeBracketed: RuleImpl = bracketed("include", (baseline) =>
-  Option.getOrElse(Arr.head(includableOf(baseline.body)), () => "notARelationshipPath"),
+  Option.getOrElse(Array.head(includableOf(baseline.body)), () => "notARelationshipPath"),
 );
 
 const sortBracketed: RuleImpl = bracketed("sort", (baseline) =>
   Option.getOrElse(
-    Arr.findFirst(primaryAttributeNamesOf(baseline), keySafe),
+    Array.findFirst(primaryAttributeNamesOf(baseline), keySafe),
     () => "notASortableField",
   ),
 );
@@ -2227,6 +2250,7 @@ const resourceNotFound: RuleImpl = {
         encodeURIComponent(ctx.options.absentId),
       );
       const observation = yield* ctx.request({ url: path, headers: jsonApiAccept });
+
       const findings =
         observation.status === 404
           ? []
@@ -2330,7 +2354,7 @@ const createResponseDocument: RuleImpl = {
 
 /** The response's header names, for an `observed` line. */
 const headerNames = (observation: Observation): string =>
-  Arr.match(Arr.fromRecord(observation.headers), {
+  Array.match(Array.fromRecord(observation.headers), {
     onEmpty: () => "(none)",
     onNonEmpty: (headers) => headers.map(([name]) => name).join(", "),
   });
@@ -2380,7 +2404,7 @@ const decodeSelfLink = Schema.decodeUnknownOption(
 const selfLink = (observation: Observation): Option.Option<string> =>
   Option.flatMap(observation.body, decodeSelfLink).pipe(
     Option.map(({ data }) =>
-      P.isString(data.links.self) ? data.links.self : data.links.self.href,
+      Predicate.isString(data.links.self) ? data.links.self : data.links.self.href,
     ),
   );
 
@@ -2612,7 +2636,9 @@ const sparseFieldsetsEmptyWrite: RuleImpl = {
       return yield* overTargets(
         ctx,
         sparseFieldsetsEmptyWrite.rule,
-        writeTargets(ctx, (endpoint) => Arr.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys))),
+        writeTargets(ctx, (endpoint) =>
+          Array.isReadonlyArrayNonEmpty(fieldsOf(endpoint.queryKeys)),
+        ),
         "create or update endpoint declaring `fields[TYPE]`",
         (target) =>
           writeWithQuery(
@@ -2630,7 +2656,7 @@ const sparseFieldsetsEmptyWrite: RuleImpl = {
                   const names = fieldNamesOf(primary);
                   return decided(
                     1,
-                    Arr.isReadonlyArrayEmpty(names)
+                    Array.isReadonlyArrayEmpty(names)
                       ? []
                       : against(sparseFieldsetsEmptyWrite.rule, observation)(
                           `${target.endpoint.method} ${target.endpoint.path}?fields[${type}]= (no fields) still answered with fields`,
@@ -2828,14 +2854,14 @@ const judgeDelete = (observation: Observation): ReadonlyArray<Finding> => {
       const document = documentOf(observation.body);
       const members = Option.match(document, {
         onNone: () => [],
-        onSome: (body) => Arr.map(Arr.fromRecord(body), ([member]) => member),
+        onSome: (body) => Array.map(Array.fromRecord(body), ([member]) => member),
       });
-      return Option.isSome(document) && Arr.every(members, metaOnly)
+      return Option.isSome(document) && Array.every(members, metaOnly)
         ? []
         : broken(
             "a 200 DELETE response carried members other than `meta`",
             "only top-level `meta`",
-            `top-level members: ${Arr.match(members, {
+            `top-level members: ${Array.match(members, {
               onEmpty: () => "(none)",
               onNonEmpty: (named) => named.join(", "),
             })}`,
@@ -3156,7 +3182,7 @@ const updateReadBack: RuleImpl = {
  * itself or a `Location` the server got wrong.
  */
 const remedies = (redirected: ReadonlyArray<Observation>): string =>
-  Arr.dedupe(
+  Array.dedupe(
     redirected.map(({ unfollowed }) => {
       const reason = Option.getOrUndefined(unfollowed)?.reason;
       if (reason === "cap") {
@@ -3181,12 +3207,12 @@ const redirectedFinding = (
   redirected: ReadonlyArray<Observation>,
   probed: number,
 ): ReadonlyArray<Finding> =>
-  Arr.match(redirected, {
+  Array.match(redirected, {
     onEmpty: () => [],
     onNonEmpty: ([first, ...rest]) => {
       const which = redirected.length === probed ? "every" : `${redirected.length} of ${probed}`;
       const them = redirected.length === 1 ? "it" : "them";
-      const more = Arr.match(rest, {
+      const more = Array.match(rest, {
         onEmpty: () => "",
         onNonEmpty: (others) =>
           `; and ${others.length} more (${listed(others.map(({ probe }) => probe.url))})`,
@@ -3217,13 +3243,14 @@ const reachable: RuleImpl = {
   run: (ctx) =>
     Effect.fn("spec/target/reachable")(function* () {
       const { resolved, unresolved } = readable(ctx);
-      if (Arr.isReadonlyArrayEmpty(resolved))
+      if (Array.isReadonlyArrayEmpty(resolved))
         return skip(reachable.rule, noProbeReason("JSON:API read endpoint", unresolved));
       const observations = yield* Effect.forEach(
         resolved,
         ({ path }) => ctx.request({ url: path, headers: jsonApiAccept }),
         { concurrency: 1 },
       );
+
       const redirected = observations.filter(({ unfollowed }) => Option.isSome(unfollowed));
       const lost = observations.filter(
         ({ status, unfollowed }) => status === 0 && Option.isNone(unfollowed),

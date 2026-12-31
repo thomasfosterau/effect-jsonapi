@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as Arr from "effect/Array";
-import * as P from "effect/Predicate";
+import * as Array from "effect/Array";
+import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 import { requestedFieldsets, unlinkedIncluded } from "../linkage.js";
 
@@ -14,11 +14,11 @@ type Identifier = { readonly type: string } & ({ readonly id: string } | { reado
 const one = (linkage: Identifier | ReadonlyArray<Identifier>) => ({ data: linkage });
 
 /** A member's `type` / `id` / `lid` as text; anything but a string shows as `?`. */
-const text = (value?: Schema.Json): string => (P.isString(value) ? value : "?");
+const text = (value?: Schema.Json): string => (Predicate.isString(value) ? value : "?");
 
 /** The `type:id` (or `type:lid`) of each member the kit reports, in order. */
 const orphans = (document: Parameters<typeof unlinkedIncluded>[0]) =>
-  Arr.map(
+  Array.map(
     unlinkedIncluded(document),
     (resource) => `${text(resource["type"])}:${text(resource["id"] ?? resource["lid"])}`,
   );
@@ -171,10 +171,10 @@ describe("unlinkedIncluded (spec/document/full-linkage)", () => {
 
   it("walks a 30,000-member chain without overflowing the stack", () => {
     const length = 30_000;
-    const included = Arr.makeBy(length, (i) => ({
-      ...ref("people", String(i)),
+    const included = Array.makeBy(length, (index) => ({
+      ...ref("people", String(index)),
       relationships: {
-        manager: i + 1 < length ? one(ref("people", String(i + 1))) : { data: null },
+        manager: index + 1 < length ? one(ref("people", String(index + 1))) : { data: null },
       },
     }));
     const document = {

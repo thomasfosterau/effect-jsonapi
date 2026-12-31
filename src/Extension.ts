@@ -5,9 +5,9 @@
  * @see {@link https://jsonapi.org/format/1.1/#extensions}
  * @since 0.34.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type * as Schema from "effect/Schema";
 import { declarationError } from "./internal/errors.js";
 import { namespaced } from "./internal/extensionMembers.js";
@@ -111,7 +111,7 @@ const checkNames = (
   legal: (name: string) => boolean,
   rule: string,
 ): void => {
-  const illegal = Arr.findFirst(R.keys(fields), (name) => !legal(name));
+  const illegal = Array.findFirst(Record.keys(fields), (name) => !legal(name));
   if (Option.isSome(illegal)) {
     throw declarationError(`${where}: ${what} "${illegal.value}" ${rule}`);
   }

@@ -4,10 +4,10 @@
  * error-document decoder and Accept parser), held to the behaviour those
  * applications' own tests pinned.
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { it } from "@effect/vitest";
 import { assert, describe, expect, onTestFinished } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -100,7 +100,7 @@ describe("1. Include.make replaces IncludeSpec / nested / includablePaths / incl
       page: Query.Page.Offset,
       relationships: false,
     });
-    expect(Arr.sort(R.keys(group.endpoints), Order.String)).toEqual([
+    expect(Array.sort(Record.keys(group.endpoints), Order.String)).toEqual([
       "create",
       "delete",
       "get",
@@ -148,11 +148,13 @@ describe("2. Handlers.resolveIncluded replaces planIncludes / include-targets", 
       const targets = {
         bibliographies: (ids: ReadonlyArray<string>) => {
           calls.push({ type: "bibliographies", ids });
-          return Effect.succeed([bibliography].filter((b) => ids.includes(b.id)));
+          return Effect.succeed(
+            [bibliography].filter((bibliographies) => ids.includes(bibliographies.id)),
+          );
         },
         "bibliography-entries": (ids: ReadonlyArray<string>) => {
           calls.push({ type: "bibliography-entries", ids });
-          return Effect.succeed(entries.filter((e) => ids.includes(e.id)));
+          return Effect.succeed(entries.filter((entry) => ids.includes(entry.id)));
         },
       } satisfies Handlers.IncludeTargets;
 
@@ -171,7 +173,7 @@ describe("2. Handlers.resolveIncluded replaces planIncludes / include-targets", 
       expect(
         Option.map(
           included,
-          Arr.map((r) => `${r.type}:${r.id}`),
+          Array.map((result) => `${result.type}:${result.id}`),
         ),
       ).toStrictEqual(Option.some(["bibliography-entries:e1", "bibliography-entries:e2"]));
       // one batched call for the two entries; the second level asks for

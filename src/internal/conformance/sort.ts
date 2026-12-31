@@ -28,14 +28,14 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Schema from "effect/Schema";
 import {
@@ -165,26 +165,30 @@ const attributesOf = (resource: Schema.Json): Readonly<Record<string, Schema.Jso
 
 const keyOf = (resource: Schema.Json, field: string): Key => {
   const value = attributesOf(resource)[field];
-  if (P.isNullish(value)) return NULL;
-  if (P.isString(value)) return { kind: "string", value };
-  if (P.isNumber(value)) return { kind: "number", value };
-  if (P.isBoolean(value)) return { kind: "boolean", value };
+  if (Predicate.isNullish(value)) return NULL;
+  if (Predicate.isString(value)) return { kind: "string", value };
+  if (Predicate.isNumber(value)) return { kind: "number", value };
+  if (Predicate.isBoolean(value)) return { kind: "boolean", value };
   return { kind: "unordered" };
 };
 
 const codePoints = (text: string): ReadonlyArray<number> =>
-  Arr.map(Arr.fromIterable(text), (char) => char.codePointAt(0) ?? 0);
+  Array.map(Array.fromIterable(text), (char) => char.codePointAt(0) ?? 0);
 
 /** Code-point order (F-ORD-2), which JavaScript's `<` on strings — UTF-16 code units — is not. */
 const compareCodePoints = (left: string, right: string): number => {
-  const a = codePoints(left);
-  const b = codePoints(right);
+  const firstCodePointsValue = codePoints(left);
+  const secondCodePointsValue = codePoints(right);
   return Option.getOrElse(
-    Arr.findFirst(
-      Arr.zipWith(a, b, (x, y) => x - y),
+    Array.findFirst(
+      Array.zipWith(
+        firstCodePointsValue,
+        secondCodePointsValue,
+        (xValue, yValue) => xValue - yValue,
+      ),
       (difference) => difference !== 0,
     ),
-    () => a.length - b.length,
+    () => firstCodePointsValue.length - secondCodePointsValue.length,
   );
 };
 
@@ -234,8 +238,8 @@ const notACollection = (observation: Observation): string =>
  * them, or values of more than one JSON type besides NULL (S-KEY-2).
  */
 const typeProblem = (keys: ReadonlyArray<Key>): Option.Option<string> => {
-  const kinds = Arr.dedupe(Arr.flatMap(keys, (key) => (key.kind === "null" ? [] : [key.kind])));
-  if (Arr.contains(kinds, "unordered"))
+  const kinds = Array.dedupe(Array.flatMap(keys, (key) => (key.kind === "null" ? [] : [key.kind])));
+  if (Array.contains(kinds, "unordered"))
     return Option.some("holds a non-scalar value, which has no order (S-KEY-2)");
   if (kinds.length > 1)
     return Option.some(
@@ -246,7 +250,7 @@ const typeProblem = (keys: ReadonlyArray<Key>): Option.Option<string> => {
 
 /** The keys of `keys` that differ under {@link compare}, each once. */
 const distinctKeys = (keys: ReadonlyArray<Key>): ReadonlyArray<Key> =>
-  Arr.dedupeWith(keys, (left, right) => compare(left, right) === 0);
+  Array.dedupeWith(keys, (left, right) => compare(left, right) === 0);
 
 /**
  * Why `keys` cannot show an order, when they cannot: they can when they hold
@@ -258,20 +262,20 @@ const undiscriminating = (keys: ReadonlyArray<Key>): Option.Option<string> =>
     const distinct = distinctKeys(keys);
     if (distinct.length >= 2) return Option.none();
     return Option.some(
-      `shows ${Arr.isReadonlyArrayEmpty(distinct) ? "no value" : "one distinct value"}, which cannot show an order`,
+      `shows ${Array.isReadonlyArrayEmpty(distinct) ? "no value" : "one distinct value"}, which cannot show an order`,
     );
   });
 
 const keysOf = (data: ReadonlyArray<Schema.Json>, field: string): ReadonlyArray<Key> =>
-  Arr.map(data, (resource) => keyOf(resource, field));
+  Array.map(data, (resource) => keyOf(resource, field));
 
 /** The attribute names any resource of `data` carries, each once, in the order first seen. */
 const namesOf = (data: ReadonlyArray<Schema.Json>): ReadonlyArray<string> =>
-  Arr.dedupe(Arr.flatMap(data, (resource) => R.keys(attributesOf(resource))));
+  Array.dedupe(Array.flatMap(data, (resource) => Record.keys(attributesOf(resource))));
 
 /** The attributes of `data` whose values are of one JSON scalar type besides NULL. */
 const orderedNamesOf = (data: ReadonlyArray<Schema.Json>): ReadonlyArray<string> =>
-  Arr.filter(namesOf(data), (name) => Option.isNone(typeProblem(keysOf(data, name))));
+  Array.filter(namesOf(data), (name) => Option.isNone(typeProblem(keysOf(data, name))));
 
 /**
  * The resources of `data` that tie on `field` (S-ORD-4), as groups of two or
@@ -281,9 +285,9 @@ const tiesOf = (
   data: ReadonlyArray<Schema.Json>,
   field: string,
 ): ReadonlyArray<ReadonlyArray<Schema.Json>> =>
-  Arr.filter(
-    Arr.map(distinctKeys(keysOf(data, field)), (key) =>
-      Arr.filter(data, (resource) => compare(keyOf(resource, field), key) === 0),
+  Array.filter(
+    Array.map(distinctKeys(keysOf(data, field)), (key) =>
+      Array.filter(data, (resource) => compare(keyOf(resource, field), key) === 0),
     ),
     (group) => group.length >= 2,
   );
@@ -294,12 +298,12 @@ const tiesOf = (
  * shows one.
  */
 const candidatesOf = (data: ReadonlyArray<Schema.Json>): ReadonlyArray<string> => {
-  const usable = Arr.filter(namesOf(data), (name) =>
+  const usable = Array.filter(namesOf(data), (name) =>
     Option.isNone(undiscriminating(keysOf(data, name))),
   );
   const holdsNull = (name: string) =>
-    Arr.some(data, (resource) => keyOf(resource, name).kind === "null");
-  return [...Arr.filter(usable, holdsNull), ...Arr.filter(usable, (name) => !holdsNull(name))];
+    Array.some(data, (resource) => keyOf(resource, name).kind === "null");
+  return [...Array.filter(usable, holdsNull), ...Array.filter(usable, (name) => !holdsNull(name))];
 };
 
 type Direction = "ascending" | "descending";
@@ -314,23 +318,23 @@ interface Term {
 }
 
 const sortOf = (terms: ReadonlyArray<Term>): string =>
-  Arr.map(terms, ({ field, direction }) => termFor(field, direction)).join(",");
+  Array.map(terms, ({ field, direction }) => termFor(field, direction)).join(",");
 
 /** Each resource of `data` as its keys under `terms`, in order: the row `terms` sort it by. */
 const rowsOf = (
   data: ReadonlyArray<Schema.Json>,
   terms: ReadonlyArray<Term>,
 ): ReadonlyArray<ReadonlyArray<Key>> =>
-  Arr.map(data, (resource) => Arr.map(terms, ({ field }) => keyOf(resource, field)));
+  Array.map(data, (resource) => Array.map(terms, ({ field }) => keyOf(resource, field)));
 
 /** The order `terms` ask for on two rows, lexicographic over them (S-MULTI-1): negative, zero or positive. */
 const compareBy =
   (terms: ReadonlyArray<Term>) =>
   (left: ReadonlyArray<Key>, right: ReadonlyArray<Key>): number =>
     Option.getOrElse(
-      Arr.findFirst(
-        Arr.zipWith(Arr.zip(left, right), terms, ([l, r], { direction }) =>
-          direction === "ascending" ? compare(l, r) : -compare(l, r),
+      Array.findFirst(
+        Array.zipWith(Array.zip(left, right), terms, ([firstKey, secondKey], { direction }) =>
+          direction === "ascending" ? compare(firstKey, secondKey) : -compare(firstKey, secondKey),
         ),
         (order) => order !== 0,
       ),
@@ -339,7 +343,7 @@ const compareBy =
 
 /** The resource of `data` at `at` as a finding names it: `type:id`, or its position. */
 const labelAt = (data: ReadonlyArray<Schema.Json>, at: number): string =>
-  Option.match(Option.filter(Arr.get(data, at), isJsonObject), {
+  Option.match(Option.filter(Array.get(data, at), isJsonObject), {
     onNone: () => `/data/${at}`,
     onSome: (resource) => resourceLabel(resource),
   });
@@ -353,14 +357,14 @@ const outOfOrder = (
 ): Option.Option<Finding> => {
   const keys = keysOf(data, field);
   const sign = direction === "ascending" ? 1 : -1;
-  const pairs = Arr.map(Arr.zip(keys, Arr.drop(keys, 1)), ([left, right], index) => ({
+  const pairs = Array.map(Array.zip(keys, Array.drop(keys, 1)), ([left, right], index) => ({
     left,
     right,
     index,
   }));
   const label = (at: number): string => labelAt(data, at);
   return Option.map(
-    Arr.findFirst(pairs, ({ left, right }) => sign * compare(left, right) > 0),
+    Array.findFirst(pairs, ({ left, right }) => sign * compare(left, right) > 0),
     ({ left, right, index }) => {
       const nulls =
         left.kind === "null" || right.kind === "null"
@@ -374,7 +378,7 @@ const outOfOrder = (
           direction === "ascending"
             ? `primary data in ascending order of \`${field}\` under F-ORD-1, NULLs last (S-ORD-1, S-ORD-3)`
             : `primary data in descending order of \`${field}\`, the exact reverse of ascending, NULLs first (S-ORD-2, S-ORD-3)`,
-        observed: `\`${field}\` in the order served: ${quote(Arr.map(keys, render).join(", "))}`,
+        observed: `\`${field}\` in the order served: ${quote(Array.map(keys, render).join(", "))}`,
         probe: observation.probe,
       });
     },
@@ -471,7 +475,7 @@ const probe = (ctx: Context, budget: Budget, path: string, field: string, direct
         onNone: () =>
           Decision.Decided({
             findings: Option.toArray(outOfOrder(observation, data, field, direction)),
-            sawNull: Arr.some(keys, (key) => key.kind === "null"),
+            sawNull: Array.some(keys, (key) => key.kind === "null"),
           }),
       });
     },
@@ -489,18 +493,19 @@ const both = (budget: Budget, first: Effect.Effect<Decision>, second: Effect.Eff
     const one = yield* first;
     if (!Decision.$is("Decided")(one)) return one;
     if (exhausted(budget)) {
-      return Arr.isReadonlyArrayNonEmpty(one.findings)
+      return Array.isReadonlyArrayNonEmpty(one.findings)
         ? one
         : Decision.Undecided({ why: budgetSpent(budget.limit) });
     }
     const two = yield* second;
+
     if (Decision.$is("Decided")(two)) {
       return Decision.Decided({
         findings: [...one.findings, ...two.findings],
         sawNull: one.sawNull || two.sawNull,
       });
     }
-    return Arr.isReadonlyArrayNonEmpty(one.findings) ? one : two;
+    return Array.isReadonlyArrayNonEmpty(one.findings) ? one : two;
   });
 
 /**
@@ -558,23 +563,23 @@ interface Suite<A> {
 
 /** The endpoints `suite` applies to (S-SCOPE-1): a list or related endpoint that declares `sort`. */
 const sortable = <A>(ctx: Context, suite: Suite<A>) => {
-  const applies = Arr.filter(
+  const applies = Array.filter(
     ctx.endpoints,
     (endpoint) =>
       (endpoint.role === "collection" || endpoint.role === "related") &&
       endpoint.queryKeys.includes("sort") &&
       suite.applies(endpoint),
   );
-  const resolutions = Arr.map(applies, (endpoint) => ({
+  const resolutions = Array.map(applies, (endpoint) => ({
     endpoint,
     resolution: resolvePath(endpoint, ctx.options),
   }));
   return {
-    resolved: Arr.flatMap(resolutions, ({ endpoint, resolution }) =>
-      P.isTagged(resolution, "Resolved") ? [{ endpoint, path: resolution.path }] : [],
+    resolved: Array.flatMap(resolutions, ({ endpoint, resolution }) =>
+      Predicate.isTagged(resolution, "Resolved") ? [{ endpoint, path: resolution.path }] : [],
     ),
-    unresolved: Arr.flatMap(resolutions, ({ resolution }) =>
-      P.isTagged(resolution, "Unresolved") ? [resolution.reason] : [],
+    unresolved: Array.flatMap(resolutions, ({ resolution }) =>
+      Predicate.isTagged(resolution, "Unresolved") ? [resolution.reason] : [],
     ),
   };
 };
@@ -642,13 +647,14 @@ const tallyOf = <A>(
         return false;
       });
     });
+
     return tally;
   });
 
 /** Why an endpoint `tally` decided nothing on was not decided. */
 const whyNot = (tally: Tally): string =>
   [
-    ...(Arr.isReadonlyArrayEmpty(tally.refused)
+    ...(Array.isReadonlyArrayEmpty(tally.refused)
       ? []
       : [`refused \`sort\` by ${listed(tally.refused)} with a 400 (not sortable there)`]),
     ...tally.notDecided,
@@ -669,10 +675,11 @@ const probeEndpoint = <A>(ctx: Context, suite: Suite<A>, budget: Budget, at: At)
     const collection = servedCollection(baseline);
     if (Option.isNone(collection)) return nothing(`answered ${notACollection(baseline)}`);
     const candidates = suite.candidates(collection.value);
-    if (Arr.isReadonlyArrayEmpty(candidates)) {
+    if (Array.isReadonlyArrayEmpty(candidates)) {
       return nothing(suite.nothingToTry(collection.value.length));
     }
     const tally = yield* tallyOf(ctx, suite, budget, at, collection.value, candidates);
+
     if (tally.decided === 0) return nothing(whyNot(tally));
     const probed: Probed = {
       decided: tally.decided,
@@ -688,10 +695,10 @@ const runSuite = <A>(suite: Suite<A>): RuleImpl => ({
   run: (ctx) =>
     Effect.fn(suite.rule.id)(function* () {
       const { resolved, unresolved } = sortable(ctx, suite);
-      if (Arr.isReadonlyArrayEmpty(resolved)) {
+      if (Array.isReadonlyArrayEmpty(resolved)) {
         return skip(
           suite.rule,
-          Arr.isReadonlyArrayEmpty(unresolved)
+          Array.isReadonlyArrayEmpty(unresolved)
             ? `no list or related endpoint in this api declares ${suite.declares}`
             : `no list or related endpoint declaring ${suite.declares} with a resolvable URL: ${unresolved.join("; ")}`,
         );
@@ -703,19 +710,20 @@ const runSuite = <A>(suite: Suite<A>): RuleImpl => ({
         (at) => probeEndpoint(ctx, suite, budget, at),
         { concurrency: 1 },
       );
-      const undecided = Arr.getSomes(Arr.map(probed, ({ undecided }) => undecided));
-      if (!Arr.some(probed, ({ decided }) => decided > 0)) {
+
+      const undecided = Array.getSomes(Array.map(probed, ({ undecided }) => undecided));
+      if (!Array.some(probed, ({ decided }) => decided > 0)) {
         return skip(suite.rule, `${suite.unobserved}: ${undecided.join("; ")}`);
       }
       const notes = [
         ...suite.notes(probed),
-        ...(Arr.isReadonlyArrayEmpty(undecided) ? [] : [`not decided: ${undecided.join("; ")}`]),
+        ...(Array.isReadonlyArrayEmpty(undecided) ? [] : [`not decided: ${undecided.join("; ")}`]),
         ...Option.toArray(coverageNote(unresolved)),
       ];
       return settle(
         suite.rule,
         budget.spent,
-        Arr.flatMap(probed, ({ findings }) => findings),
+        Array.flatMap(probed, ({ findings }) => findings),
         joinNotes(notes),
       );
     })(),
@@ -742,7 +750,7 @@ const sortOrdering = runSuite<string>({
   decide: (ctx, budget, at, _data, field) => decideOrder(ctx, budget, at.path, field),
   unobserved: "no attribute's order could be observed",
   notes: (probed) =>
-    Arr.some(probed, ({ sawNull }) => sawNull)
+    Array.some(probed, ({ sawNull }) => sawNull)
       ? []
       : ["NULL placement (S-ORD-3) not observed: no attribute decided held a NULL in its answers"],
 });
@@ -759,7 +767,7 @@ interface Pair {
 
 /** Whether some resources of `data` tie on `first` and differ on `second`. */
 const splits = (data: ReadonlyArray<Schema.Json>, { first, second }: Pair): boolean =>
-  Arr.some(tiesOf(data, first), (group) => distinctKeys(keysOf(group, second)).length >= 2);
+  Array.some(tiesOf(data, first), (group) => distinctKeys(keysOf(group, second)).length >= 2);
 
 /**
  * The pairs a baseline answer could decide S-MULTI-1 on: a first attribute
@@ -769,15 +777,15 @@ const splits = (data: ReadonlyArray<Schema.Json>, { first, second }: Pair): bool
  */
 const pairsOf = (data: ReadonlyArray<Schema.Json>): ReadonlyArray<Pair> => {
   const names = orderedNamesOf(data);
-  const pairs = Arr.flatMap(names, (first) =>
-    Arr.flatMap(names, (second): ReadonlyArray<Pair> => {
+  const pairs = Array.flatMap(names, (first) =>
+    Array.flatMap(names, (second): ReadonlyArray<Pair> => {
       const pair = { first, second };
       return first !== second && splits(data, pair) ? [pair] : [];
     }),
   );
   const ranged = ({ first }: Pair) => distinctKeys(keysOf(data, first)).length >= 2;
-  return Arr.take(
-    [...Arr.filter(pairs, ranged), ...Arr.filter(pairs, (pair) => !ranged(pair))],
+  return Array.take(
+    [...Array.filter(pairs, ranged), ...Array.filter(pairs, (pair) => !ranged(pair))],
     TRIES_PER_ENDPOINT,
   );
 };
@@ -789,27 +797,27 @@ const outOfLexicographicOrder = (
   terms: ReadonlyArray<Term>,
 ): Option.Option<Finding> => {
   const order = compareBy(terms);
-  const fields = Arr.map(terms, ({ field }) => field);
+  const fields = Array.map(terms, ({ field }) => field);
   const rows = rowsOf(data, terms);
-  const values = (row: ReadonlyArray<Key>): string => `(${Arr.map(row, render).join(", ")})`;
+  const values = (row: ReadonlyArray<Key>): string => `(${Array.map(row, render).join(", ")})`;
   const sort = sortOf(terms);
-  const pairs = Arr.map(Arr.zip(rows, Arr.drop(rows, 1)), ([left, right], index) => ({
+  const pairs = Array.map(Array.zip(rows, Array.drop(rows, 1)), ([left, right], index) => ({
     left,
     right,
     index,
   }));
-  const spelled = Arr.map(
+  const spelled = Array.map(
     terms,
     ({ field, direction }) =>
       `\`${field}\` ${direction === "ascending" ? "ascending" : "descending"}`,
   );
   return Option.map(
-    Arr.findFirst(pairs, ({ left, right }) => order(left, right) > 0),
+    Array.findFirst(pairs, ({ left, right }) => order(left, right) > 0),
     ({ left, right, index }) =>
       finding(multiRule, {
         detail: `\`?sort=${sort}\` lists ${quote(labelAt(data, index))} ${quote(values(left))} before ${quote(labelAt(data, index + 1))} ${quote(values(right))}`,
         expected: `primary data ordered by ${spelled.join(", then by ")}, each later term breaking only the ties the terms before it left (S-MULTI-1)`,
-        observed: `${fields.map((field) => `\`${field}\``).join(", ")} in the order served: ${quote(Arr.map(rows, values).join(", "))}`,
+        observed: `${fields.map((field) => `\`${field}\``).join(", ")} in the order served: ${quote(Array.map(rows, values).join(", "))}`,
         probe: observation.probe,
       }),
   );
@@ -884,8 +892,8 @@ const sortMultiField = runSuite<Pair>({
 
 /** The attributes a baseline answer could decide S-TIE-1 on: those two resources tie on. */
 const tiedNamesOf = (data: ReadonlyArray<Schema.Json>): ReadonlyArray<string> =>
-  Arr.take(
-    Arr.filter(orderedNamesOf(data), (name) => Arr.isReadonlyArrayNonEmpty(tiesOf(data, name))),
+  Array.take(
+    Array.filter(orderedNamesOf(data), (name) => Array.isReadonlyArrayNonEmpty(tiesOf(data, name))),
     TRIES_PER_ENDPOINT,
   );
 
@@ -894,10 +902,10 @@ const positionsOf = (
   data: ReadonlyArray<Schema.Json>,
 ): HashMap.HashMap<string, { readonly at: number; readonly label: string }> =>
   HashMap.fromIterable(
-    Arr.flatMap(data, (resource, at) => {
+    Array.flatMap(data, (resource, at) => {
       if (!isJsonObject(resource)) return [];
-      return Arr.map(
-        Arr.fromOption(identity(resource)),
+      return Array.map(
+        Array.fromOption(identity(resource)),
         (key) => [key, { at, label: labelAt(data, at) }] as const,
       );
     }),
@@ -912,16 +920,16 @@ interface TiedPair {
 
 /** Every pair of identified resources tying on `field` in `data`, in the order listed. */
 const tiedPairsOf = (data: ReadonlyArray<Schema.Json>, field: string): ReadonlyArray<TiedPair> =>
-  Arr.flatMap(tiesOf(data, field), (group) => {
-    const keys = Arr.flatMap(group, (resource) =>
+  Array.flatMap(tiesOf(data, field), (group) => {
+    const keys = Array.flatMap(group, (resource) =>
       isJsonObject(resource) ? Option.toArray(identity(resource)) : [],
     );
-    const key = Option.match(Arr.head(group), {
+    const key = Option.match(Array.head(group), {
       onNone: () => NULL,
       onSome: (resource) => keyOf(resource, field),
     });
-    return Arr.flatMap(keys, (before, i) =>
-      Arr.map(Arr.drop(keys, i + 1), (after) => ({ before, after, key })),
+    return Array.flatMap(keys, (before, index) =>
+      Array.map(Array.drop(keys, index + 1), (after) => ({ before, after, key })),
     );
   });
 
@@ -940,7 +948,7 @@ const decideTie = (ctx: Context, budget: Budget, path: string, field: string) =>
     const unfit = Option.orElse(
       Option.map(typeProblem(keysOf(ascending, field)), (why) => `\`?sort=${field}\` ${why}`),
       () =>
-        Arr.isReadonlyArrayEmpty(tiedPairsOf(ascending, field))
+        Array.isReadonlyArrayEmpty(tiedPairsOf(ascending, field))
           ? Option.some(`\`?sort=${field}\` lists no two identified resources that tie on it`)
           : Option.none(),
     );
@@ -959,22 +967,22 @@ const decideTie = (ctx: Context, budget: Budget, path: string, field: string) =>
             Option.map(HashMap.get(positions, id), ({ at }) => at),
             () => 0,
           );
-        const compared = Arr.filter(
+        const compared = Array.filter(
           tiedPairsOf(ascending, field),
           ({ before, after }) => HashMap.has(positions, before) && HashMap.has(positions, after),
         );
-        if (Arr.isReadonlyArrayEmpty(compared)) {
+        if (Array.isReadonlyArrayEmpty(compared)) {
           return Decision.Undecided({
             why: `\`?sort=${term}\` lists no pair of the resources \`?sort=${field}\` listed tied`,
           });
         }
-        const swapped = Arr.filter(
+        const swapped = Array.filter(
           compared,
           ({ before, after }) => positionOf(before) > positionOf(after),
         );
         return decided(
           Option.toArray(
-            Option.map(Arr.head(swapped), ({ before, after, key }) => {
+            Option.map(Array.head(swapped), ({ before, after, key }) => {
               const name = (id: string) =>
                 quote(
                   Option.getOrElse(
@@ -985,7 +993,7 @@ const decideTie = (ctx: Context, budget: Budget, path: string, field: string) =>
               return finding(tieRule, {
                 detail: `\`?sort=${field}\` lists ${name(before)} before ${name(after)} and \`?sort=${term}\` lists ${name(after)} before ${name(before)}, though the two tie on \`${field}\` (${quote(render(key))})`,
                 expected: `resources tying on \`${field}\` in one fixed order of \`id\`, the same under \`?sort=${field}\` and \`?sort=${term}\` (S-TIE-1, S-TIE-2)`,
-                observed: `${swapped.length} of the ${counted(compared.length, "tied pair")} both answers list in the other order: ${listed(Arr.map(swapped, ({ before, after }) => `${name(before)} / ${name(after)}`))}`,
+                observed: `${swapped.length} of the ${counted(compared.length, "tied pair")} both answers list in the other order: ${listed(Array.map(swapped, ({ before, after }) => `${name(before)} / ${name(after)}`))}`,
                 probe: observation.probe,
               });
             }),
@@ -1015,7 +1023,7 @@ const sortIdTiebreak = runSuite<string>({
 
 /** The page-size parameter an endpoint declares that the kit can set, if any. */
 const sizeKeyOf = (endpoint: Discovered): Option.Option<string> =>
-  Arr.findFirst(SIZE_KEYS, (key) => endpoint.queryKeys.includes(key));
+  Array.findFirst(SIZE_KEYS, (key) => endpoint.queryKeys.includes(key));
 
 /** One page of a sorted walk: the URL it was fetched from and the resources it lists. */
 interface Page {
@@ -1040,14 +1048,14 @@ const walkSorted = (
   firstPage: Page,
 ): Effect.Effect<Walked> => {
   const step = (
-    pages: Arr.NonEmptyReadonlyArray<Page>,
+    pages: Array.NonEmptyReadonlyArray<Page>,
     from: Target,
     visited: HashSet.HashSet<string>,
   ): Effect.Effect<Walked> => {
     const at = pages.length;
     const stop = (why: string): Effect.Effect<Walked> =>
       Effect.succeed({ pages, cut: Option.some(why) });
-    const next = documentLink(Arr.lastNonEmpty(pages).observation.body, "next");
+    const next = documentLink(Array.lastNonEmpty(pages).observation.body, "next");
     if (Link.$is("Unavailable")(next)) return Effect.succeed({ pages, cut: Option.none() });
     if (!Link.$is("Href")(next)) return stop(`page ${at}'s \`next\` is not a link`);
     const to = stepTo(next.href, from, ctx.options.baseUrl);
@@ -1057,11 +1065,15 @@ const walkSorted = (
     if (exhausted(budget)) return stop(budgetSpent(budget.limit));
     return Effect.flatMap(requested(ctx, budget, to.target.url), (observation) => {
       const data = servedCollection(observation);
-      if (unanswered(observation) || Option.isNone(data) || Arr.isReadonlyArrayEmpty(data.value)) {
+      if (
+        unanswered(observation) ||
+        Option.isNone(data) ||
+        Array.isReadonlyArrayEmpty(data.value)
+      ) {
         return stop(`page ${at + 1} answered ${notACollection(observation)}`);
       }
       return step(
-        Arr.append(pages, { url: to.target.url, data: data.value, observation }),
+        Array.append(pages, { url: to.target.url, data: data.value, observation }),
         answeredFrom(to.target, observation),
         HashSet.add(visited, to.target.href),
       );
@@ -1080,27 +1092,30 @@ const brokenBoundary = (
   sort: string,
 ): Option.Option<Finding> => {
   const extreme = (page: Page, sign: 1 | -1) =>
-    Arr.reduce(
-      Arr.map(keysOf(page.data, field), (key, at) => ({ at, key })),
+    Array.reduce(
+      Array.map(keysOf(page.data, field), (key, at) => ({ at, key })),
       Option.none<{ readonly at: number; readonly key: Key }>(),
       (best, entry) =>
         Option.isSome(best) && sign * compare(entry.key, best.value.key) <= 0
           ? best
           : Option.some(entry),
     );
-  const boundaries = Arr.map(Arr.zip(pages, Arr.drop(pages, 1)), ([before, after], index) => ({
-    before,
-    after,
-    index,
-  }));
-  return Arr.findFirst(boundaries, ({ before, after, index }) =>
+  const boundaries = Array.map(
+    Array.zip(pages, Array.drop(pages, 1)),
+    ([before, after], index) => ({
+      before,
+      after,
+      index,
+    }),
+  );
+  return Array.findFirst(boundaries, ({ before, after, index }) =>
     Option.flatMap(Option.all([extreme(before, 1), extreme(after, -1)]), ([latest, earliest]) =>
       compare(latest.key, earliest.key) > 0
         ? Option.some(
             finding(pageRule, {
               detail: `page ${index + 1} of \`?sort=${sort}\` (${quote(before.url)}) lists ${quote(labelAt(before.data, latest.at))} (${quote(render(latest.key))}), which sorts after ${quote(labelAt(after.data, earliest.at))} (${quote(render(earliest.key))}) on page ${index + 2} (${quote(after.url)})`,
               expected: `every resource on a page after every resource on the page before it, in ascending order of \`${field}\` over the whole collection (S-PAGE-1)`,
-              observed: `\`${field}\` page by page: ${quote(Arr.map(pages, (page) => `[${Arr.map(keysOf(page.data, field), render).join(", ")}]`).join(" "))}`,
+              observed: `\`${field}\` page by page: ${quote(Array.map(pages, (page) => `[${Array.map(keysOf(page.data, field), render).join(", ")}]`).join(" "))}`,
               probe: after.observation.probe,
             }),
           )
@@ -1136,6 +1151,7 @@ const decidePages =
         url,
         ...first.success,
       });
+
       if (pages.length < 2) {
         return Decision.Undecided({
           why: Option.getOrElse(
@@ -1144,7 +1160,7 @@ const decidePages =
           ),
         });
       }
-      const keys = Arr.flatMap(pages, (page) => keysOf(page.data, field));
+      const keys = Array.flatMap(pages, (page) => keysOf(page.data, field));
       return Option.match(undiscriminating(keys), {
         onSome: (why) => Decision.Undecided({ why: `\`?sort=${sort}\` ${why}` }),
         onNone: () => decided(Option.toArray(brokenBoundary(pages, field, sort))),
@@ -1157,7 +1173,7 @@ const sortAcrossPages = runSuite<string>({
   limit: PAGE_REQUEST_BUDGET,
   applies: (endpoint) => Option.isSome(sizeKeyOf(endpoint)),
   declares: "`sort` and `page[limit]` or `page[size]`",
-  candidates: (data) => Arr.take(candidatesOf(data), TRIES_PER_ENDPOINT),
+  candidates: (data) => Array.take(candidatesOf(data), TRIES_PER_ENDPOINT),
   nothingToTry: noTwoValues,
   name: (field) => `\`${field}\``,
   enough: (tally) => tally.decided > 0,

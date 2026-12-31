@@ -2,12 +2,12 @@
  * The sort profile's value order (S-ORD-1…4, F-ORD-2): code-point order for
  * strings, which JavaScript's `<` on strings — UTF-16 code units — is not.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import type * as Ordering from "effect/Ordering";
 
 const codePoints = (text: string): ReadonlyArray<number> =>
-  Arr.map(Arr.fromIterable(text), (char) => char.codePointAt(0) ?? 0);
+  Array.map(Array.fromIterable(text), (char) => char.codePointAt(0) ?? 0);
 
 /**
  * Code-point order (F-ORD-2): compares two strings by their Unicode code
@@ -15,14 +15,18 @@ const codePoints = (text: string): ReadonlyArray<number> =>
  * after every BMP character instead of between `\uD800`–`\uDFFF`.
  */
 export const compareCodePoints = (left: string, right: string): Ordering.Ordering => {
-  const a = codePoints(left);
-  const b = codePoints(right);
+  const firstCodePointsValue = codePoints(left);
+  const secondCodePointsValue = codePoints(right);
   const difference = Option.getOrElse(
-    Arr.findFirst(
-      Arr.zipWith(a, b, (x, y) => x - y),
+    Array.findFirst(
+      Array.zipWith(
+        firstCodePointsValue,
+        secondCodePointsValue,
+        (xValue, yValue) => xValue - yValue,
+      ),
       (difference) => difference !== 0,
     ),
-    () => a.length - b.length,
+    () => firstCodePointsValue.length - secondCodePointsValue.length,
   );
   return difference < 0 ? -1 : difference > 0 ? 1 : 0;
 };

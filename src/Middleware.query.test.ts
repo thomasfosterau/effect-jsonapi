@@ -188,7 +188,7 @@ describe("unknown all-lowercase query parameters", () => {
   it("emits Span.schemaError tagged `Query`, never the parameter name", async () => {
     const { spans, status } = await request("/articles/1?unknown=1");
     expect(status).toBe(400);
-    const span = spans.find((s) => s.name === Middleware.Span.schemaError);
+    const span = spans.find((nativeSpan) => nativeSpan.name === Middleware.Span.schemaError);
     expect(span?.attributes.get("jsonapi.request_part")).toBe("Query");
     expect([...(span?.attributes.keys() ?? [])]).toEqual(["jsonapi.request_part"]);
   });
@@ -1432,14 +1432,14 @@ describe("which property a renamed wire parameter decodes into", () => {
               Match.when(undefined, () => undefined),
               Match.when(7, () => false),
               Match.when(
-                (n) => n > 100,
+                (total) => total > 100,
                 () => [
                   { path: ["count"], issue: "too big" },
                   { path: ["count"], issue: "far too big" },
                 ],
               ),
               Match.when(
-                (n) => n > 10,
+                (total) => total > 10,
                 () => ({ path: ["count"], issue: "too big" }),
               ),
               Match.orElse(() => undefined),

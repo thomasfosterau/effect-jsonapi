@@ -6,12 +6,12 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { HttpServerResponse } from "effect/http";
@@ -46,7 +46,7 @@ export type ReadServices<Reads extends ReadonlyArray<Read.Any>> = Read.For<Reads
 export type StatementsLoader<R = never> = (
   type: string,
   ids: ReadonlyArray<string>,
-) => Effect.Effect<R.ReadonlyRecord<string, OpenStatement.Statements>, never, R>;
+) => Effect.Effect<Record.ReadonlyRecord<string, OpenStatement.Statements>, never, R>;
 
 /**
  * How {@link make} serves a set of derived resources.
@@ -92,7 +92,10 @@ export interface Catalog<E, R> {
   /** The not-found error the catalog was built with. */
   readonly notFound: (id: string) => E;
   /** One include target per resource type the catalog serves, families' members included. */
-  readonly include: R.ReadonlyRecord<string, Handlers.IncludeTarget<Handlers.ResourceValue, E, R>>;
+  readonly include: Record.ReadonlyRecord<
+    string,
+    Handlers.IncludeTarget<Handlers.ResourceValue, E, R>
+  >;
   /**
    * The handler of `GET /<family>/:id` (`Endpoint.polymorphic`): the
    * instance's document when its instance type is the family's base, and a
@@ -143,16 +146,16 @@ export type BaseOf<Res> =
 // ---------------------------------------------------------------------------
 
 type Value = Handlers.ResourceValue & {
-  readonly attributes: R.ReadonlyRecord<string, unknown>;
+  readonly attributes: Record.ReadonlyRecord<string, unknown>;
 };
-type Row = R.ReadonlyRecord<string, unknown> & { readonly id: string; readonly type: string };
+type Row = Record.ReadonlyRecord<string, unknown> & { readonly id: string; readonly type: string };
 type Erased<A> = Effect.Effect<A, unknown, unknown>;
 
 const isRow = (value: unknown): value is Row =>
-  P.hasProperty(value, "id") &&
-  P.isString(value.id) &&
-  P.hasProperty(value, "type") &&
-  P.isString(value.type);
+  Predicate.hasProperty(value, "id") &&
+  Predicate.isString(value.id) &&
+  Predicate.hasProperty(value, "type") &&
+  Predicate.isString(value.type);
 
 /** The locale a row's translatable fields were served in, for a type that has any. */
 const localeOf = (row: Row): Option.Option<DomainLocale.Tag> =>
@@ -171,7 +174,11 @@ const unwindowed = (query: Query.Query<unknown>): Query.Query<unknown> => ({
 /** The ids `value` holds for a relationship: none, one or many. */
 // oxlint-disable-next-line effect/no-unknown-parameters -- a read's rows are untyped records; this keeps only the string ids
 const idsOf = (value: unknown): ReadonlyArray<string> =>
-  P.isString(value) ? [value] : Arr.isArray(value) ? Arr.filter(value, P.isString) : [];
+  Predicate.isString(value)
+    ? [value]
+    : Array.isArray(value)
+      ? Array.filter(value, Predicate.isString)
+      : [];
 
 /**
  * Serve `options.resources` through `options.reads`. Building it throws
@@ -193,23 +200,23 @@ export function make<const Reads extends ReadonlyArray<Read.Any>, E, SR = never>
 export function make(
   options: Options<ReadonlyArray<Read.Any>, unknown, unknown>,
 ): Catalog<unknown, unknown> {
-  const encodings = Arr.map(options.resources, Encoding.encodingOrThrow);
+  const encodings = Array.map(options.resources, Encoding.encodingOrThrow);
   const readFor = (type: string): Read.Any =>
     Option.getOrElse(
-      Arr.findFirst(options.reads, (read) => read.type.name === type),
+      Array.findFirst(options.reads, (read) => read.type.name === type),
       () => {
         throw new Encoding.EncodingError({ type, message: `no read serves ${type}` });
       },
     );
-  const single = Arr.filter(encodings, (encoding) => R.isEmptyRecord(encoding.members));
+  const single = Array.filter(encodings, (encoding) => Record.isEmptyRecord(encoding.members));
   const byType = MutableHashMap.fromIterable(
-    Arr.map(single, (encoding) => [encoding.domainType.name, encoding] as const),
+    Array.map(single, (encoding) => [encoding.domainType.name, encoding] as const),
   );
   const encodingOfType = (type: string): Encoding.Encoded =>
     Option.getOrElse(MutableHashMap.get(byType, type), () => {
       throw new Encoding.EncodingError({ type, message: `no resource encodes ${type}` });
     });
-  Arr.forEach(single, (encoding) => {
+  Array.forEach(single, (encoding) => {
     readFor(encoding.domainType.name);
     checkTargets(encoding);
   });
@@ -231,32 +238,33 @@ export function make(
             ),
         ),
       ),
-      Arr.filter(isRow),
+      Array.filter(isRow),
     );
 
   /** The instance type of each target id of a family's range, by id. */
   const instanceTypes = (
     range: string,
     ids: ReadonlyArray<string>,
-  ): Erased<R.ReadonlyRecord<string, string>> =>
-    Arr.isReadonlyArrayEmpty(ids)
-      ? Effect.succeed(R.empty())
-      : Effect.map(run(readFor(range), Query.where(Query.make(), idIn(Arr.dedupe(ids)))), (rows) =>
-          R.fromEntries(Arr.map(rows, (row) => [row.id, row.type] as const)),
+  ): Erased<Record.ReadonlyRecord<string, string>> =>
+    Array.isReadonlyArrayEmpty(ids)
+      ? Effect.succeed(Record.empty())
+      : Effect.map(
+          run(readFor(range), Query.where(Query.make(), idIn(Array.dedupe(ids)))),
+          (rows) => Record.fromEntries(Array.map(rows, (row) => [row.id, row.type] as const)),
         );
 
   /** The resource type a target's linkage names. */
   const linkageType = (
     target: Resource.Any,
-    types: R.ReadonlyRecord<string, string>,
+    types: Record.ReadonlyRecord<string, string>,
     id: string,
   ): Option.Option<string> => {
     const encoding = Encoding.encodingOrThrow(target);
-    if (R.isEmptyRecord(encoding.members)) {
+    if (Record.isEmptyRecord(encoding.members)) {
       return Option.some(target.type);
     }
-    return Option.flatMap(R.get(types, id), (type) =>
-      Option.map(R.get(encoding.members, type), (member) => member.type),
+    return Option.flatMap(Record.get(types, id), (type) =>
+      Option.map(Record.get(encoding.members, type), (member) => member.type),
     );
   };
 
@@ -264,20 +272,21 @@ export function make(
   const valuesOf = (encoding: Encoding.Encoded, rows: ReadonlyArray<Row>): Erased<Array<Value>> =>
     Effect.gen(function* () {
       const { served } = yield* Effect.service(Locale.Request);
-      yield* Effect.forEach(Arr.getSomes(Arr.map(rows, localeOf)), served, { discard: true });
+      yield* Effect.forEach(Array.getSomes(Array.map(rows, localeOf)), served, { discard: true });
       const resource = encoding.resource;
       const attributeKeys = Resource.attributeKeys(resource);
-      const linked = R.toEntries(encoding.relationships);
+      const linked = Record.toEntries(encoding.relationships);
       const targetTypes = yield* Effect.forEach(
         linked,
         ([name, relationship]) => {
           const target = resource.relationships[name]?.ref();
-          return target === undefined || R.isEmptyRecord(Encoding.encodingOrThrow(target).members)
-            ? Effect.succeed([name, R.empty<string, string>()] as const)
+          return target === undefined ||
+            Record.isEmptyRecord(Encoding.encodingOrThrow(target).members)
+            ? Effect.succeed([name, Record.empty<string, string>()] as const)
             : Effect.map(
                 instanceTypes(
                   relationship.range.name,
-                  Arr.flatMap(rows, (row) => idsOf(row[name])),
+                  Array.flatMap(rows, (row) => idsOf(row[name])),
                 ),
                 (types) => [name, types] as const,
               );
@@ -285,7 +294,7 @@ export function make(
         { concurrency: "unbounded" },
       );
       const statements = yield* Option.match(encoding.statements, {
-        onNone: () => Effect.succeed(R.empty<string, OpenStatement.Statements>()),
+        onNone: () => Effect.succeed(Record.empty<string, OpenStatement.Statements>()),
         onSome: () =>
           options.statements === undefined
             ? Effect.die(
@@ -296,16 +305,17 @@ export function make(
               )
             : options.statements(
                 encoding.domainType.name,
-                Arr.map(rows, (row) => row.id),
+                Array.map(rows, (row) => row.id),
               ),
       });
+
       const linkOptions: Handlers.LinkOptions = Option.match(Option.fromUndefinedOr(options.base), {
         onNone: () => ({}),
         onSome: (base) => ({ base }),
       });
-      return Arr.map(rows, (row): Value => {
-        const relationships = R.fromEntries([
-          ...Arr.map(targetTypes, ([name, types]) => {
+      return Array.map(rows, (row): Value => {
+        const relationships = Record.fromEntries([
+          ...Array.map(targetTypes, ([name, types]) => {
             const target = resource.relationships[name]?.ref();
             const identifier = (id: string) =>
               Option.map(
@@ -315,14 +325,14 @@ export function make(
             const value = row[name];
             const data =
               encoding.relationships[name]?.cardinality === "many"
-                ? Arr.getSomes(Arr.map(idsOf(value), identifier))
-                : P.isString(value)
+                ? Array.getSomes(Array.map(idsOf(value), identifier))
+                : Predicate.isString(value)
                   ? Option.getOrNull(identifier(value))
                   : null;
             return [name, { data }] as const;
           }),
-          ...Arr.map(
-            R.keys(encoding.inverses),
+          ...Array.map(
+            Record.keys(encoding.inverses),
             (name) =>
               [
                 name,
@@ -334,22 +344,22 @@ export function make(
               ] as const,
           ),
         ]);
-        const attributes = R.fromEntries(
-          Arr.filterMap(attributeKeys, (key) =>
+        const attributes = Record.fromEntries(
+          Array.filterMap(attributeKeys, (key) =>
             Option.match(encoding.statements, {
               onSome: (member) =>
                 member === key
                   ? Result.succeed([
                       key,
-                      Option.getOrElse(R.get(statements, row.id), () => []),
+                      Option.getOrElse(Record.get(statements, row.id), () => []),
                     ] as const)
                   : Result.fromOption(
-                      Option.map(R.get(row, key), (value) => [key, value] as const),
+                      Option.map(Record.get(row, key), (value) => [key, value] as const),
                       () => undefined,
                     ),
               onNone: () =>
                 Result.fromOption(
-                  Option.map(R.get(row, key), (value) => [key, value] as const),
+                  Option.map(Record.get(row, key), (value) => [key, value] as const),
                   () => undefined,
                 ),
             }),
@@ -365,12 +375,12 @@ export function make(
     rows: ReadonlyArray<Row>,
   ): Erased<Array<Value>> =>
     Effect.gen(function* () {
-      const groups = Arr.groupBy(rows, (row) => row.type);
+      const groups = Array.groupBy(rows, (row) => row.type);
       const loaded = yield* Effect.forEach(
-        R.toEntries(groups),
+        Record.toEntries(groups),
         ([type, group]) => {
           const member = encodingOfType(type);
-          if (member.resource !== R.get(encoding.members, type).pipe(Option.getOrUndefined)) {
+          if (member.resource !== Record.get(encoding.members, type).pipe(Option.getOrUndefined)) {
             return Effect.die(
               new Encoding.EncodingError({
                 type,
@@ -379,16 +389,17 @@ export function make(
             );
           }
           return Effect.flatMap(
-            run(readFor(type), Query.where(Query.make(), idIn(Arr.map(group, (row) => row.id)))),
+            run(readFor(type), Query.where(Query.make(), idIn(Array.map(group, (row) => row.id)))),
             (memberRows) => valuesOf(member, memberRows),
           );
         },
         { concurrency: "unbounded" },
       );
-      const byId = R.fromEntries(
-        Arr.map(Arr.flatten(loaded), (value) => [value.id, value] as const),
+
+      const byId = Record.fromEntries(
+        Array.map(Array.flatten(loaded), (value) => [value.id, value] as const),
       );
-      return Arr.getSomes(Arr.map(rows, (row) => R.get(byId, row.id)));
+      return Array.getSomes(Array.map(rows, (row) => Record.get(byId, row.id)));
     });
 
   /** The values of `encoding`'s collection that `query` selects, and their total. */
@@ -396,7 +407,7 @@ export function make(
     encoding: Encoding.Encoded,
     query: Query.Query<unknown>,
   ): Erased<{ readonly items: Array<Value>; readonly total: number }> => {
-    const family = !R.isEmptyRecord(encoding.members);
+    const family = !Record.isEmptyRecord(encoding.members);
     const ownType = encoding.domainType.name;
     const hasSubtypes = encoding.ontology.extent(encoding.domainType).length > 1;
     // A single resource for a type with subtypes serves only its own instances.
@@ -410,6 +421,7 @@ export function make(
         concurrency: "unbounded",
       });
       const items = yield* family ? familyValues(encoding, rows) : valuesOf(encoding, rows);
+
       return { items, total: all.length };
     });
   };
@@ -419,7 +431,7 @@ export function make(
 
   const find = (encoding: Encoding.Encoded, id: string): Erased<Value> =>
     Effect.flatMap(byIds(encoding, [id]), (values) =>
-      Option.match(Arr.head(values), {
+      Option.match(Array.head(values), {
         onNone: () => Effect.fail(options.notFound(id)),
         onSome: Effect.succeed,
       }),
@@ -432,7 +444,7 @@ export function make(
       findMany: (ids: ReadonlyArray<string>) => byIds(encoding, ids),
       list: (query: ResourceService.ListQuery) => page(encoding, Filter.toQuery(query)),
       related: (id: string, name: string, query: ResourceService.ListQuery) =>
-        Option.match(R.get(encoding.inverses, name), {
+        Option.match(Record.get(encoding.inverses, name), {
           onNone: () =>
             Effect.die(
               new Encoding.EncodingError({
@@ -469,11 +481,11 @@ export function make(
     };
   };
 
-  const include: R.ReadonlyRecord<
+  const include: Record.ReadonlyRecord<
     string,
     Handlers.IncludeTarget<Handlers.ResourceValue, unknown, unknown>
-  > = R.fromEntries(
-    Arr.map(
+  > = Record.fromEntries(
+    Array.map(
       single,
       (encoding) => [encoding.resource.type, service(encoding.resource).findMany] as const,
     ),
@@ -491,7 +503,7 @@ export function make(
         ): Erased<
           Handlers.DocumentValue<Handlers.ResourceValue> | HttpServerResponse.HttpServerResponse
         > =>
-          Option.match(Arr.head(rows), {
+          Option.match(Array.head(rows), {
             onNone: () => Effect.fail(options.notFound(id)),
             onSome: (row) =>
               row.type === encoding.domainType.name
@@ -500,7 +512,7 @@ export function make(
                       self: `${options.base ?? ""}/${family.type}/${encodeURIComponent(id)}`,
                     }),
                   )
-                : Option.match(R.get(encoding.members, row.type), {
+                : Option.match(Record.get(encoding.members, row.type), {
                     onNone: () => Effect.fail(options.notFound(id)),
                     onSome: (member) =>
                       Effect.succeed(
@@ -530,7 +542,7 @@ const checkTargets = (encoding: Encoding.Encoded): void => {
   const resource = encoding.resource;
   const encodes = (target: Resource.Any, type: string): boolean =>
     Option.exists(Encoding.encodingOf(target), (found) => found.domainType.name === type);
-  Arr.forEach(R.toEntries(encoding.relationships), ([name, relationship]) => {
+  Array.forEach(Record.toEntries(encoding.relationships), ([name, relationship]) => {
     const target = resource.relationships[name]?.ref();
     if (target === undefined || !encodes(target, relationship.range.name)) {
       throw new Encoding.EncodingError({
@@ -539,7 +551,7 @@ const checkTargets = (encoding: Encoding.Encoded): void => {
       });
     }
   });
-  Arr.forEach(R.toEntries(encoding.inverses), ([name, inverse]) => {
+  Array.forEach(Record.toEntries(encoding.inverses), ([name, inverse]) => {
     const target = resource.relationships[name]?.ref();
     if (target === undefined || !encodes(target, inverse.of.domain.name)) {
       throw new Encoding.EncodingError({

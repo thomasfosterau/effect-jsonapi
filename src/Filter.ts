@@ -47,13 +47,13 @@
  *
  * @since 0.13.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { identity } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type * as R from "effect/Record";
+import type * as Record from "effect/Record";
 import { declarationError } from "./internal/errors.js";
 import { render } from "./internal/json.js";
 import {
@@ -297,7 +297,7 @@ export interface CustomOperator<
   readonly [CustomOperatorTypeId]: { readonly _Literal: (_: never) => Literal };
   readonly name: Name;
   readonly list: List;
-  readonly appliesTo: Option.Option<Arr.NonEmptyReadonlyArray<ScalarKind>>;
+  readonly appliesTo: Option.Option<Array.NonEmptyReadonlyArray<ScalarKind>>;
   readonly literal: Option.Option<Schema.Codec<unknown, string>>;
 }
 
@@ -354,7 +354,7 @@ export function operator<const Name extends string, const List extends boolean =
   name: Name,
   options?: {
     readonly list?: List;
-    readonly appliesTo?: Arr.NonEmptyReadonlyArray<ScalarKind>;
+    readonly appliesTo?: Array.NonEmptyReadonlyArray<ScalarKind>;
     readonly literal?: never;
   },
 ): CustomOperator<Name, List, FieldLiteral>;
@@ -362,7 +362,7 @@ export function operator<const Name extends string, Literal, const List extends 
   name: Name,
   options: {
     readonly list?: List;
-    readonly appliesTo?: Arr.NonEmptyReadonlyArray<ScalarKind>;
+    readonly appliesTo?: Array.NonEmptyReadonlyArray<ScalarKind>;
     readonly literal: Schema.Codec<Literal, string>;
   },
 ): CustomOperator<Name, List, Literal>;
@@ -386,7 +386,7 @@ export function operator(
   const appliesTo = options?.appliesTo;
   if (
     appliesTo !== undefined &&
-    (!Arr.isReadonlyArrayNonEmpty(appliesTo) ||
+    (!Array.isReadonlyArrayNonEmpty(appliesTo) ||
       !appliesTo.every((kind) => scalarKinds.includes(kind)))
   ) {
     throw declarationError(`${subject}: appliesTo names at least one of ${scalarKinds.join(", ")}`);
@@ -406,8 +406,8 @@ export function operator(
  * @since 0.24.0
  * @category guards
  */
-export const isCustomOperator = (u: unknown): u is AnyCustomOperator =>
-  P.hasProperty(u, CustomOperatorTypeId);
+export const isCustomOperator = (input: unknown): input is AnyCustomOperator =>
+  Predicate.hasProperty(input, CustomOperatorTypeId);
 
 // ---------------------------------------------------------------------------
 // The per-attribute declaration
@@ -653,7 +653,7 @@ const annotationOf = (
   const names =
     operators === true
       ? operators
-      : Arr.map(operators, (entry) => {
+      : Array.map(operators, (entry) => {
           if (!isCustomOperator(entry)) return entry;
           const same = custom.find((known) => known.name === entry.name);
           if (same === undefined) custom.push(entry);
@@ -664,7 +664,7 @@ const annotationOf = (
           }
           return entry.name;
         });
-  const allowed = Arr.isArrayNonEmpty(custom)
+  const allowed = Array.isArrayNonEmpty(custom)
     ? Schema.Literals([...vocabulary, ...custom.map((entry) => entry.name)])
     : Operator;
   const resolved: ReadonlyArray<string> = resolveOperators(names, allowed, subject, core);
@@ -672,7 +672,7 @@ const annotationOf = (
     onNone: () => ({ operators: resolved }),
     onSome: (codec) => ({ operators: resolved, literal: codec }),
   });
-  return Arr.isArrayNonEmpty(custom) ? { ...declared, custom } : declared;
+  return Array.isArrayNonEmpty(custom) ? { ...declared, custom } : declared;
 };
 
 // ---------------------------------------------------------------------------
@@ -696,7 +696,7 @@ export type CompareOperator = (typeof compareOperators)[number];
  * @since 0.13.0
  * @category models
  */
-export type FieldTypes = R.ReadonlyRecord<string, unknown>;
+export type FieldTypes = Record.ReadonlyRecord<string, unknown>;
 
 /**
  * A comparison of one field against one typed literal.
@@ -1355,7 +1355,7 @@ export interface WireCondition {
   readonly _tag: "Condition";
   readonly field: string;
   readonly operator: string;
-  readonly values: Arr.NonEmptyReadonlyArray<string>;
+  readonly values: Array.NonEmptyReadonlyArray<string>;
 }
 
 /**
@@ -1406,10 +1406,10 @@ export interface Dialect {
   /** A name for the dialect, for diagnostics. */
   readonly name: string;
   readonly decode: (
-    input: R.ReadonlyRecord<string, string | ReadonlyArray<string>>,
+    input: Record.ReadonlyRecord<string, string | ReadonlyArray<string>>,
     context: DialectContext,
-  ) => Result.Result<Node, Arr.NonEmptyReadonlyArray<DialectIssue>>;
-  readonly encode: (root: WireNode) => R.ReadonlyRecord<string, string>;
+  ) => Result.Result<Node, Array.NonEmptyReadonlyArray<DialectIssue>>;
+  readonly encode: (root: WireNode) => Record.ReadonlyRecord<string, string>;
 }
 
 /**
@@ -1461,7 +1461,8 @@ export const dialect: (definition: {
  * @since 0.24.0
  * @category guards
  */
-export const isDialect = (u: unknown): u is Dialect => P.hasProperty(u, DialectTypeId);
+export const isDialect = (input: unknown): input is Dialect =>
+  Predicate.hasProperty(input, DialectTypeId);
 
 /**
  * The bracket grammar of the filter profile, the default {@link Dialect}:

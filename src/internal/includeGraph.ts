@@ -14,9 +14,9 @@
 // and the schema-only entry point resolves `effect` alone
 // (`test/entry-points.test.ts`). For the same reason nothing here imports
 // `Query`, which is HTTP-tier.
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type {
   Any,
   IncludableTargets,
@@ -29,7 +29,7 @@ import { directTargets, includePaths, isFamily, memberNames } from "../Resource.
 
 // Each resource once, by identity, first occurrence first.
 const dedupe = <A>(values: ReadonlyArray<A>): ReadonlyArray<A> =>
-  Arr.dedupeWith(values, (a, b) => a === b);
+  Array.dedupeWith(values, (left, right) => left === right);
 
 /**
  * The `include` paths an `include` option legalises — what
@@ -121,7 +121,11 @@ export type ExpandFamilies<Res> = Res extends {
  * members (recursively, for a family among them), each once.
  */
 export const expandFamilies = (resources: ReadonlyArray<Any>): ReadonlyArray<Any> =>
-  dedupe(resources.flatMap((r) => (isFamily(r) ? expandFamilies(r.members) : [r])));
+  dedupe(
+    resources.flatMap((resource) =>
+      isFamily(resource) ? expandFamilies(resource.members) : [resource],
+    ),
+  );
 
 /**
  * The include paths an `include` option legalises, at runtime. A declared
@@ -135,17 +139,17 @@ export const includePathsFor = (
 ): ReadonlyArray<string> =>
   options?.paths !== undefined
     ? dedupe(options.paths)
-    : dedupe(resources.flatMap((r) => includePaths(r, options?.depth ?? 2)));
+    : dedupe(resources.flatMap((resource) => includePaths(resource, options?.depth ?? 2)));
 
 // The resource definitions `resource` reaches along an include path's
 // segments: every resource on the way down, its leaf included, stopping at the
 // first segment that names none of the current resource's relationships or
 // names a `paginated` one. The runtime mirror of `ReachedBy`.
 const reachedBy = (resource: Any, segments: ReadonlyArray<string>): ReadonlyArray<Any> =>
-  Arr.matchLeft(segments, {
+  Array.matchLeft(segments, {
     onEmpty: (): ReadonlyArray<Any> => [],
     onNonEmpty: (segment, rest) =>
-      Option.match(R.get(resource.relationships, segment), {
+      Option.match(Record.get(resource.relationships, segment), {
         onNone: (): ReadonlyArray<Any> => [],
         onSome: (descriptor) => {
           if (!descriptor.includable) return [];
@@ -180,16 +184,16 @@ export const includedResources = (
 const renamedSegment = (
   current: ReadonlyArray<Any>,
   segment: string,
-  names: (resource: Any) => R.ReadonlyRecord<string, string>,
+  names: (resource: Any) => Record.ReadonlyRecord<string, string>,
   key: (segment: string, renamed: string) => string,
 ): readonly [ReadonlyArray<Any>, string] => {
   const renamed = Option.getOrElse(
-    Arr.findFirst(current, (resource) => R.get(names(resource), segment)),
+    Array.findFirst(current, (resource) => Record.get(names(resource), segment)),
     () => segment,
   );
   const relationship = key(segment, renamed);
   const next = Option.match(
-    Arr.findFirst(current, (resource) => R.get(resource.relationships, relationship)),
+    Array.findFirst(current, (resource) => Record.get(resource.relationships, relationship)),
     {
       onNone: (): ReadonlyArray<Any> => [],
       onSome: (descriptor) =>
@@ -199,8 +203,10 @@ const renamedSegment = (
   return [next, renamed];
 };
 
-const inverse = (names: R.ReadonlyRecord<string, string>): R.ReadonlyRecord<string, string> =>
-  R.fromEntries(R.toEntries(names).map(([key, wire]) => [wire, key] as const));
+const inverse = (
+  names: Record.ReadonlyRecord<string, string>,
+): Record.ReadonlyRecord<string, string> =>
+  Record.fromEntries(Record.toEntries(names).map(([key, wire]) => [wire, key] as const));
 
 /**
  * A dotted path (an include path, or a filter or sort path such as
@@ -211,13 +217,13 @@ const inverse = (names: R.ReadonlyRecord<string, string>): R.ReadonlyRecord<stri
  * its spelling.
  */
 export const wirePath = (resources: ReadonlyArray<Any>, path: string): string =>
-  Arr.mapAccum(path.split("."), expandFamilies(resources), (current, segment) =>
+  Array.mapAccum(path.split("."), expandFamilies(resources), (current, segment) =>
     renamedSegment(current, segment, memberNames, (keySegment) => keySegment),
   )[1].join(".");
 
 /** {@link wirePath} read backwards: a wire path spelled in keys. */
 export const keyPath = (resources: ReadonlyArray<Any>, path: string): string =>
-  Arr.mapAccum(path.split("."), expandFamilies(resources), (current, segment) =>
+  Array.mapAccum(path.split("."), expandFamilies(resources), (current, segment) =>
     renamedSegment(
       current,
       segment,

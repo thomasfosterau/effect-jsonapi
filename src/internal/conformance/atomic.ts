@@ -35,11 +35,11 @@
  * @since 0.17.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { MEDIA_TYPE } from "../media.js";
@@ -154,6 +154,7 @@ const atomicMalformedRejected: RuleImpl = {
         headers: { ...atomicHeaders, ...key },
         body: { "atomic:operations": "not an array" },
       });
+
       // Sent no key, the endpoint may refuse it over the key — for missing it,
       // or with a 409 or 422 — which says nothing of whether the document was
       // examined. Any such 4xx leaves the rule undecided; the delete rule,
@@ -303,7 +304,7 @@ const removeByLid = (type: string, lid: string) => ({ op: "remove", ref: { type,
 const createdIds = (
   what: string,
   batch: Batch,
-): Result.Result<Arr.NonEmptyReadonlyArray<string>, string> =>
+): Result.Result<Array.NonEmptyReadonlyArray<string>, string> =>
   Option.match(batch.entries, {
     onNone: () =>
       Result.fail(
@@ -313,10 +314,10 @@ const createdIds = (
       ),
     onSome: (entries) =>
       Option.match(
-        Arr.findFirst(entries, (entry) => entry.id === undefined),
+        Array.findFirst(entries, (entry) => entry.id === undefined),
         {
           onSome: (entry) => Result.fail(entry.detail ?? "a result named no id"),
-          onNone: () => Result.succeed(Arr.map(entries, (entry) => entry.id ?? "")),
+          onNone: () => Result.succeed(Array.map(entries, (entry) => entry.id ?? "")),
         },
       ),
   });
@@ -346,13 +347,13 @@ const decodeIdentifierType = Schema.decodeUnknownOption(Schema.Struct({ type: Sc
 
 /** The first relationship of `payload` whose linkage names a resource of one of `types`. */
 const relinkFor = (payload: Payload, types: ReadonlyArray<string>): Option.Option<Relink> =>
-  Arr.findFirst(R.toEntries(payload.relationships ?? {}), ([name, relationship]) => {
+  Array.findFirst(Record.toEntries(payload.relationships ?? {}), ([name, relationship]) => {
     if (!isRecord(relationship)) return Option.none();
     const data = relationship["data"];
-    const items: ReadonlyArray<unknown> = Array.isArray(data) ? data : [data];
-    return Arr.findFirst(items, (item, at) =>
+    const items: ReadonlyArray<unknown> = globalThis.Array.isArray(data) ? data : [data];
+    return Array.findFirst(items, (item, at) =>
       decodeIdentifierType(item).pipe(
-        Option.filter(({ type }) => Arr.contains(types, type)),
+        Option.filter(({ type }) => Array.contains(types, type)),
         Option.map(({ type }): Relink => ({
           name,
           type,
@@ -360,7 +361,9 @@ const relinkFor = (payload: Payload, types: ReadonlyArray<string>): Option.Optio
             ...payload.relationships,
             [name]: {
               ...relationship,
-              data: Array.isArray(data) ? Arr.replace(items, at, identifier) : identifier,
+              data: globalThis.Array.isArray(data)
+                ? Array.replace(items, at, identifier)
+                : identifier,
             },
           }),
         })),
@@ -412,7 +415,7 @@ const byLinkage = (
             {
               onFailure: (reason) => Effect.succeed([undecided(reason)]),
               onSuccess: (ids) =>
-                Option.match(Arr.get(ids, 1), {
+                Option.match(Array.get(ids, 1), {
                   onNone: () => Effect.succeed([undecided("the second result named no id")]),
                   onSome: (id) =>
                     Effect.all(
@@ -520,8 +523,8 @@ const lidProbes = (
   all: ReadonlyArray<WriteTarget>,
   target: WriteTarget,
 ): Effect.Effect<ReadonlyArray<Verdict>> => {
-  const others = Arr.filter(all, (other) => other.key !== target.key);
-  const linkage: Effect.Effect<ReadonlyArray<Verdict>> = Arr.isReadonlyArrayEmpty(others)
+  const others = Array.filter(all, (other) => other.key !== target.key);
+  const linkage: Effect.Effect<ReadonlyArray<Verdict>> = Array.isReadonlyArrayEmpty(others)
     ? Effect.succeed([])
     : Result.match(buildCreate(target), {
         onFailure: (reason) => Effect.succeed([undecided(reason)]),
@@ -529,13 +532,13 @@ const lidProbes = (
           Option.match(
             relinkFor(
               payload,
-              Arr.map(others, (other) => other.key),
+              Array.map(others, (other) => other.key),
             ),
             {
               onNone: () => Effect.succeed([]),
               onSome: (relink) =>
                 Option.match(
-                  Arr.findFirst(others, (other) => other.key === relink.type),
+                  Array.findFirst(others, (other) => other.key === relink.type),
                   {
                     onNone: () => Effect.succeed([]),
                     onSome: (linked) => byLinkage(ctx, endpoint, linked, target, payload, relink),
@@ -545,10 +548,10 @@ const lidProbes = (
           ),
       });
   const update: Effect.Effect<ReadonlyArray<Verdict>> = Option.isSome(target.update)
-    ? Effect.map(byUpdate(ctx, endpoint, target), Arr.of)
+    ? Effect.map(byUpdate(ctx, endpoint, target), Array.of)
     : Effect.succeed([]);
   return Effect.map(Effect.all([linkage, update], { concurrency: 1 }), ([linked, updated]) =>
-    Arr.match([...linked, ...updated], {
+    Array.match([...linked, ...updated], {
       onEmpty: () => [
         undecided(
           `writes["${target.key}"] has no update, and its create links to no other type with a create fixture — pass writes["${target.key}"].update, or a create fixture for a type its payload links to`,
@@ -608,19 +611,19 @@ const decodeListed = Schema.decodeUnknownOption(
 /** The collection GET of `target`'s type, as a URL — or why there is none. */
 const listPathFor = (ctx: Context, target: WriteTarget): Result.Result<string, string> =>
   Result.fromOption(
-    Arr.findFirst(
+    Array.findFirst(
       ctx.endpoints,
       (endpoint) =>
         endpoint.role === "collection" &&
         Option.contains(endpoint.segment, target.key) &&
-        Arr.isReadonlyArrayEmpty(endpoint.params),
+        Array.isReadonlyArrayEmpty(endpoint.params),
     ),
     () =>
       `no collection GET endpoint for "${target.key}" to observe what the request stored through`,
   ).pipe(
     Result.flatMap((endpoint) => {
       const resolution = resolvePath(endpoint, ctx.options);
-      return P.isTagged(resolution, "Resolved")
+      return Predicate.isTagged(resolution, "Resolved")
         ? Result.succeed(resolution.path)
         : Result.fail(resolution.reason);
     }),
@@ -628,7 +631,7 @@ const listPathFor = (ctx: Context, target: WriteTarget): Result.Result<string, s
 
 /** The resources of `type` a page's `data` lists, each with its id. */
 const pageResources = (data: Schema.JsonArray, type: string): Listing["resources"] =>
-  Arr.filterMap(data, (item) =>
+  Array.filterMap(data, (item) =>
     isJsonObject(item)
       ? Option.match(
           Option.filter(decodeListed(item), (listed) => listed.type === type),
@@ -679,7 +682,7 @@ const listing = (
         Href: ({ href }) =>
           Step.$match(stepTo(href, answeredFrom(target, observation), ctx.options.baseUrl), {
             Follow: ({ target: next }) =>
-              Arr.contains(seen, next.href)
+              Array.contains(seen, next.href)
                 ? failed(`the \`next\` link on ${target.url} leads back to a page already listed`)
                 : step(next, resources, seen),
             Unparseable: () => failed(`the \`next\` link on ${target.url} does not parse`),
@@ -700,9 +703,9 @@ const listing = (
  * counted nor touched.
  */
 const leftBehind = (payload: Payload, before: Listing, after: Listing): ReadonlyArray<string> =>
-  Arr.filterMap(after.resources, ([id, stored]) =>
-    !Arr.some(before.resources, ([held]) => held === id) &&
-    Arr.isReadonlyArrayEmpty(
+  Array.filterMap(after.resources, ([id, stored]) =>
+    !Array.some(before.resources, ([held]) => held === id) &&
+    Array.isReadonlyArrayEmpty(
       readBackDifferences(asSent({ attributes: payload.attributes ?? {} }), stored),
     )
       ? Result.succeed(id)
@@ -736,7 +739,7 @@ const judgeAllOrNothing = (
         `${sent} was refused over \`Idempotency-Key\` (${describe(observation)}), so no operation was processed`,
       ),
     );
-  const errorDocument: ReadonlyArray<Finding> = Arr.isReadonlyArrayEmpty(
+  const errorDocument: ReadonlyArray<Finding> = Array.isReadonlyArrayEmpty(
     errorObjectsOf(observation.body),
   )
     ? [
@@ -752,7 +755,7 @@ const judgeAllOrNothing = (
     Result.match(after, {
       onFailure: (reason) =>
         Effect.succeed(
-          Arr.match(errorDocument, {
+          Array.match(errorDocument, {
             onEmpty: () => undecided(`after ${sent} was refused, ${reason}`),
             onNonEmpty: (findings) => decided(before.requests + 1, findings),
           }),
@@ -764,7 +767,7 @@ const judgeAllOrNothing = (
           (id) => Effect.sync(() => adopt(target, payload, id, "the refused request left")),
           { concurrency: 1, discard: true },
         );
-        const applied: ReadonlyArray<Finding> = Arr.isReadonlyArrayEmpty(left)
+        const applied: ReadonlyArray<Finding> = Array.isReadonlyArrayEmpty(left)
           ? []
           : [
               finding(atomicAllOrNothing.rule, {
@@ -855,7 +858,7 @@ const resultTypes = (
   observation: Observation,
 ): Option.Option<ReadonlyArray<Option.Option<string>>> =>
   Option.map(Option.flatMap(observation.body, decodeResults), (body) =>
-    Arr.map(body["atomic:results"], (result) =>
+    Array.map(body["atomic:results"], (result) =>
       Option.map(decodeCarried(result), ({ data }) => data.type),
     ),
   );
@@ -902,7 +905,7 @@ const judgeTwo = (
     return broken(
       `${sent} was answered with ${counted(results.length, "result object")} for its two operations`,
     );
-  const carrying = Arr.filterMap(results, (result, index) =>
+  const carrying = Array.filterMap(results, (result, index) =>
     Option.contains(result, type) ? Result.succeed(index) : Result.failVoid,
   ).join(",");
   if (carrying === "0") return decided(1, []);
@@ -923,7 +926,7 @@ const judgeTwo = (
 const confirmRemoved = (ctx: Context, target: WriteTarget, batch: Batch): Effect.Effect<number> =>
   Option.match(
     Option.flatMap(batch.entries, (entries) =>
-      Option.filter(Arr.head(entries), (entry) => entry.id !== undefined),
+      Option.filter(Array.head(entries), (entry) => entry.id !== undefined),
     ),
     {
       onNone: () => Effect.succeed(0),
@@ -958,7 +961,7 @@ const orderProbe = (
         (batch) =>
           Effect.map(confirmRemoved(ctx, target, batch), (requests) => {
             const verdict = judgeOrder(target, payload, batch);
-            return P.isTagged(verdict, "Decided")
+            return Predicate.isTagged(verdict, "Decided")
               ? decided(verdict.requests + requests, verdict.findings)
               : verdict;
           }),
@@ -1010,12 +1013,12 @@ const RELATIONSHIP_PATH = /\/relationships\/([^/]+)$/;
  */
 const toManyOf = (ctx: Context, target: WriteTarget): Result.Result<ToMany, string> =>
   Result.fromOption(
-    Arr.findFirst(ctx.endpoints, (endpoint) =>
+    Array.findFirst(ctx.endpoints, (endpoint) =>
       endpoint.role === "relationshipWrite" &&
       Option.contains(endpoint.segment, target.key) &&
       endpoint.linkage === "many"
         ? Option.flatMap(Option.fromNullishOr(RELATIONSHIP_PATH.exec(endpoint.path)?.[1]), (name) =>
-            Option.map(Arr.head(endpoint.linkageTypes), (type) => ({ name, type })),
+            Option.map(Array.head(endpoint.linkageTypes), (type) => ({ name, type })),
           )
         : Option.none(),
     ),

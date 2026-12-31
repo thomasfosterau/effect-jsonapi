@@ -49,15 +49,15 @@
  */
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Duration from "effect/Duration";
 import { HttpApiSchema } from "effect/http-api";
@@ -150,7 +150,7 @@ export interface LinksValue {
  * @since 0.1.0
  * @category models
  */
-export type MetaValue = R.ReadonlyRecord<string, unknown>;
+export type MetaValue = Record.ReadonlyRecord<string, unknown>;
 
 // Simplifies intersections for readable hover types.
 type Simplify<T> = { readonly [K in keyof T]: T[K] } extends infer S ? S : never;
@@ -171,7 +171,7 @@ type Simplify<T> = { readonly [K in keyof T]: T[K] } extends infer S ? S : never
  * @category models
  */
 export interface AnyResourceValue extends ResourceValue {
-  readonly attributes?: R.ReadonlyRecord<string, unknown>;
+  readonly attributes?: Record.ReadonlyRecord<string, unknown>;
   readonly meta?: MetaValue;
   readonly links?: unknown;
 }
@@ -279,8 +279,8 @@ export interface ResourceTransform<F extends TransformLambda = IdentityLambda> {
  * @category constructors
  */
 export const transform = <F extends TransformLambda>(
-  f: (resource: AnyResourceValue) => AnyResourceValue,
-): ResourceTransform<F> => f;
+  callback: (resource: AnyResourceValue) => AnyResourceValue,
+): ResourceTransform<F> => callback;
 
 // ---------------------------------------------------------------------------
 // project — sparse fieldsets
@@ -365,7 +365,7 @@ const selectMembers = <V>(
   requested: MutableHashSet.MutableHashSet<string>,
 ) => {
   const projected: Record<string, V> = {};
-  Arr.forEach(R.keys(members), (name) => {
+  Array.forEach(Record.keys(members), (name) => {
     // An own `__proto__` member (as `JSON.parse` gives) stays a member.
     if (MutableHashSet.has(requested, name)) assign(projected, name, members[name]);
   });
@@ -412,7 +412,10 @@ const projectResource = (
       "attributes",
       attributes === undefined ? undefined : selectMembers(attributes, requested),
     ),
-    ...definedMember("relationships", Arr.isReadonlyArrayNonEmpty(R.keys(kept)) ? kept : undefined),
+    ...definedMember(
+      "relationships",
+      Array.isReadonlyArrayNonEmpty(Record.keys(kept)) ? kept : undefined,
+    ),
   };
 };
 
@@ -444,22 +447,26 @@ const bothProjections = (
 ): Option.Option<Fields> => {
   if (Option.isNone(first)) return second;
   if (Option.isNone(second)) return first;
-  const types = Arr.dedupe([
-    ...R.keys<string, Fields[string]>(first.value),
-    ...R.keys<string, Fields[string]>(second.value),
+  const types = Array.dedupe([
+    ...Record.keys<string, Fields[string]>(first.value),
+    ...Record.keys<string, Fields[string]>(second.value),
   ]);
   return Option.some(
-    R.fromEntries(
+    Record.fromEntries(
       types.flatMap((type) =>
         Option.match(requestedFor(first, type), {
           onNone: () =>
-            Arr.map(Arr.fromOption(requestedFor(second, type)), (b) => [type, [...b]] as const),
-          onSome: (a) => [
+            Array.map(
+              Array.fromOption(requestedFor(second, type)),
+              (mutableHashSet) => [type, [...mutableHashSet]] as const,
+            ),
+          onSome: (mutableHashSet) => [
             [
               type,
               Option.match(requestedFor(second, type), {
-                onNone: () => [...a],
-                onSome: (b) => [...a].filter((name) => MutableHashSet.has(b, name)),
+                onNone: () => [...mutableHashSet],
+                onSome: (other) =>
+                  [...mutableHashSet].filter((name) => MutableHashSet.has(other, name)),
               }),
             ] as const,
           ],
@@ -574,7 +581,7 @@ export function project(
 // Data-first when a resource leads: its `type` is a string, where a
 // fieldset's members (a `type` key included) are arrays.
 const isResourceArgument = (value: Fields | AnyResourceValue): value is AnyResourceValue =>
-  P.hasProperty(value, "type") && P.isString(value.type);
+  Predicate.hasProperty(value, "type") && Predicate.isString(value.type);
 
 // ---------------------------------------------------------------------------
 // withMeta — computed per-resource meta
@@ -724,10 +731,10 @@ const key = (identifier: ResourceIdentifierValue): string => `${identifier.type}
 // The keys of every resource identifier in a resource's inline relationship
 // linkage — the edges the full-linkage walk follows out of it.
 const linkageKeys = (resource: ResourceValue): Array<string> =>
-  Arr.flatMap(R.values(resource.relationships ?? {}), ({ data: linkage }) =>
+  Array.flatMap(Record.values(resource.relationships ?? {}), ({ data: linkage }) =>
     linkage === null || linkage === undefined
       ? []
-      : Arr.map(Array.isArray(linkage) ? linkage : [linkage], key),
+      : Array.map(globalThis.Array.isArray(linkage) ? linkage : [linkage], key),
   );
 
 // The edges the full-linkage walk follows out of a resource as emitted
@@ -746,7 +753,7 @@ const walkKeys = (
 ): Array<string> => {
   const requested = requestedFor(fields, original.type);
   if (Option.isNone(requested) || original.relationships === undefined) return linkageKeys(mapped);
-  const excluded = R.filter(
+  const excluded = Record.filter(
     original.relationships,
     (_, name) => !MutableHashSet.has(requested.value, name),
   );
@@ -762,11 +769,11 @@ const memoise = <F extends TransformLambda>(
 ): ResourceTransform<F> => {
   const mapped = MutableHashMap.empty<string, unknown>();
   return projecting((resource: ResourceValue) => {
-    const k = key(resource);
-    const memoised = MutableHashMap.get(mapped, k);
+    const keyText = key(resource);
+    const memoised = MutableHashMap.get(mapped, keyText);
     if (Option.isSome(memoised)) return memoised.value;
     const transformed = onResource(resource);
-    MutableHashMap.set(mapped, k, transformed);
+    MutableHashMap.set(mapped, keyText, transformed);
     return transformed;
   }, projectionOf(onResource));
 };
@@ -787,10 +794,10 @@ const transformedResource = (
 };
 
 const isResourceObject = <A>(value: A): value is A & ResourceIdentifierValue =>
-  P.hasProperty(value, "type") &&
-  P.hasProperty(value, "id") &&
-  P.isString(value.type) &&
-  P.isString(value.id);
+  Predicate.hasProperty(value, "type") &&
+  Predicate.hasProperty(value, "id") &&
+  Predicate.isString(value.type) &&
+  Predicate.isString(value.id);
 
 // Applies a transform to every resource of an array, or hands the array back
 // when there is none.
@@ -915,10 +922,10 @@ const includedFor = <Included extends ResourceValue, F extends TransformLambda>(
   // `included`: the one-resource-object-per-pair rule is document-wide.
   // Linkage is no resource object, so there is nothing to dedupe against.
   const seen = MutableHashSet.fromIterable(asLinkage ? [] : primary.map(key));
-  const deduped = Arr.filter(included, (resource) => {
-    const k = key(resource);
-    if (MutableHashSet.has(seen, k)) return false;
-    MutableHashSet.add(seen, k);
+  const deduped = Array.filter(included, (resource) => {
+    const keyText = key(resource);
+    if (MutableHashSet.has(seen, keyText)) return false;
+    MutableHashSet.add(seen, keyText);
     return true;
   });
 
@@ -932,21 +939,21 @@ const includedFor = <Included extends ResourceValue, F extends TransformLambda>(
   if (options?.checkLinkage !== false) {
     const fields = projectionOf(options?.onResource);
     const members = HashMap.fromIterable(
-      Arr.map(Arr.zip(mapped, deduped), ([resource, original]) => [
+      Array.map(Array.zip(mapped, deduped), ([resource, original]) => [
         key(resource),
         walkKeys(resource, original, fields),
       ]),
     );
     const start = seeds(
-      Arr.zip(primary, originals),
+      Array.zip(primary, originals),
       asLinkage,
       ([identifier]) => [key(identifier)],
       ([resource, original]) => walkKeys(resource, original, fields),
     );
-    const linked = reachable(start, (k) =>
-      Option.getOrElse(HashMap.get(members, k), (): ReadonlyArray<string> => []),
+    const linked = reachable(start, (text) =>
+      Option.getOrElse(HashMap.get(members, text), (): ReadonlyArray<string> => []),
     );
-    Arr.forEach(mapped, (resource) => {
+    Array.forEach(mapped, (resource) => {
       if (!MutableHashSet.has(linked, key(resource))) {
         throw declarationError(
           `JSON:API full linkage violation: included resource "${resource.type}:${resource.id}" ` +
@@ -1084,9 +1091,9 @@ const pathTrie = (
   paths: ReadonlyArray<string>,
 ): MutableHashMap.MutableHashMap<string, PathNode> => {
   const root = MutableHashMap.empty<string, PathNode>();
-  Arr.forEach(paths, (path) => {
-    Arr.reduce(
-      Arr.filter(path.split("."), (segment) => segment !== ""),
+  Array.forEach(paths, (path) => {
+    Array.reduce(
+      Array.filter(path.split("."), (segment) => segment !== ""),
       root,
       (level, segment) => {
         let node = Option.getOrUndefined(MutableHashMap.get(level, segment));
@@ -1102,7 +1109,7 @@ const pathTrie = (
 };
 
 const isIdentifier = (linkage: LinkageValue): linkage is ResourceIdentifierValue =>
-  linkage !== null && !Array.isArray(linkage);
+  linkage !== null && !globalThis.Array.isArray(linkage);
 
 // The identifiers one relationship's inline linkage carries. A `paginated`
 // relationship has no `data` — its members are reachable only through the
@@ -1137,7 +1144,7 @@ const resolve = <E, Req>(
     // id)` rule spans the whole document), but the walk still steps *through*
     // it, which is what makes a cycle terminate instead of looping.
     const known = MutableHashMap.empty<string, ResourceValue>();
-    Arr.forEach(primary, (resource) => {
+    Array.forEach(primary, (resource) => {
       MutableHashMap.set(known, key(resource), resource);
     });
 
@@ -1148,7 +1155,7 @@ const resolve = <E, Req>(
     let hops = depth;
 
     yield* Effect.whileLoop({
-      while: () => Arr.isReadonlyArrayNonEmpty(level) && hops > 0,
+      while: () => Array.isReadonlyArrayNonEmpty(level) && hops > 0,
       body: () =>
         Effect.gen(function* () {
           hops--;
@@ -1160,18 +1167,18 @@ const resolve = <E, Req>(
             readonly nodes: MutableHashMap.MutableHashMap<string, PathNode>;
             readonly keys: ReadonlyArray<string>;
           }> = [];
-          Arr.forEach(level, ({ nodes, parents }) => {
-            Arr.forEach(MutableHashMap.values(nodes), (node) => {
+          Array.forEach(level, ({ nodes, parents }) => {
+            Array.forEach(MutableHashMap.values(nodes), (node) => {
               const keys: Array<string> = [];
               const reached = MutableHashSet.empty<string>();
-              Arr.forEach(parents, (parent) => {
-                Arr.forEach(linkageIdentifiers(parent, node.segment), (identifier) => {
-                  const k = key(identifier);
-                  if (MutableHashSet.has(reached, k)) return;
-                  MutableHashSet.add(reached, k);
-                  keys.push(k);
-                  if (!MutableHashMap.has(levelIdentifiers, k))
-                    MutableHashMap.set(levelIdentifiers, k, identifier);
+              Array.forEach(parents, (parent) => {
+                Array.forEach(linkageIdentifiers(parent, node.segment), (identifier) => {
+                  const keyText = key(identifier);
+                  if (MutableHashSet.has(reached, keyText)) return;
+                  MutableHashSet.add(reached, keyText);
+                  keys.push(keyText);
+                  if (!MutableHashMap.has(levelIdentifiers, keyText))
+                    MutableHashMap.set(levelIdentifiers, keyText, identifier);
                 });
               });
               if (MutableHashMap.size(node.children) > 0)
@@ -1187,8 +1194,8 @@ const resolve = <E, Req>(
             readonly ids: Array<string>;
           }> = [];
           const byType = MutableHashMap.empty<string, Array<string>>();
-          Arr.forEach(levelIdentifiers, ([k, identifier]) => {
-            if (MutableHashMap.has(known, k)) return;
+          Array.forEach(levelIdentifiers, ([text, identifier]) => {
+            if (MutableHashMap.has(known, text)) return;
             if (!Object.hasOwn(targets, identifier.type)) return;
             const ids = Option.getOrUndefined(MutableHashMap.get(byType, identifier.type));
             if (ids === undefined) {
@@ -1208,24 +1215,24 @@ const resolve = <E, Req>(
           // Index what came back. A row nobody referenced is ignored: adding it
           // would break the full linkage `buildIncluded` checks.
           const loaded = MutableHashMap.empty<string, ResourceValue>();
-          Arr.forEach(rows, (batch) => {
-            Arr.forEach(batch, (row) => {
-              const k = key(row);
+          Array.forEach(rows, (batch) => {
+            Array.forEach(batch, (row) => {
+              const keyText = key(row);
               if (
-                !MutableHashMap.has(levelIdentifiers, k) ||
-                MutableHashMap.has(known, k) ||
-                MutableHashMap.has(loaded, k)
+                !MutableHashMap.has(levelIdentifiers, keyText) ||
+                MutableHashMap.has(known, keyText) ||
+                MutableHashMap.has(loaded, keyText)
               )
                 return;
-              MutableHashMap.set(loaded, k, row);
+              MutableHashMap.set(loaded, keyText, row);
             });
           });
 
           // Emit in walk order, not in whichever order the batches completed.
-          Arr.forEach(MutableHashMap.keys(levelIdentifiers), (k) => {
-            const resource = Option.getOrUndefined(MutableHashMap.get(loaded, k));
+          Array.forEach(MutableHashMap.keys(levelIdentifiers), (text) => {
+            const resource = Option.getOrUndefined(MutableHashMap.get(loaded, text));
             if (resource === undefined) return;
-            MutableHashMap.set(known, k, resource);
+            MutableHashMap.set(known, text, resource);
             included.push(resource);
           });
 
@@ -1233,11 +1240,11 @@ const resolve = <E, Req>(
           // whether this level loaded them or an earlier one did — so a shared
           // prefix costs no second query and a diamond is traversed once.
           const next: Array<Level> = [];
-          Arr.forEach(branches, (branch) => {
-            const parents = branch.keys.flatMap((k) => {
-              return Arr.fromOption(MutableHashMap.get(known, k));
+          Array.forEach(branches, (branch) => {
+            const parents = branch.keys.flatMap((text) => {
+              return Array.fromOption(MutableHashMap.get(known, text));
             });
-            if (Arr.isReadonlyArrayNonEmpty(parents)) next.push({ nodes: branch.nodes, parents });
+            if (Array.isReadonlyArrayNonEmpty(parents)) next.push({ nodes: branch.nodes, parents });
           });
           level = next;
         }),
@@ -1405,11 +1412,11 @@ export function resolveIncluded<E, Req>(
   return Option.match(paths, {
     onNone: () => Effect.succeedNone,
     onSome: (paths) =>
-      Arr.isReadonlyArrayEmpty(paths)
+      Array.isReadonlyArrayEmpty(paths)
         ? Effect.succeedSome([])
         : Effect.asSome(
             resolve(
-              primary === null ? [] : Arr.ensure(primary),
+              primary === null ? [] : Array.ensure(primary),
               paths,
               targets,
               options?.concurrency ?? "unbounded",
@@ -1470,11 +1477,13 @@ const withQuery = (path: string, query: string): string =>
 
 // A request's canonical query, however it was handed over.
 const queryString = (query: string | ReadonlyArray<Pair>): string =>
-  P.isString(query) ? query : serialise(query);
+  Predicate.isString(query) ? query : serialise(query);
 
 // A link with a query string appended, in either link spelling.
 const linkWithQuery = (link: LinkValue, query: string): LinkValue =>
-  P.isString(link) ? withQuery(link, query) : { ...link, href: withQuery(link.href, query) };
+  Predicate.isString(link)
+    ? withQuery(link, query)
+    : { ...link, href: withQuery(link.href, query) };
 
 // The top-level links of a document: `links.self` wins over the `self`
 // option, and `query` is appended to whichever `self` the document ends up
@@ -1894,7 +1903,7 @@ const isLinked = Schema.is(Linked);
 const selfHref = (resource: ResourceValue): Option.Option<string> => {
   if (!isLinked(resource)) return Option.none();
   const { self } = resource.links;
-  return Option.some(P.isString(self) ? self : self.href);
+  return Option.some(Predicate.isString(self) ? self : self.href);
 };
 
 /**
@@ -2148,17 +2157,19 @@ const takesOnlyId = (path: string): boolean => {
 // is added; a link the handler set always wins.
 const fillLinks = (
   existing: Option.Option<object>,
-  generated: R.ReadonlyRecord<string, Option.Option<string>>,
+  generated: Record.ReadonlyRecord<string, Option.Option<string>>,
 ): Option.Option<object> => {
   const current = Option.getOrElse(existing, () => ({}));
-  const added = R.getSomes(
-    R.map(generated, (href, key) => (P.hasProperty(current, key) ? Option.none() : href)),
+  const added = Record.getSomes(
+    Record.map(generated, (href, key) =>
+      Predicate.hasProperty(current, key) ? Option.none() : href,
+    ),
   );
-  return R.isEmptyRecord(added) ? Option.none() : Option.some({ ...current, ...added });
+  return Record.isEmptyRecord(added) ? Option.none() : Option.some({ ...current, ...added });
 };
 
 const linksMember = (links: { readonly links?: unknown }): Option.Option<object> =>
-  Option.filter(Option.fromUndefinedOr(links.links), P.isObject);
+  Option.filter(Option.fromUndefinedOr(links.links), Predicate.isObject);
 
 /**
  * Fills the top-level `links.self` of the document a handler answers with
@@ -2203,16 +2214,16 @@ export const withSelfLink =
   ): Effect.Effect<A, E, R | HttpServerRequest.HttpServerRequest> =>
     Effect.filterOrElse(
       self,
-      (document) => !P.isObject(document),
+      (document) => !Predicate.isObject(document),
       (document) =>
         Effect.map(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
           Option.match(
             fillLinks(
               Option.filter(
                 Option.fromUndefinedOr(
-                  P.hasProperty(document, "links") ? document.links : undefined,
+                  Predicate.hasProperty(document, "links") ? document.links : undefined,
                 ),
-                P.isObject,
+                Predicate.isObject,
               ),
               {
                 self: Option.some(`${(options?.base ?? "").replace(/\/$/, "")}${request.url}`),
@@ -2290,8 +2301,8 @@ export function links<ApiId extends string, Groups extends HttpApiGroup.Constrai
 ): ResourceTransform;
 export function links(api: HttpApi.Top, options?: LinkOptions): ResourceTransform {
   const routes = HashMap.fromIterable(
-    R.values(api.groups).flatMap((group) =>
-      R.values(group.endpoints).flatMap((endpoint) =>
+    Record.values(api.groups).flatMap((group) =>
+      Record.values(group.endpoints).flatMap((endpoint) =>
         Option.match(Context.getOption(endpoint.annotations, LinkRoutes), {
           onNone: () => [],
           onSome: (key): ReadonlyArray<readonly [string, string]> =>
@@ -2307,7 +2318,7 @@ export function links(api: HttpApi.Top, options?: LinkOptions): ResourceTransfor
       self: href(resourceSelf(resource.type), resource.id),
     });
     const relationships = Option.map(Option.fromUndefinedOr(resource.relationships), (members) =>
-      R.map(members, (member, name) =>
+      Record.map(members, (member, name) =>
         Option.match(
           fillLinks(linksMember(member), {
             self: href(relationshipSelf(resource.type, name), resource.id),
@@ -2674,7 +2685,7 @@ export function linkage(data: LinkageValue, options?: DocumentOptions): ReturnTy
   // memoised one: the two share a `(type, id)` but not a shape.
   return build(
     transformed,
-    transformed === null ? [] : Arr.ensure(transformed),
+    transformed === null ? [] : Array.ensure(transformed),
     {
       ...definedMember("included", options?.included),
       ...definedMember("checkLinkage", options?.checkLinkage),
@@ -2715,7 +2726,7 @@ const withPage = (
   page: Record<string, number>,
   query?: ReadonlyArray<Pair>,
 ): string => {
-  const cursor: ReadonlyArray<Pair> = R.toEntries(page).map(([key, value]) => [
+  const cursor: ReadonlyArray<Pair> = Record.toEntries(page).map(([key, value]) => [
     `page[${key}]`,
     String(value),
   ]);

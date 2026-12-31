@@ -12,7 +12,7 @@
 import * as Formatter from "effect/Formatter";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -33,7 +33,7 @@ export const bodyText = (
   return Match.value(body).pipe(
     Match.tag("Empty", () => Option.some("")),
     Match.tag("Uint8Array", (body) => Option.some(new TextDecoder().decode(body.body))),
-    Match.tag("Raw", (body) => Option.liftPredicate(body.body, P.isString)),
+    Match.tag("Raw", (body) => Option.liftPredicate(body.body, Predicate.isString)),
     Match.orElse(() => Option.none<string>()),
   );
 };
@@ -54,7 +54,7 @@ const decodeResourceSelf = Schema.decodeUnknownOption(Schema.Struct({ data: Self
 const decodeDocumentSelf = Schema.decodeUnknownOption(SelfLinked);
 
 /** The URL of a link, whichever way it is spelled. */
-const href = (link: typeof Link.Type): string => (P.isString(link) ? link : link.href);
+const href = (link: typeof Link.Type): string => (Predicate.isString(link) ? link : link.href);
 
 // `Location` is a URI-reference (RFC 9110 §10.2.2), and RFC 3986 spells one in
 // visible US-ASCII only: no space, no tab, no CR or LF (which the platform
@@ -103,7 +103,8 @@ export const withCreatedLocation = (
 // `toString` member there and `String` would throw on it. A member the object
 // lacks reads as `undefined` at runtime (the index signature does not say so),
 // which `Formatter.format` shows as such.
-const part = (value?: Schema.Json): string => (P.isString(value) ? value : Formatter.format(value));
+const part = (value?: Schema.Json): string =>
+  Predicate.isString(value) ? value : Formatter.format(value);
 
 // The body text as a JSON value, for the fieldset and linkage checks. Stricter than
 // `parseJson` (a non-finite number is not JSON), which costs nothing here: the
@@ -154,7 +155,7 @@ export const unlinkedLabels = (
  * there rather than in its headers.
  */
 export const bodyContentType = (body: HttpBody.HttpBody): Option.Option<string> =>
-  P.hasProperty(body, "contentType") && P.isString(body.contentType)
+  Predicate.hasProperty(body, "contentType") && Predicate.isString(body.contentType)
     ? Option.some(body.contentType)
     : Option.none();
 

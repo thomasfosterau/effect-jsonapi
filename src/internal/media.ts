@@ -11,7 +11,7 @@
  * @since 0.1.0
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 
 /**
@@ -86,16 +86,16 @@ export const acceptPreferring = (
   extensions: ReadonlyArray<string>,
   always: ReadonlyArray<string> = [],
 ): string =>
-  Arr.isReadonlyArrayEmpty(extensions)
+  Array.isReadonlyArrayEmpty(extensions)
     ? mediaTypeWith(always)
     : `${mediaTypeWith([...always, ...extensions])}, ${mediaTypeWith(always)};q=0.9`;
 
 // One media type parameter carrying a space-separated, double-quoted URI
 // list, or none for an absent or empty list.
 const uriList = (name: string, uris?: ReadonlyArray<string>): ReadonlyArray<string> =>
-  uris === undefined || Arr.isReadonlyArrayEmpty(uris)
+  uris === undefined || Array.isReadonlyArrayEmpty(uris)
     ? []
-    : [`${name}="${Arr.dedupe(uris).join(" ")}"`];
+    : [`${name}="${Array.dedupe(uris).join(" ")}"`];
 
 /**
  * The JSON:API media type carrying the atomic operations `ext` parameter.
@@ -162,7 +162,7 @@ export const parseMediaType = (entry: string): MediaRange => {
   const parameters: Array<readonly [name: string, value: string]> = [];
   // `q` terminates the media type's parameter list; it and everything after
   // it are accept-extension parameters of the header field.
-  const quality = Arr.findFirst(rest, (part) => {
+  const quality = Array.findFirst(rest, (part) => {
     const [name, value] = parseParameter(part);
     if (name === "q") return Option.some(value);
     parameters.push([name, unquote(value)] as const);
@@ -186,7 +186,7 @@ export const parametersAreAcceptable = (
   parameters: ReadonlyArray<readonly [name: string, value: string]>,
   extensions: ReadonlyArray<string>,
 ): boolean => {
-  return Arr.every(parameters, ([name, value]) => {
+  return Array.every(parameters, ([name, value]) => {
     if (name === "profile") return true;
     if (name === "ext") {
       const uris = value.split(" ").filter((uri) => uri !== "");
@@ -205,7 +205,7 @@ export const parametersAreAcceptable = (
  */
 export const variesOnAccept = (vary?: string): boolean =>
   vary !== undefined &&
-  Arr.some(vary.split(","), (field) => {
+  Array.some(vary.split(","), (field) => {
     const name = field.trim().toLowerCase();
     return name === "accept" || name === "*";
   });

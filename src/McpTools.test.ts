@@ -4,13 +4,13 @@
  */
 import { layer } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -123,6 +123,7 @@ const ApiLive = Layer.unwrap(
     const service = yield* articles;
     const writers = yield* people;
     const sql = yield* SqlClient.SqlClient;
+
     return HttpApiBuilder.layer(Api).pipe(
       Layer.provide(
         ResourceService.layer(Api, "articles", Article, service, {
@@ -134,6 +135,7 @@ const ApiLive = Layer.unwrap(
                 yield* sql`UPDATE articles SET title = title || '!' WHERE id = ${params.id}`.pipe(
                   Effect.orDie,
                 );
+
                 return Handlers.data(yield* service.find(params.id, {}));
               }).pipe(Effect.catchTag(["DuplicateId", "InvalidCursor"], Effect.die)),
             ),
@@ -186,8 +188,9 @@ const Ids = Schema.Array(Schema.Struct({ id: Schema.String }));
 const call = (client: Client, name: string, args: Schema.JsonObject) =>
   Effect.gen(function* () {
     const { tools: listed } = yield* client.listTools();
-    const tool = yield* Effect.fromOption(Arr.findFirst(listed, (entry) => entry.name === name));
+    const tool = yield* Effect.fromOption(Array.findFirst(listed, (entry) => entry.name === name));
     const result = yield* client.callTool({ name, arguments: args });
+
     const ajv = new Ajv2020({ strict: false });
     const valid =
       result.isError === true || ajv.validate(tool.outputSchema ?? false, result.structuredContent);
@@ -208,7 +211,7 @@ const idsOf = (result: typeof Structured.Type) =>
 const titles = Effect.flatMap(SqlClient.SqlClient, (sql) =>
   Effect.map(
     sql<{ readonly title: string }>`SELECT title FROM articles ORDER BY id`,
-    Arr.map(({ title }) => title),
+    Array.map(({ title }) => title),
   ),
 );
 
@@ -223,6 +226,7 @@ const http = (path: string) =>
         ),
       ),
     );
+
     return {
       status: response.status,
       body: yield* Effect.tryPromise({
@@ -251,7 +255,7 @@ layer(database, { buildPerTest: true })("McpTools.fromApi", (it) => {
       const { tools: second } = yield* (yield* connect).listTools();
       expect(second).toEqual(first);
       expect(
-        R.fromIterableWith(first, ({ annotations, name }) => [
+        Record.fromIterableWith(first, ({ annotations, name }) => [
           name,
           `${annotations?.readOnlyHint} ${annotations?.destructiveHint} ${annotations?.idempotentHint} ${annotations?.openWorldHint}`,
         ]),
@@ -267,7 +271,7 @@ layer(database, { buildPerTest: true })("McpTools.fromApi", (it) => {
         publish_articles: "false true true false",
       });
       expect(
-        R.map(tools.toolkit.tools, (tool) =>
+        Record.map(tools.toolkit.tools, (tool) =>
           Context.getOrUndefined(tool.annotations, McpTools.Scopes),
         ),
       ).toMatchObject({

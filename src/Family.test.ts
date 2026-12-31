@@ -1,4 +1,4 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { assert, describe, expect, expectTypeOf, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as Endpoint from "./Endpoint.js";
@@ -79,7 +79,7 @@ describe("Resource.family (base form)", () => {
 
   it("collection() accepts a mix of members", () => {
     const decoded = Schema.decodeUnknownSync(AnyNode.collection())({ data: [personWire, orgWire] });
-    expect(decoded.data.map((d) => d.type)).toEqual(["people", "organisations"]);
+    expect(decoded.data.map((datum) => datum.type)).toEqual(["people", "organisations"]);
   });
 
   it("the shared Id anchors any member id (base form)", () => {
@@ -155,7 +155,7 @@ describe("family as a relationship target", () => {
       },
     });
     expect(decoded.relationships?.root.data).toBeNull();
-    expect(decoded.relationships?.nodes.data.map((d) => d.type)).toEqual([
+    expect(decoded.relationships?.nodes.data.map((datum) => datum.type)).toEqual([
       "people",
       "organisations",
     ]);
@@ -165,7 +165,7 @@ describe("family as a relationship target", () => {
   it("include paths traverse through the family's shared relationships", () => {
     expect(includePaths(Edge)).toContain("to");
     expect(includePaths(Edge)).toContain("to.tags"); // tags is shared via the base Node
-    expect(directTargets(Edge).map((t) => t.type)).toContain("nodes"); // the family is a direct target
+    expect(directTargets(Edge).map((directTarget) => directTarget.type)).toContain("nodes"); // the family is a direct target
   });
 
   it("compound included admits a concrete member (nested-union flattening)", () => {
@@ -224,19 +224,19 @@ describe("Resource.family (no-base form)", () => {
 
   it("resolves member relationships lazily — forward references don't break construction", () => {
     // Members reference a target defined *after* the family() call.
-    const A = Resource("a-nodes", {
+    const firstResource = Resource("a-nodes", {
       attributes: { x: Schema.String },
       relationships: { target: Relationship.one((): typeof Late => Late) },
     });
-    const B = Resource("b-nodes", {
+    const secondResource = Resource("b-nodes", {
       attributes: { y: Schema.String },
       relationships: { target: Relationship.one((): typeof Late => Late) },
     });
     // Must NOT throw even though `Late` is not yet defined (lazy, like the rest of the library).
-    const fam = family("ab", [A, B]);
+    const fam = family("ab", [firstResource, secondResource]);
     const Late = Resource("late", { attributes: { z: Schema.String } });
     // The shared relationship resolves on access.
-    expect(R.keys(fam.relationships)).toContain("target");
+    expect(Record.keys(fam.relationships)).toContain("target");
     const { target }: { readonly target: Relationship.One<typeof Late> } = fam.relationships;
     expect(target.ref().type).toBe("late");
   });
@@ -272,7 +272,7 @@ describe("family endpoints", () => {
     expect(fetchNode.identifier).toBe("get");
     expect(fetchNode.method).toBe("GET");
     expect(fetchNode.path).toBe("/nodes/:id");
-    const middlewareIds = [...fetchNode.middlewares].map((m) => m.key);
+    const middlewareIds = [...fetchNode.middlewares].map((key) => key.key);
     expect(middlewareIds).toContain("effect-jsonapi/ContentNegotiation");
     expect(middlewareIds).toContain("effect-jsonapi/SchemaErrors");
   });

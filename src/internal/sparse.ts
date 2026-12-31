@@ -25,11 +25,11 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import { isSurface } from "../Include.js";
@@ -131,15 +131,15 @@ export interface ResourceStruct extends Any {
 const hasMembers = (
   schema: Schema.Top,
 ): schema is Schema.Top & { readonly members: ReadonlyArray<Schema.Top> } =>
-  P.hasProperty(schema, "members") && Arr.isArray(schema.members);
+  Predicate.hasProperty(schema, "members") && Array.isArray(schema.members);
 
 // A plain resource definition: a `type` name and an `attributes` struct, and
 // no members (a family has both).
 const isResource = (schema: Schema.Top): schema is ResourceStruct =>
-  P.hasProperty(schema, "type") &&
-  P.isString(schema.type) &&
-  P.hasProperty(schema, "fields") &&
-  P.hasProperty(schema.fields, "attributes") &&
+  Predicate.hasProperty(schema, "type") &&
+  Predicate.isString(schema.type) &&
+  Predicate.hasProperty(schema, "fields") &&
+  Predicate.hasProperty(schema.fields, "attributes") &&
   !hasMembers(schema);
 
 // One sparse schema per resource definition, so every document that carries a
@@ -151,8 +151,8 @@ const optionalMember = (field: Schema.Struct.Fields[string]) =>
 
 // The `fields` of a `Schema.Struct`, which a definition's `relationships`
 // member wraps (`Resource.make`): a record of schemas.
-const isFields = (u: unknown): u is Schema.Struct.Fields =>
-  P.isObject(u) && Arr.every(R.values(u), Schema.isSchema);
+const isFields = (input: unknown): input is Schema.Struct.Fields =>
+  Predicate.isObject(input) && Array.every(Record.values(input), Schema.isSchema);
 
 // The `relationships` member of a resource object's field map, its struct
 // rebuilt with every relationship an optional key; anything else (a
@@ -160,19 +160,20 @@ const isFields = (u: unknown): u is Schema.Struct.Fields =>
 
 const rebuiltRelationships = (
   member: Schema.Struct.Fields[string],
-  names: R.ReadonlyRecord<string, string>,
+  names: Record.ReadonlyRecord<string, string>,
   component: Option.Option<string>,
 ) => {
-  const inner: unknown = P.hasProperty(member, "schema") ? member.schema : undefined;
-  if (!P.hasProperty(inner, "fields") || !isFields(inner.fields)) return { relationships: member };
+  const inner: unknown = Predicate.hasProperty(member, "schema") ? member.schema : undefined;
+  if (!Predicate.hasProperty(inner, "fields") || !isFields(inner.fields))
+    return { relationships: member };
   const fields = inner.fields;
   return {
     relationships: Schema.optionalKey(
       wireStruct(
-        R.map(fields, optionalMember),
+        Record.map(fields, optionalMember),
         names,
         undefined,
-        R.isEmptyReadonlyRecord(fields) ? Option.none() : suffixed(component, "Relationships"),
+        Record.isEmptyReadonlyRecord(fields) ? Option.none() : suffixed(component, "Relationships"),
       ),
     ),
   };
@@ -180,10 +181,10 @@ const rebuiltRelationships = (
 
 const sparseRelationships = (
   fields: Schema.Struct.Fields,
-  names: R.ReadonlyRecord<string, string>,
+  names: Record.ReadonlyRecord<string, string>,
   component: Option.Option<string>,
 ) =>
-  Option.match(R.get(fields, "relationships"), {
+  Option.match(Record.get(fields, "relationships"), {
     onNone: () => ({}),
     onSome: (member) => rebuiltRelationships(member, names, component),
   });
@@ -202,7 +203,7 @@ export const sparseResource = memoize((resource: ResourceStruct): Schema.Top => 
   const sparse = Schema.Struct({
     ...resource.fields,
     attributes: wireStruct(
-      R.map(resource.fields.attributes.fields, optionalMember),
+      Record.map(resource.fields.attributes.fields, optionalMember),
       memberNames(resource),
     ),
     ...sparseRelationships(resource.fields, memberNames(resource), component),
@@ -232,7 +233,7 @@ const sparseFamily = (
 export const sparseMember = (member: Schema.Top, types: ReadonlyArray<string>): Schema.Top =>
   isFamily(member)
     ? sparseFamily(member, types)
-    : isResource(member) && Arr.contains(types, member.type)
+    : isResource(member) && Array.contains(types, member.type)
       ? sparseResource(member)
       : member;
 
@@ -241,7 +242,9 @@ export const sparseMember = (member: Schema.Top, types: ReadonlyArray<string>): 
  * other than a union is returned as it stands.
  */
 export const sparseUnion = (union: Schema.Top, types: ReadonlyArray<string>): Schema.Top =>
-  hasMembers(union) ? Schema.Union(union.members.map((m) => sparseMember(m, types))) : union;
+  hasMembers(union)
+    ? Schema.Union(union.members.map((member) => sparseMember(member, types)))
+    : union;
 
 // The include paths an endpoint's `include` option legalises: none while it
 // is off.
@@ -251,7 +254,7 @@ const includablePaths = (
 ): ReadonlyArray<string> =>
   include === true
     ? includePathsFor(resources)
-    : P.isObject(include)
+    : Predicate.isObject(include)
       ? includePathsFor(resources, include)
       : [];
 
@@ -275,4 +278,6 @@ export const fieldsetTypes = (
   resources: ReadonlyArray<Any>,
   include?: IncludeArgument,
 ): ReadonlyArray<string> =>
-  fieldsetResources(resources, includablePaths(resources, include), include).map((r) => r.type);
+  fieldsetResources(resources, includablePaths(resources, include), include).map(
+    (fieldsetResource) => fieldsetResource.type,
+  );

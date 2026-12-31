@@ -4,7 +4,7 @@
  * @internal
  */
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { Etag } from "effect/http/Etag";
 import { versionDefinition, type Any } from "../Resource.js";
@@ -33,7 +33,10 @@ interface ResourceInput {
   readonly meta?: unknown;
 }
 
-const isScalar = P.or(P.or(P.isString, P.isNumber), P.or(P.isBoolean, P.isBigInt));
+const isScalar = Predicate.or(
+  Predicate.or(Predicate.isString, Predicate.isNumber),
+  Predicate.or(Predicate.isBoolean, Predicate.isBigInt),
+);
 
 // The text of a version found on a resource; none unless it's a scalar.
 const scalar = (found: Option.Option<unknown>): Option.Option<string> =>
@@ -45,7 +48,7 @@ const member = (
   name: string,
 ): Option.Option<unknown> => {
   const record = input[key];
-  return P.hasProperty(record, name) ? Option.some(record[name]) : Option.none();
+  return Predicate.hasProperty(record, name) ? Option.some(record[name]) : Option.none();
 };
 
 /** The encoded version a decoded resource value carries, when it has one. */
@@ -53,7 +56,7 @@ const value = (resource: Any, input: ResourceInput): Option.Option<string> => {
   const entry = versionDefinition(resource);
   if (Option.isNone(entry)) return Option.none();
   const { declaration, attributes, meta } = entry.value;
-  if (P.isFunction(declaration)) {
+  if (Predicate.isFunction(declaration)) {
     const derive: Derive<ResourceInput> = declaration;
     return scalar(Option.some(derive(input)));
   }
@@ -64,11 +67,11 @@ const value = (resource: Any, input: ResourceInput): Option.Option<string> => {
       scalar(Schema.encodeUnknownOption(serviceFree(schema))(value)),
     );
   }
-  if (!P.hasProperty(input, "meta")) return Option.none();
+  if (!Predicate.hasProperty(input, "meta")) return Option.none();
   return Option.flatMap(Schema.encodeUnknownOption(serviceFree(meta))(input.meta), (meta) =>
     scalar(
       Option.fromUndefinedOr(
-        P.hasProperty(meta, declaration.meta) ? meta[declaration.meta] : undefined,
+        Predicate.hasProperty(meta, declaration.meta) ? meta[declaration.meta] : undefined,
       ),
     ),
   );
@@ -77,7 +80,7 @@ const value = (resource: Any, input: ResourceInput): Option.Option<string> => {
 /** The version an encoded resource object carries. */
 export const wire = (resource: Any, input: ResourceInput): Option.Option<string> =>
   Schema.decodeOption(serviceFree(resource))(input).pipe(
-    Option.filter(P.isObject),
+    Option.filter(Predicate.isObject),
     Option.flatMap((decoded) => value(resource, decoded)),
   );
 

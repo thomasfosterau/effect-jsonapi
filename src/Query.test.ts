@@ -1,7 +1,7 @@
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { it } from "@effect/vitest";
 import { afterEach, describe, expect, expectTypeOf } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
@@ -409,9 +409,9 @@ describe("Query.schema", () => {
 
 describe("Query.Page", () => {
   it("provides offset, number and cursor strategies", () => {
-    expect(R.keys(Query.Page.Offset)).toEqual(["offset", "limit"]);
-    expect(R.keys(Query.Page.Number)).toEqual(["number", "size"]);
-    expect(R.keys(Query.Page.Cursor)).toEqual(["cursor", "size"]);
+    expect(Record.keys(Query.Page.Offset)).toEqual(["offset", "limit"]);
+    expect(Record.keys(Query.Page.Number)).toEqual(["number", "size"]);
+    expect(Record.keys(Query.Page.Cursor)).toEqual(["cursor", "size"]);
   });
 
   it("number strategy decodes page[number]/page[size]", () => {
@@ -429,7 +429,7 @@ describe("Query.Page", () => {
 
 describe("Query.Page.offset (factory)", () => {
   it("produces the same { offset, limit } shape as the constant", () => {
-    expect(R.keys(Query.Page.offset())).toEqual(["offset", "limit"]);
+    expect(Record.keys(Query.Page.offset())).toEqual(["offset", "limit"]);
   });
 
   it("fromString: false decodes a plain number and rejects a numeric string", () => {
@@ -528,7 +528,7 @@ describe("Query.Page.offset (factory)", () => {
 
 describe("Query.Page.number (factory)", () => {
   it("produces the { number, size } shape and decodes", () => {
-    expect(R.keys(Query.Page.number())).toEqual(["number", "size"]);
+    expect(Record.keys(Query.Page.number())).toEqual(["number", "size"]);
     const page = Schema.Struct(Query.Page.number({ fromString: false }));
     expect(Schema.decodeSync(page)({ number: 2, size: 25 })).toEqual({
       number: 2,
@@ -561,7 +561,7 @@ describe("Query.bracketPageKeys", () => {
 
   it("renames only the page cursor's encoded keys, leaving other fields flat", () => {
     const wire = Query.bracketPageKeys(ListArticles);
-    expect(Arr.sort(R.keys(wire.from.fields), Order.String)).toEqual([
+    expect(Array.sort(Record.keys(wire.from.fields), Order.String)).toEqual([
       "authorId",
       "page[limit]",
       "page[offset]",
@@ -610,8 +610,8 @@ describe("Query.bracketPageKeys", () => {
     // decoded cursor under `page`, this leaves it flat. The wire keys match.
     const composed = Query.schema(Article, { page: Query.Page.Offset });
     const standalone = Query.bracketPageKeys(Schema.Struct(Query.Page.Offset));
-    expect(Arr.sort(R.keys(standalone.from.fields), Order.String)).toEqual(
-      Arr.sort(R.keys(composed.from.fields), Order.String),
+    expect(Array.sort(Record.keys(standalone.from.fields), Order.String)).toEqual(
+      Array.sort(Record.keys(composed.from.fields), Order.String),
     );
     expect(Schema.decodeSync(composed)({ "page[offset]": "20", "page[limit]": "10" })).toEqual({
       page: { offset: 20, limit: 10 },
@@ -629,7 +629,7 @@ describe("Query.bracketKeys", () => {
 
   it("renames only the given keys under the given prefix, leaving the rest flat", () => {
     const wire = ListArticles.pipe(Query.bracketKeys("filter", ["status"]));
-    expect(Arr.sort(R.keys(wire.from.fields), Order.String)).toEqual([
+    expect(Array.sort(Record.keys(wire.from.fields), Order.String)).toEqual([
       "authorId",
       "filter[status]",
       "limit",
@@ -648,8 +648,8 @@ describe("Query.bracketKeys", () => {
   it("reproduces bracketPageKeys' exact behaviour", () => {
     const wire = ListArticles.pipe(Query.bracketKeys("page", ["offset", "limit"]));
     const viaBracketPageKeys = Query.bracketPageKeys(ListArticles);
-    expect(Arr.sort(R.keys(wire.from.fields), Order.String)).toEqual(
-      Arr.sort(R.keys(viaBracketPageKeys.from.fields), Order.String),
+    expect(Array.sort(Record.keys(wire.from.fields), Order.String)).toEqual(
+      Array.sort(Record.keys(viaBracketPageKeys.from.fields), Order.String),
     );
     const encoded = { "page[offset]": 20, "page[limit]": 10, authorId: "9", status: "open" };
     expect(Schema.decodeSync(wire)(encoded)).toEqual(
@@ -664,7 +664,7 @@ describe("Query.bracketKeys", () => {
     );
 
     it("bracket-keys every family applied so far, not just the last one", () => {
-      expect(Arr.sort(R.keys(wire.from.fields), Order.String)).toEqual([
+      expect(Array.sort(Record.keys(wire.from.fields), Order.String)).toEqual([
         "filter[authorId]",
         "filter[status]",
         "page[limit]",
@@ -696,8 +696,8 @@ describe("Query.bracketKeys", () => {
 
     it("keys pass through Query.canonical in the fixed family order, whichever call bracketed them", () => {
       const flat = Query.canonical(wire);
-      const keysOf = (s: string): ReadonlyArray<string> =>
-        s.split("&").map((pair) => pair.split("=")[0] ?? "");
+      const keysOf = (text: string): ReadonlyArray<string> =>
+        text.split("&").map((pair) => pair.split("=")[0] ?? "");
       expect(keysOf(flat({ offset: 20, limit: 10, authorId: "9", status: "open" }))).toEqual([
         "filter[authorId]",
         "filter[status]",
@@ -711,8 +711,8 @@ describe("Query.bracketKeys", () => {
         Query.bracketKeys("filter", ["authorId", "status"]),
         Query.bracketKeys("page", ["offset", "limit"]),
       );
-      expect(Arr.sort(R.keys(reversed.from.fields), Order.String)).toEqual(
-        Arr.sort(R.keys(wire.from.fields), Order.String),
+      expect(Array.sort(Record.keys(reversed.from.fields), Order.String)).toEqual(
+        Array.sort(Record.keys(wire.from.fields), Order.String),
       );
     });
   });
@@ -906,13 +906,14 @@ describe("Query.canonical", () => {
     page: Query.Page.Offset,
     filter: { author: Schema.String, q: Schema.String },
   });
-  const decode: (input: R.ReadonlyRecord<string, unknown>) => typeof query.Type =
+  const decode: (input: Record.ReadonlyRecord<string, unknown>) => typeof query.Type =
     Schema.decodeUnknownSync(query);
   const canonical = Query.canonical(query);
   const pairs = Query.canonicalPairs(query);
   // `URLSearchParams` is what a client (and `UrlParams.toRecord`) parses the
   // string with; repeated keys never occur in canonical output.
-  const parse = (s: string): Record<string, string> => R.fromEntries(new URLSearchParams(s));
+  const parse = (text: string): Record<string, string> =>
+    Record.fromEntries(new URLSearchParams(text));
 
   const expected =
     "include=author%2Ccomments.author&fields[articles]=title%2Cbody&fields[people]=firstName" +
@@ -934,7 +935,7 @@ describe("Query.canonical", () => {
   });
 
   it("is byte-identical for equal queries whatever the wire spelling: key order and repeated include", () => {
-    const spellings: ReadonlyArray<R.ReadonlyRecord<string, unknown>> = [
+    const spellings: ReadonlyArray<Record.ReadonlyRecord<string, unknown>> = [
       {
         include: "author,comments.author",
         "fields[articles]": "title,body",
@@ -978,7 +979,7 @@ describe("Query.canonical", () => {
       },
     ];
     const strings = spellings.map((spelling) => canonical(decode(spelling)));
-    expect(Arr.dedupe(strings).length).toBe(1);
+    expect(Array.dedupe(strings).length).toBe(1);
     expect(strings[0]).toBe(expected);
     // and the ordered pairs behind the string are the same list
     expect(pairs(decode(spellings[2] ?? {}))).toEqual(pairs(decode(spellings[0] ?? {})));
@@ -994,14 +995,14 @@ describe("Query.canonical", () => {
       sort: "title",
       "page[limit]": "5",
     });
-    const s = canonical(decoded);
-    expect(s).toBe(
+    const canonicalText = canonical(decoded);
+    expect(canonicalText).toBe(
       "include=comments.author%2Cauthor&fields[articles]=body&filter[author]=&filter[q]=a%2Cb%20%26%20c%3Dd%3F%C3%A9%5C%2C&sort=title&page[limit]=5",
     );
-    const params = new URLSearchParams(s);
-    expect([...params.keys()].length).toBe(Arr.dedupe(params.keys()).length);
-    expect(decode(parse(s))).toEqual(decoded);
-    expect(canonical(decode(parse(s)))).toBe(s);
+    const params = new URLSearchParams(canonicalText);
+    expect([...params.keys()].length).toBe(Array.dedupe(params.keys()).length);
+    expect(decode(parse(canonicalText))).toEqual(decoded);
+    expect(canonical(decode(parse(canonicalText)))).toBe(canonicalText);
   });
 
   it("omits absent values, keeps an empty string as `key=`, and is empty for an empty query", () => {
@@ -1018,15 +1019,15 @@ describe("Query.canonical", () => {
       attributes: { v: Schema.String },
       relationships: { zed: Relationship.one(() => Zed), article: Relationship.one(() => Article) },
     });
-    const q = Query.schema(Amp, {
+    const querySchema = Query.schema(Amp, {
       fields: true,
       filter: { z: Schema.String, a: Schema.String, B: Schema.String },
     });
-    expect(Query.canonical(q)({ fields: { zeds: ["n"], amps: ["v"], articles: ["title"] } })).toBe(
-      "fields[amps]=v&fields[articles]=title&fields[zeds]=n",
-    );
+    expect(
+      Query.canonical(querySchema)({ fields: { zeds: ["n"], amps: ["v"], articles: ["title"] } }),
+    ).toBe("fields[amps]=v&fields[articles]=title&fields[zeds]=n");
     // uppercase sorts before lowercase by code point, whatever the map declared
-    expect(Query.canonical(q)({ filter: { z: "1", a: "2", B: "3" } })).toBe(
+    expect(Query.canonical(querySchema)({ filter: { z: "1", a: "2", B: "3" } })).toBe(
       "filter[B]=3&filter[a]=2&filter[z]=1",
     );
   });
@@ -1069,10 +1070,10 @@ describe("Query.canonical", () => {
       ...Query.Page.Offset,
     }).pipe(Schema.encodeKeys({ limit: "page[limit]", offset: "page[offset]" }));
     const flat = Query.canonical(wire);
-    const s = flat({ tag: ["b", "a", "a"], flag: null, limit: 5 });
-    expect(s).toBe("page[limit]=5&tag=b&tag=a&tag=a");
+    const flatText = flat({ tag: ["b", "a", "a"], flag: null, limit: 5 });
+    expect(flatText).toBe("page[limit]=5&tag=b&tag=a&tag=a");
     // `UrlParams.toRecord` (what HttpApi hands the query schema) turns the repeated key back into the array
-    const record = UrlParams.toRecord(UrlParams.fromInput(new URLSearchParams(s)));
+    const record = UrlParams.toRecord(UrlParams.fromInput(new URLSearchParams(flatText)));
     expect(record).toEqual({ "page[limit]": "5", tag: ["b", "a", "a"] });
     expect(Schema.decodeSync(wire)(record)).toEqual({ tag: ["b", "a", "a"], limit: 5 });
     // a lone item is one pair, and decodes back through the same schema as a one-element array

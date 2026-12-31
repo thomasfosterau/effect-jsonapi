@@ -4,11 +4,11 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Query from "@thomasfosterau/effect-ext/Query";
 import type { Filter, ResourceService } from "@thomasfosterau/effect-jsonapi";
@@ -53,11 +53,11 @@ const translate = (node: Filter.Node, negated: boolean): Query.Expr =>
       value: literal(value),
     }),
     In: ({ field, values }): Query.Expr => {
-      const test: Query.Expr = { _tag: "In", field, values: Arr.map(values, literal) };
+      const test: Query.Expr = { _tag: "In", field, values: Array.map(values, literal) };
       return negated ? present(field, Query.not(test)) : test;
     },
     NotIn: ({ field, values }): Query.Expr => {
-      const test: Query.Expr = { _tag: "In", field, values: Arr.map(values, literal) };
+      const test: Query.Expr = { _tag: "In", field, values: Array.map(values, literal) };
       return negated ? test : present(field, Query.not(test));
     },
     Text: ({ field, op, value }): Query.Expr => {
@@ -72,11 +72,11 @@ const translate = (node: Filter.Node, negated: boolean): Query.Expr =>
       throw new UnsupportedOperator({ field, op });
     },
     And: ({ members }): Query.Expr => {
-      const translated = Arr.map(members, (member) => translate(member, negated));
+      const translated = Array.map(members, (member) => translate(member, negated));
       return negated ? Query.or(...translated) : Query.and(...translated);
     },
     Or: ({ members }): Query.Expr => {
-      const translated = Arr.map(members, (member) => translate(member, negated));
+      const translated = Array.map(members, (member) => translate(member, negated));
       return negated ? Query.and(...translated) : Query.or(...translated);
     },
     Not: ({ member }): Query.Expr => translate(member, !negated),
@@ -135,11 +135,11 @@ export interface Window {
 }
 
 const isFilterNode = (value: unknown): value is Filter.Node =>
-  P.hasProperty(value, "_tag") && P.isString(value._tag);
+  Predicate.hasProperty(value, "_tag") && Predicate.isString(value._tag);
 
 // oxlint-disable-next-line effect/no-unknown-parameters -- `ListQuery.pagination` is each strategy's own page, typed `unknown`
 const numberAt = (record: unknown, key: string): Option.Option<number> =>
-  P.hasProperty(record, key)
+  Predicate.hasProperty(record, key)
     ? Option.liftPredicate(Number(record[key]), Number.isFinite)
     : Option.none();
 
@@ -153,17 +153,17 @@ const numberAt = (record: unknown, key: string): Option.Option<number> =>
  * @since 0.1.0
  */
 export const windowOf = (
-  page?: R.ReadonlyRecord<string, string | number>,
+  page?: Record.ReadonlyRecord<string, string | number>,
   // oxlint-disable-next-line effect/no-unknown-parameters -- `ListQuery.pagination` is each strategy's own page, typed `unknown`
   pagination?: unknown,
 ): Window => {
   const source = pagination ?? page;
   const limitOf = (key: string): Option.Option<number> =>
-    P.hasProperty(source, key) && Option.isOption(source[key])
+    Predicate.hasProperty(source, key) && Option.isOption(source[key])
       ? Option.flatMap(source[key], (value) => Option.liftPredicate(Number(value), Number.isFinite))
       : numberAt(source, key);
   const size = limitOf("size");
-  if (Option.isSome(size) || P.hasProperty(source, "number")) {
+  if (Option.isSome(size) || Predicate.hasProperty(source, "number")) {
     const number = Option.getOrElse(numberAt(source, "number"), () => 1);
     return {
       offset: Option.match(size, { onNone: () => 0, onSome: (n) => (number - 1) * n }),
@@ -192,12 +192,12 @@ export const toQuery = <A>(
 ): Query.Query<A> => {
   const window = windowOf(request.page, request.pagination);
   const sort = request.sort ?? [];
-  const tieBreak: ReadonlyArray<SortTerm> = Arr.some(sort, (term) => term.field === "id")
+  const tieBreak: ReadonlyArray<SortTerm> = Array.some(sort, (term) => term.field === "id")
     ? []
     : [{ field: "id", direction: "asc" }];
   return {
     filter: isFilterNode(request.filter) ? toExpr(request.filter) : Query.all,
-    sort: Arr.map([...sort, ...tieBreak], ({ field, direction }) => ({ field, direction })),
+    sort: Array.map([...sort, ...tieBreak], ({ field, direction }) => ({ field, direction })),
     offset: window.offset,
     limit: window.limit,
   };

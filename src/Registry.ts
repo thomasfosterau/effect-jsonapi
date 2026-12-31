@@ -27,9 +27,9 @@
  *
  * @since 0.16.0
  */
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type * as Context from "effect/Context";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { flow } from "effect/Function";
@@ -139,7 +139,7 @@ export interface Family<R = unknown> {
  */
 export interface ApiLike {
   readonly groups: {
-    readonly [id: string]: { readonly endpoints: R.ReadonlyRecord<string, unknown> };
+    readonly [id: string]: { readonly endpoints: Record.ReadonlyRecord<string, unknown> };
   };
 }
 
@@ -241,8 +241,8 @@ export const checkFamily = (api: ApiLike, family: Family): void => {
       message: `API family "${family.group}" has no group in the HttpApi`,
     });
   }
-  const endpointNames = Arr.sort(R.keys(group.endpoints), Order.String);
-  const handlerNames = Arr.sort(R.keys(family.handlers), Order.String);
+  const endpointNames = Array.sort(Record.keys(group.endpoints), Order.String);
+  const handlerNames = Array.sort(Record.keys(family.handlers), Order.String);
   if (endpointNames.join(",") !== handlerNames.join(",")) {
     throw new FamilyMismatch({
       group: family.group,
@@ -262,9 +262,9 @@ export const checkFamily = (api: ApiLike, family: Family): void => {
  * @category utils
  */
 export const checkRegistry = (api: ApiLike, families: ReadonlyArray<Family>): void => {
-  Arr.forEach(families, (family) => checkFamily(api, family));
+  Array.forEach(families, (family) => checkFamily(api, family));
   const seen = MutableHashSet.empty<string>();
-  Arr.forEach(families, (family) => {
+  Array.forEach(families, (family) => {
     if (MutableHashSet.has(seen, family.group)) {
       throw new DuplicateFamily({
         group: family.group,
@@ -273,11 +273,11 @@ export const checkRegistry = (api: ApiLike, families: ReadonlyArray<Family>): vo
     }
     MutableHashSet.add(seen, family.group);
   });
-  const missing = Arr.sort(
-    R.keys(api.groups).filter((group) => !MutableHashSet.has(seen, group)),
+  const missing = Array.sort(
+    Record.keys(api.groups).filter((group) => !MutableHashSet.has(seen, group)),
     Order.String,
   );
-  if (Arr.isReadonlyArrayNonEmpty(missing)) {
+  if (Array.isReadonlyArrayNonEmpty(missing)) {
     throw new MissingFamily({
       groups: missing,
       message: `Registry: no family registers the api's group(s) ${missing.map((group) => `"${group}"`).join(", ")}`,
@@ -405,7 +405,7 @@ export function layerFamily<R>(api: HttpApi.Constraint, family: Family<R>, optio
   // over the erased group; completeness is the runtime check above.
   // Index-signature keyed (`string | number`, as the erased group's endpoint
   // map is), so the builder sees every endpoint handled.
-  const wrapped: { readonly [endpoint: string]: ErasedHandler<R> } = R.map(
+  const wrapped: { readonly [endpoint: string]: ErasedHandler<R> } = Record.map(
     family.handlers,
     (handler) => flow(routed(handler), respond),
   );
