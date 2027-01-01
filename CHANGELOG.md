@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-jsonapi
 
+## 0.38.1
+
+### Patch Changes
+
+- 9ac58c2: `Document.Wire` keeps tuples: a `NonEmptyReadonlyArray` attribute is still non-empty in the wire type, where it used to widen to a plain `ReadonlyArray`.
+
 ## 0.38.0
 
 ### Minor Changes
