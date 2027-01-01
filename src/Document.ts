@@ -1207,13 +1207,9 @@ export type Wire<T> = T extends URL
       ? T
       : T extends Option.Option<infer A>
         ? Option.Option<Wire<A>>
-        : T extends Array<infer E>
-          ? Array<Wire<E>>
-          : T extends ReadonlyArray<infer E>
-            ? ReadonlyArray<Wire<E>>
-            : T extends object
-              ? { [K in keyof T]: Wire<T[K]> }
-              : T;
+        : T extends object
+          ? { [K in keyof T]: Wire<T[K]> }
+          : T;
 
 /**
  * `T` (a resource object type, or a union of them) with every **to-many**
