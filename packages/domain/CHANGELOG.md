@@ -1,5 +1,18 @@
 # @thomasfosterau/effect-jsonapi-domain
 
+## 0.2.0
+
+### Minor Changes
+
+- a307e2b: Send a resource's writes through an Alchemy Domain aggregate's client: `Commands.service` takes the aggregate as `client`, so the views and policies of a model hosted by effect-domain's `DomainPlatform` run and commit with each write. Kernel failures are now matched by tag and fields, so effect-domain's `DomainErrors` map to the same JSON:API errors, and `rejection` no longer receives them in its type.
+
+### Patch Changes
+
+- 0f7d4b2: Serve each resource through `Read.run`, so a read's own filter and the current tenant narrow every query. The catalog called the read's implementation directly, which skipped both. A tenant-scoped type is now served only within `Tenancy.CurrentTenant`: without one the request dies with `CrossTenantAccess`.
+- 7532752: Accept effect-domain 0.3 as well as 0.2.
+- Updated dependencies [9ac58c2]
+  - @thomasfosterau/effect-jsonapi@0.38.1
+
 ## 0.1.2
 
 ### Patch Changes
